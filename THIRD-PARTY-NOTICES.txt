@@ -1,0 +1,11 @@
+The Kalvato user interface includes the third-party software listed below.
+
+Inter
+  Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+  SIL Open Font License 1.1
+
+Plus Jakarta Sans
+  Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+  SIL Open Font License 1.1
+
+The font license is available at https://openfontlicense.org

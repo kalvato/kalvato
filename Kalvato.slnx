@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Kalvato/Kalvato.csproj" />
+    <Project Path="src/Kalvato.AspNetCore/Kalvato.AspNetCore.csproj" />
+    <Project Path="src/Kalvato.Cli/Kalvato.Cli.csproj" />
+    <Project Path="src/Kalvato.Core/Kalvato.Core.csproj" />
+    <Project Path="src/Kalvato.EntityFrameworkCore/Kalvato.EntityFrameworkCore.csproj" />
+    <Project Path="src/Kalvato.Sql/Kalvato.Sql.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Kalvato.Sample.Shop/Kalvato.Sample.Shop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Kalvato.AspNetCore.Tests/Kalvato.AspNetCore.Tests.csproj" />
+    <Project Path="tests/Kalvato.Core.Tests/Kalvato.Core.Tests.csproj" />
+  </Folder>
+</Solution>

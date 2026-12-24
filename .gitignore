@@ -1,0 +1,14 @@
+bin/
+obj/
+artifacts/
+TestResults/
+node_modules/
+ui/dist/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

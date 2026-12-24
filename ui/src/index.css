@@ -1,0 +1,61 @@
+@import 'tailwindcss';
+
+:root {
+  color-scheme: light dark;
+
+  /* Brand colors */
+  --kv-violet: #7c3aed;
+  --kv-indigo: #512bd4;
+  --kv-accent-purple: #a855f7;
+  --kv-obsidian: #07070f;
+  --kv-white: #ffffff;
+
+  /* Roles. Accent is for text, links and focus. Solid is for filled elements with white text. */
+  --kv-bg: var(--kv-white);
+  --kv-surface: var(--kv-white);
+  --kv-text: #17171f;
+  --kv-muted: #5b5b6b;
+  --kv-line: #e6e5ee;
+  --kv-accent: var(--kv-violet);
+  --kv-solid: var(--kv-violet);
+  --kv-ok: #12805c;
+  --kv-danger: #c0263d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --kv-bg: var(--kv-obsidian);
+    --kv-surface: #10101b;
+    --kv-text: #f1f0f7;
+    --kv-muted: #a3a2b5;
+    --kv-line: #262538;
+    --kv-accent: var(--kv-accent-purple);
+    --kv-ok: #4fd1a1;
+    --kv-danger: #ff8095;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-heading: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --color-bg: var(--kv-bg);
+  --color-surface: var(--kv-surface);
+  --color-ink: var(--kv-text);
+  --color-muted: var(--kv-muted);
+  --color-line: var(--kv-line);
+  --color-accent: var(--kv-accent);
+  --color-solid: var(--kv-solid);
+  --color-ok: var(--kv-ok);
+  --color-danger: var(--kv-danger);
+}
+
+body {
+  background: var(--kv-bg);
+  color: var(--kv-text);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--kv-accent);
+  outline-offset: 2px;
+}
