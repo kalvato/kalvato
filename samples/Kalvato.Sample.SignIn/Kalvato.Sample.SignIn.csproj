@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <Content Include="../../translations/fa.json" Link="Languages/kalvato.fa.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../src/Kalvato/Kalvato.csproj" />
+    <ProjectReference Include="../../src/Kalvato.Identity/Kalvato.Identity.csproj" />
+  </ItemGroup>
+</Project>

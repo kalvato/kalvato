@@ -29,7 +29,7 @@ internal static class PanelAccess
         var metadata = http.GetEndpoint()!.Metadata;
         if (HasRule(metadata) || http.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment())
         {
-            return await next(context);
+            return metadata.GetMetadata<IAllowAnonymous>() is null && http.RequestServices.GetService<IPanelAccount>()?.Check(http) is { } answer ? answer : await next(context);
         }
 
         http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Kalvato")

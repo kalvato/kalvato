@@ -5,10 +5,12 @@
     <Project Path="src/Kalvato.Cli/Kalvato.Cli.csproj" />
     <Project Path="src/Kalvato.Core/Kalvato.Core.csproj" />
     <Project Path="src/Kalvato.EntityFrameworkCore/Kalvato.EntityFrameworkCore.csproj" />
+    <Project Path="src/Kalvato.Identity/Kalvato.Identity.csproj" />
     <Project Path="src/Kalvato.Sql/Kalvato.Sql.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Kalvato.Sample.Shop/Kalvato.Sample.Shop.csproj" />
+    <Project Path="samples/Kalvato.Sample.SignIn/Kalvato.Sample.SignIn.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Kalvato.AspNetCore.Tests/Kalvato.AspNetCore.Tests.csproj" />

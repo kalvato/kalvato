@@ -11,6 +11,7 @@
     <PackageReference Include="HtmlSanitizer" />
     <PackageReference Include="Markdig" />
     <InternalsVisibleTo Include="Kalvato.AspNetCore.Tests" />
+    <InternalsVisibleTo Include="Kalvato.Identity" />
     <EmbeddedResource Include="$(UiDist)**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Visible="false" />
     <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>

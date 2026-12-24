@@ -47,6 +47,7 @@ internal static class PanelApi
             version = KalvatoVersion.Current,
             status = "Connected",
             user = request.Context.UserName,
+            account = request.Context.User.Identity?.IsAuthenticated == true ? request.Http.RequestServices.GetService<IPanelAccount>()?.Links(request.Http) : null,
             logo = request.Engine.Panel.Options.LogoUrl,
             darkLogo = request.Engine.Panel.Options.DarkLogoUrl,
             tenant = request.Tenant,

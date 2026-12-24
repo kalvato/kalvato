@@ -30,6 +30,12 @@ internal static class EmbeddedUi
 
     private static readonly string Page = Encoding.UTF8.GetString(Assets["index.html"].Content);
 
+    /// <summary>The name of the style sheet of the panel. Its name changes with its content.</summary>
+    internal static string StyleSheet { get; } = Assets.Keys.Single(name => name.StartsWith("assets/index-", StringComparison.Ordinal) && name.EndsWith(".css", StringComparison.Ordinal))["assets/".Length..];
+
+    /// <summary>The name of the picture of the Kalvato mark.</summary>
+    internal static string Mark { get; } = Assets.Keys.Single(name => name.StartsWith("assets/kalvato-mark", StringComparison.Ordinal))["assets/".Length..];
+
     private static readonly Lazy<Dictionary<string, string>> Icons = new(() =>
         JsonSerializer.Deserialize<Dictionary<string, string>>(Assets["icons.json"].Content)!);
 

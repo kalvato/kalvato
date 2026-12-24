@@ -217,6 +217,8 @@ export type Meta = {
   version: string
   status: string
   user?: string
+  /** Where people change their password and sign out, when the app uses the sign-in pages of Kalvato. */
+  account?: { address: string; signOut: string }
   logo?: string
   darkLogo?: string
   /** Whose records this panel shows. */

@@ -98,6 +98,22 @@ panel.AddLanguage("fa", "فارسی", "Languages/fa.json");
 
 The browser of each person decides which language they see first, and they can change it in the menu below their name. Set `panel.DefaultLanguage` to start everyone in one language. Dates and numbers follow the language, and languages such as Persian, Arabic and Hebrew turn the whole layout around.
 
+### Sign-in
+
+A panel uses the sign-in that your app already has. If it has none, `Kalvato.Identity` adds the pages on top of ASP.NET Core Identity:
+
+```csharp
+builder.Services.AddIdentity<IdentityUser, IdentityRole>()
+    .AddEntityFrameworkStores<AccountsDb>()
+    .AddDefaultTokenProviders();
+builder.Services.AddKalvatoIdentity<IdentityUser>(o => o.RequireTwoFactor = true);
+
+app.MapKalvatoIdentity();
+app.MapKalvato("/admin").RequireAuthorization("Admins");
+```
+
+People sign in with a password, a code from an authenticator app, or one of ten recovery codes. With `RequireTwoFactor`, nobody opens a panel before the second step is set up. Too many wrong attempts lock an account for a while, as set in ASP.NET Core Identity. The pages take the name, logo, color and languages of your panel, and work without scripts. There is no page to register or to reset a forgotten password. [samples/Kalvato.Sample.SignIn](samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
+
 ### What Kalvato stores
 
 Saved views, messages and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.

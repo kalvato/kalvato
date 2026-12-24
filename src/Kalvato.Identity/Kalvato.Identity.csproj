@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <IsPackable>true</IsPackable>
+    <Description>Sign-in pages for Kalvato panels on ASP.NET Core Identity, with two-step sign-in and recovery codes.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Kalvato.AspNetCore/Kalvato.AspNetCore.csproj" />
+    <InternalsVisibleTo Include="Kalvato.AspNetCore.Tests" />
+  </ItemGroup>
+</Project>

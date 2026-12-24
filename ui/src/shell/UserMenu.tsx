@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Laptop, Moon, Rows3, Rows4, Sun } from 'lucide-react'
+import { ChevronsUpDown, KeyRound, Laptop, LogOut, Moon, Rows3, Rows4, Sun } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import type { Meta } from '../api'
 import { Link } from '../lib/router'
@@ -21,6 +21,13 @@ function speak(code: string) {
   document.cookie = `kalvato-language=${code}; path=/; max-age=31536000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`
   location.reload()
 }
+
+async function signOut(url: string) {
+  await fetch(url, { method: 'POST', headers: { 'X-Kalvato': '1' } })
+  location.assign(document.baseURI)
+}
+
+const itemClass = 'flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start outline-offset-[-2px] hover:bg-hover'
 
 /** The name of the person, the look of the panel, and the links of the app. */
 export function UserMenu({ meta }: { meta: Meta }) {
@@ -57,15 +64,20 @@ export function UserMenu({ meta }: { meta: Meta }) {
             <ul className="mt-1.5 border-t border-line pt-1.5">
               {meta.userMenu.map((item) => {
                 const content = <><Icon name={item.icon ?? 'arrow-up-right'} className="text-muted" />{item.label}</>
-                const className = 'flex min-h-9 items-center gap-2.5 rounded-md px-2.5 outline-offset-[-2px] hover:bg-hover'
                 return (
                   <li key={item.name}>
                     {item.isExternal || item.newTab
-                      ? <a href={item.name} target={item.newTab ? '_blank' : undefined} rel="noreferrer" className={className}>{content}</a>
-                      : <Link to={item.name} onClick={close} className={className}>{content}</Link>}
+                      ? <a href={item.name} target={item.newTab ? '_blank' : undefined} rel="noreferrer" className={itemClass}>{content}</a>
+                      : <Link to={item.name} onClick={close} className={itemClass}>{content}</Link>}
                   </li>
                 )
               })}
+            </ul>
+          )}
+          {meta.account && (
+            <ul className="mt-1.5 border-t border-line pt-1.5">
+              <li><a href={`${meta.account.address}?returnUrl=${encodeURIComponent(location.pathname)}`} className={itemClass}><KeyRound aria-hidden className="size-4 text-muted" />{t('Your account')}</a></li>
+              <li><button type="button" onClick={() => void signOut(meta.account!.signOut)} className={itemClass}><LogOut aria-hidden className="size-4 text-muted" />{t('Sign out')}</button></li>
             </ul>
           )}
         </div>

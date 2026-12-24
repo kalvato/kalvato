@@ -23,7 +23,7 @@ for (const file of files('ui/src/**/*.{ts,tsx}')) {
 }
 
 const isMessage = /^(?:[A-Z][^"]* [^"]*|\{\w+\}[^"]* [^"]*|'\{\w+\}'[^"]* [^"]*)$/
-for (const file of files('src/{Kalvato.Core,Kalvato.AspNetCore,Kalvato.EntityFrameworkCore,Kalvato.Sql}/**/*.cs').filter((file) => !/[\\/](obj|bin)[\\/]/.test(file))) {
+for (const file of files('src/{Kalvato.Core,Kalvato.AspNetCore,Kalvato.EntityFrameworkCore,Kalvato.Identity,Kalvato.Sql}/**/*.cs').filter((file) => !/[\\/](obj|bin)[\\/]/.test(file))) {
   const code = read(file).replace(/^\s*\/\/.*$/gm, '')
   // Messages reach the user through Text.Get, through an exception, or as the result of a check.
   const places = /Text\.(?:Get|Inside)\([^"();]*?|KalvatoException\.\w+\(|FailureReason\.\w+, |message = |problem = |(?:return|\?|:|=>) \(?|\] = \[/.source
@@ -32,6 +32,12 @@ for (const file of files('src/{Kalvato.Core,Kalvato.AspNetCore,Kalvato.EntityFra
     const statement = code.slice(Math.max(0, code.lastIndexOf(';', match.index)), match.index)
     if (isMessage.test(match[1]) && !/ConfigurationException|Log(?:Error|Warning)|ArgumentException/.test(statement + code.slice(at, match.index)) && !/\b(?:SELECT|INSERT|UPDATE|DELETE|select|from|update|insert|null|NULL)\b .*(?:[=(]|from|where)/.test(match[1])) add(match[1])
   }
+}
+// The sign-in pages are written on the server. There, every text is an argument of one of these methods.
+for (const line of read('src/Kalvato.Identity/IdentityPages.cs').split('\n')) {
+  const calls = [/\.Say\("[^"]*", (.*)/, /\.Submit\((.*)/, /\.Input\("\w+", (.*)/, /\.Page\([^"]*(".*)/, /Text\.Get\((.*)/, /const string (?:Expired|Refused|Wrong\w+) = (.*)/, /WrongCode|This recovery code (.*)/]
+  if (!calls.some((call) => call.test(line))) continue
+  for (const match of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/^[A-Z][A-Za-z ,.:'{}-]+$/.test(match[1])) add(match[1])
 }
 for (const text of ['Yes', 'No', 'None', 'Other']) add(text)
 
