@@ -23,6 +23,9 @@ internal sealed class PanelRegistry(IEnumerable<PanelBuilder> panels, IServiceSc
 
     public ConcurrentBag<IEndpointRouteBuilder> RouteBuilders { get; } = [];
 
+    /// <summary>Where agents reach a panel, by panel name.</summary>
+    public ConcurrentDictionary<string, string> AgentPaths { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public IEnumerable<string> Names => _options.Keys;
 
     public ClaimsPrincipal? User => http.HttpContext?.User;
@@ -79,7 +82,7 @@ internal sealed class PanelNotifier(PanelRegistry registry, IServiceScopeFactory
 }
 
 /// <summary>Marks every endpoint that belongs to a panel.</summary>
-internal sealed record PanelMetadata(string Path)
+internal sealed record PanelMetadata(string Path, string Panel)
 {
     public const string LanguageCookie = "kalvato-language";
 

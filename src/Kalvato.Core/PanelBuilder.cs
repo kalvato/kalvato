@@ -37,6 +37,9 @@ public class PanelBuilder
     /// <summary>True to show more rows on a page. Every user can still change this.</summary>
     public bool Compact { get; set; }
 
+    /// <summary>False to stop telling open pages about changes. They then show new data after a reload or a click.</summary>
+    public bool LiveUpdates { get; set; } = true;
+
     /// <summary>The language that people start with. Without it, the browser of each person decides.</summary>
     public string? DefaultLanguage { get; set; }
 

@@ -36,7 +36,7 @@ public static class KalvatoEndpointRouteBuilderExtensions
 
         registry.RouteBuilders.Add(endpoints);
 
-        var group = endpoints.MapGroup(path).WithMetadata(new PanelMetadata(path)).ExcludeFromDescription();
+        var group = endpoints.MapGroup(path).WithMetadata(new PanelMetadata(path, panel)).ExcludeFromDescription();
         group.AddEndpointFilter(PanelAccess.Guard);
         var options = registry.Options(panel);
         Map(group, panel, options);

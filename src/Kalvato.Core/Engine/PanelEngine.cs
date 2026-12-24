@@ -49,6 +49,11 @@ public sealed partial class PanelEngine(Panel panel)
             return false;
         }
 
+        if ((context.ReadOnly && ability != Ability.View) || (context.Origin == Origin.Agent && !IsForAgents(resource, ability)))
+        {
+            return false;
+        }
+
         foreach (var (limited, rule) in resource.Rules)
         {
             if ((limited is null || limited == ability) && !await context.DecideAsync(rule, () => rule(context)))
@@ -62,6 +67,10 @@ public sealed partial class PanelEngine(Panel panel)
             && (ability != Ability.Import || await CanAsync(context, resource, Ability.Create))
             && (resource.Primary is null || await CanAsync(context, resource.Primary, ability));
     }
+
+    /// <summary>Agents read by default. Everything else is allowed for each resource, and what is not named here is never possible.</summary>
+    private static bool IsForAgents(ResourceDefinition resource, Ability ability) =>
+        ability == Ability.View ? resource.InAgents : resource.InAgents && (resource.Primary ?? resource).AgentAbilities.Contains(ability);
 
     /// <summary>Checks whether a user may see the value at a path.</summary>
     public async Task<bool> CanSeeAsync(KalvatoContext context, EntityModel entity, DataPath path)
@@ -247,9 +256,16 @@ public sealed partial class PanelEngine(Panel panel)
     /// <summary>Runs work on the database of a resource. Inside a transaction, every change goes into the history.</summary>
     private async Task<T> RunAsync<T>(KalvatoContext context, ResourceDefinition resource, bool transaction, Func<IDataSession, Task<T>> work)
     {
-        if (!transaction || !await HasHistoryAsync(context, resource))
+        if (!transaction)
         {
-            return await resource.Provider.RunAsync(context.Services, transaction, work, context.CancellationToken);
+            return await resource.Provider.RunAsync(context.Services, false, work, context.CancellationToken);
+        }
+
+        if (!await HasHistoryAsync(context, resource))
+        {
+            var done = await resource.Provider.RunAsync(context.Services, true, work, context.CancellationToken);
+            Live.Publish(new(HistoryRow.NameOf(resource.Entity), Panel.Name, context.TenantKey));
+            return done;
         }
 
         var result = await resource.Provider.RunAsync(context.Services, true, async session =>
@@ -259,6 +275,7 @@ public sealed partial class PanelEngine(Panel panel)
             await recorder.FinishAsync(context.CancellationToken);
             return made;
         }, context.CancellationToken);
+        Live.Wake();
         await CleanHistoryAsync(context, resource);
         return result;
     }

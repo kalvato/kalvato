@@ -114,6 +114,35 @@ Ctrl+K, or Cmd+K on a Mac, finds records, pages and actions from anywhere. It lo
 
 The single keys can be turned off in the user menu.
 
+### Live updates
+
+An open list, record or dashboard shows new data on its own when somebody else changes something. A form that is being filled in stays as it is. Changes made on the same server show up at once, and changes from another server, or from your own code with `UseKalvatoHistory`, after about two seconds. The server only says which resources changed, and only names those that the user may open. A hidden browser tab is not connected.
+
+This uses server-sent events, so a proxy in front of the app must not hold back responses of the type `text/event-stream`. `panel.LiveUpdates = false` turns it off.
+
+### Agents
+
+`Kalvato.Mcp` lets an AI agent work with a panel through the Model Context Protocol:
+
+```csharp
+builder.Services.AddKalvatoMcp();
+app.MapKalvatoMcp("/admin/mcp");
+
+r.AllowAgents(Ability.Create, Ability.Update);          // on a resource
+r.Action("Mark as paid", a => a.AllowAgents().Run(...));
+```
+
+An agent always acts as a real user, with the roles and the tenant of that user. It can read what the user can read, and nothing else. It changes data only where you wrote `AllowAgents`, and deleting has to be named on its own. `r.HideFromAgents()` leaves a resource out.
+
+People make a personal token in the panel, under Agents in the user menu. A token works for a limited time, only reads unless its owner says otherwise, and is stored as a hash. With `Kalvato.Identity`, tokens work right away. With another sign-in, register an `IKalvatoUserSource` that finds a user by id, or let agents send the tokens that your app already accepts: `AddKalvatoMcp(o => o.AuthenticationScheme = "Bearer")`. Every call is listed on the same page, and every change is marked as made by an agent in the history.
+
+Please read this before you let agents write:
+
+- Text inside your records can contain instructions aimed at the agent, for example in a customer message. Kalvato tells agents not to follow them, but it cannot make them obey. The rights of the user are the real limit, so give an agent a user with few rights.
+- The question that an action asks a person before it runs is not asked to an agent.
+- An agent that may update a record can also remove rows of a repeater in its form.
+- A hidden resource can still show up by name where another resource links to it.
+
 ### More panels and tenants
 
 Call `AddKalvatoPanel("portal", ...)` and `MapKalvato("/portal", "portal")` to add another panel, for example one for customers.
@@ -158,7 +187,7 @@ People sign in with a password, a code from an authenticator app, or one of ten 
 
 ### What Kalvato stores
 
-The history, saved views, messages and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+The history, saved views, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
 
 ## A panel without a project
 

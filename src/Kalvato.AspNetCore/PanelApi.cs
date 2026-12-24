@@ -57,6 +57,7 @@ internal static class PanelApi
             languages = request.Engine.Panel.Options.Languages.Select(language => new { language.Code, language.Name }),
             hasOtherTenants = request.Tenant is not null && (await request.Engine.TenantsAsync(request.Context)).Count > 1,
             compact = request.Engine.Panel.Options.Compact,
+            isLive = request.Engine.Panel.Options.LiveUpdates,
             menu = await request.Engine.MenuAsync(request.Context),
             userMenu = await request.Engine.UserMenuAsync(request.Context),
             groups = request.Engine.Panel.Options.MenuItems.Groups,
@@ -64,6 +65,7 @@ internal static class PanelApi
             home = (await request.Engine.DashboardsAsync(request.Context)).Select(dashboard => dashboard.Name).FirstOrDefault(),
             hasBadges = request.Engine.Panel.Resources.Any(resource => resource.Badge is not null),
             keepsData = await KeepsDataAsync(request),
+            hasAgents = await HasAgentsAsync(request, panel),
             canShareViews = await request.Engine.CanShareViewsAsync(request.Context),
             resources = (await request.Engine.ResourcesAsync(request.Context)).Where(resource => resource.InMenu)
                 .Select(resource => new { resource.Name, Label = Text.Get(resource.PluralLabel), resource.Icon, resource.Group }),
@@ -92,6 +94,25 @@ internal static class PanelApi
             var change = await request.ReadAsync<InboxRequest>();
             await request.Engine.ChangeInboxAsync(request.Context, change.Id, change.Remove);
             return await request.Engine.InboxAsync(request.Context);
+        });
+
+        Map(api, "GET", "/changes", panel, LiveApi.OpenAsync);
+
+        Map(api, "GET", "/agents", panel, async request => new
+        {
+            address = AgentAddress(request, panel) ?? throw new KalvatoException(FailureReason.NotFound, "Agents cannot use this panel."),
+            canMakeTokens = request.Http.RequestServices.GetService<IKalvatoUserSource>() is not null,
+            longest = (int)request.Engine.Panel.Options.Storage.MaxTokenLifetime.TotalDays,
+            tokens = await request.Engine.TokensAsync(request.Context),
+        });
+        Map(api, "GET", "/agents/calls", panel, async request => await request.Engine.AgentCallsAsync(request.Context, request.Query("before")));
+        Map(api, "POST", "/agents/tokens", panel, async request => AgentAddress(request, panel) is not null && request.Http.RequestServices.GetService<IKalvatoUserSource>() is not null
+            ? await request.Engine.CreateTokenAsync(request.Context, await request.ReadAsync<TokenRequest>())
+            : throw new KalvatoException(FailureReason.NotFound, "Agents cannot use this panel."));
+        Map(api, "DELETE", "/agents/tokens/{id:guid}", panel, async request =>
+        {
+            await request.Engine.RemoveTokenAsync(request.Context, Guid.Parse(request.Route("id")));
+            return null;
         });
 
         Map(api, "GET", "/jobs/{id:guid}", panel, TransferApi.JobAsync);
@@ -164,6 +185,16 @@ internal static class PanelApi
         }
 
         api.Map("/{**rest}", () => Results.Problem(statusCode: StatusCodes.Status404NotFound));
+    }
+
+    private static async Task<bool> HasAgentsAsync(PanelRequest request, string panel) => AgentAddress(request, panel) is not null && await KeepsDataAsync(request);
+
+    /// <summary>The full address that an agent uses for this panel and tenant.</summary>
+    private static string? AgentAddress(PanelRequest request, string panel)
+    {
+        var http = request.Http.Request;
+        return request.Http.RequestServices.GetRequiredService<PanelRegistry>().AgentPaths.TryGetValue(panel, out var path)
+            ? $"{http.Scheme}://{http.Host.ToUriComponent()}{http.PathBase.ToUriComponent()}{path}{(request.Tenant is { } tenant ? "/~" + Uri.EscapeDataString(tenant.Key) : "")}" : null;
     }
 
     /// <summary>A panel without its own tables still works. It only has no saved views, no inbox and no history.</summary>

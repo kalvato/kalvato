@@ -592,7 +592,7 @@ public sealed partial class PanelEngine
         try
         {
             await resource.Provider.RunAsync(context.Services, false, session => new StoreSession(session.Connection, session.Transaction, context.CancellationToken)
-                .ExecuteAsync("delete from kalvato.history where created_at < @p0", UtcNow(context.Services) - time), context.CancellationToken);
+                .ExecuteAsync("delete from kalvato.history where created_at < @p0; delete from kalvato.agent_call where created_at < @p0", UtcNow(context.Services) - time), context.CancellationToken);
         }
         catch (Exception error) when (error is DbException or KalvatoException)
         {

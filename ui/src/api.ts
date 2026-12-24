@@ -255,6 +255,8 @@ export type Meta = {
   hasBadges: boolean
   /** The panel has a place for saved views and messages. */
   keepsData: boolean
+  hasAgents: boolean
+  isLive: boolean
   canShareViews: boolean
 }
 
@@ -262,6 +264,15 @@ export type SavedView = { id: string; name: string; state: string; isShared: boo
 export type InboxData = {
   unread: number
   items: { id: string; title: string; body?: string; tone: Tone; link?: string; icon?: string; createdAt: string; isRead: boolean }[]
+}
+
+/** A personal token. The secret itself is shown once. */
+export type Token = { id: string; name: string; hint: string; canWrite: boolean; createdAt: string; expiresAt: string; usedAt?: string }
+export type Agents = { address: string; canMakeTokens: boolean; longest: number; tokens: Token[] }
+export type AgentCalls = {
+  calls: { id: string; tool: string; resource?: string; resourceLabel?: string; key?: string; details?: string; state: 'started' | 'done' | 'failed'; message?: string; user?: string; token?: string; createdAt: string }[]
+  next?: string
+  isEverybody: boolean
 }
 
 /** Found records by resource. */

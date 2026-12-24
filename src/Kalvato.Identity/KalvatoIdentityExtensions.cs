@@ -37,6 +37,9 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddAntiforgery();
             services.TryAddSingleton(options);
             services.TryAddSingleton<IPanelAccount, PanelAccount>();
+
+            // Built when it is needed, so that a missing Identity setup is explained by our own check at startup.
+            services.TryAddScoped<IKalvatoUserSource>(provider => ActivatorUtilities.CreateInstance<IdentityUsers<TUser>>(provider));
             services.TryAddSingleton<IIdentityPages, IdentityPages<TUser>>();
             services.AddSingleton<IPostConfigureOptions<CookieAuthenticationOptions>>(new CookieSetup(options));
             services.PostConfigure<SecurityStampValidatorOptions>(KeepSecondStep);

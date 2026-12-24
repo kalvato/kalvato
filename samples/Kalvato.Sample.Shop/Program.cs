@@ -34,6 +34,10 @@ builder.Services.AddKalvatoPanel("portal", panel =>
     Portal.Configure(panel);
 });
 
+// Agents can use the first panel. They act as the person whose token they have.
+builder.Services.AddKalvatoMcp();
+builder.Services.AddScoped<IKalvatoUserSource, DemoUser>();
+
 var app = builder.Build();
 
 await using (var scope = app.Services.CreateAsyncScope())
@@ -47,12 +51,13 @@ app.UseStaticFiles();
 app.Use((http, next) =>
 {
     // Everybody is the same person here, so that the sample opens without a password.
-    http.User = new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, "demo"), new(ClaimTypes.Name, "Demo user")], "demo"));
+    http.User = DemoUser.Principal;
     return next();
 });
 app.MapGet("/", () => Results.Redirect("/admin"));
 app.MapKalvato("/admin");
 app.MapKalvato("/portal", "portal");
+app.MapKalvatoMcp("/admin/mcp");
 app.Run();
 
 void Connect(PanelBuilder panel)
@@ -69,4 +74,12 @@ void Connect(PanelBuilder panel)
     {
         panel.AddEntityFramework<ShopDb>();
     }
+}
+
+/// <summary>Finds the owner of a personal token. An app with accounts looks the user up here, with the roles of today.</summary>
+internal sealed class DemoUser : IKalvatoUserSource
+{
+    public static ClaimsPrincipal Principal => new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, "demo"), new(ClaimTypes.Name, "Demo user")], "demo"));
+
+    public Task<ClaimsPrincipal?> FindAsync(string userId, CancellationToken cancellationToken) => Task.FromResult(userId == "demo" ? Principal : null);
 }

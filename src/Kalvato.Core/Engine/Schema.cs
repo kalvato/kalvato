@@ -173,6 +173,10 @@ public sealed partial class PanelEngine
         return abilities;
     }
 
+    /// <summary>True when the data can do it and the user may.</summary>
+    internal async Task<bool> CanUseAsync(KalvatoContext context, ResourceDefinition resource, Ability ability) =>
+        Supports(resource, ability) && await CanAsync(context, resource, ability);
+
     private static bool Supports(ResourceDefinition resource, Ability ability) => ability switch
     {
         Ability.View => true,

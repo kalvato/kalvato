@@ -396,8 +396,13 @@ public sealed partial class PanelEngine
         return action is not null && await CanRunAsync(context, action) ? action : throw KalvatoException.NotFound("This action does not exist or you cannot use it.");
     }
 
-    private static async Task<bool> CanRunAsync(KalvatoContext context, ActionDefinition action)
+    internal static async Task<bool> CanRunAsync(KalvatoContext context, ActionDefinition action)
     {
+        if (context.ReadOnly || (context.Origin == Origin.Agent && !action.InAgents))
+        {
+            return false;
+        }
+
         foreach (var rule in action.Rules)
         {
             if (!await context.DecideAsync(rule, () => rule(context)))

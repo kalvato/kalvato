@@ -5,6 +5,7 @@ import mark from '../../assets/brand/kalvato-mark.svg'
 import { request, type Meta, type Schema } from './api'
 import { isMac, pageCommands } from './lib/commands'
 import { Link, useRoute } from './lib/router'
+import { useLive } from './lib/live'
 import { useStored } from './lib/store'
 import { cx, t } from './lib/text'
 import { setBrand, useTitle } from './lib/title'
@@ -21,6 +22,7 @@ import { Button, Failure, Guard, Icon, Loading } from './ui/parts'
 import { Toasts } from './ui/toast'
 
 const Finder = lazy(() => import('./shell/Finder'))
+const AgentsPage = lazy(() => import('./agents/AgentsPage'))
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 
 export function App() {
@@ -37,6 +39,7 @@ function Shell({ meta }: { meta: Meta }) {
   const [isFinding, setIsFinding] = useState(false)
   const [keys] = useStored('keys', 'on')
   const main = useRef<HTMLElement>(null)
+  useLive(meta.isLive)
   const last = useRef(path)
 
   // Screen readers continue at the new page, not at the link that opened it.
@@ -140,7 +143,7 @@ function Logo({ meta }: { meta: Meta }) {
 function Page({ meta, parts }: { meta: Meta; parts: string[] }) {
   if (!parts.length) return meta.home ? <DashboardPage name={meta.home} /> : <Home meta={meta} />
   if (parts[0] === '-') {
-    return parts[1] === 'dashboards' ? <DashboardPage name={parts[2]} /> : parts[1] === 'pages' ? <PluginPage name={parts[2]} /> : <Failure error={new Error(t('This page does not exist.'))} />
+    return parts[1] === 'dashboards' ? <DashboardPage name={parts[2]} /> : parts[1] === 'pages' ? <PluginPage name={parts[2]} /> : parts[1] === 'agents' && meta.hasAgents ? <AgentsPage /> : <Failure error={new Error(t('This page does not exist.'))} />
   }
   return <ResourcePage name={parts[0]} record={parts[1]} page={parts[2]} />
 }

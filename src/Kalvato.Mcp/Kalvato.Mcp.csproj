@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <IsPackable>true</IsPackable>
+    <Description>Lets agents work with a Kalvato panel through the Model Context Protocol, with the rules of the panel and of the user.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Kalvato.AspNetCore/Kalvato.AspNetCore.csproj" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <InternalsVisibleTo Include="Kalvato.AspNetCore.Tests" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <!-- The protocol library asks for an older version with known security problems. .NET 10 brings its own. -->
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+</Project>

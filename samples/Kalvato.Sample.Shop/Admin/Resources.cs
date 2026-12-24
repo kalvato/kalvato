@@ -14,6 +14,7 @@ public sealed class OrderResource : Resource<Order>
         r.Menu("Sales").Icon("shopping-cart").Title(o => o.Number);
         r.MenuBadge(o => o.Status == OrderStatus.Pending && o.DeletedAt == null, Tone.Warning);
         r.SoftDelete(o => o.DeletedAt);
+        r.AllowAgents(Ability.Create, Ability.Update);
 
         r.Table(t => t
             .Column(o => o.Number).Searchable().Sortable()
@@ -66,7 +67,7 @@ public sealed class OrderResource : Resource<Order>
             await command.ExecuteNonQueryAsync();
         });
 
-        r.Action("Mark as paid", a => a.Icon("credit-card").When(_ => o => o.Status == OrderStatus.Pending).Run(async run =>
+        r.Action("Mark as paid", a => a.Icon("credit-card").AllowAgents().When(_ => o => o.Status == OrderStatus.Pending).Run(async run =>
         {
             foreach (var order in run.Records)
             {

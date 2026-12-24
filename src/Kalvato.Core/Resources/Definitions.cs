@@ -192,6 +192,12 @@ public sealed class ResourceDefinition
     /// <summary>Paths whose values are left out of the history.</summary>
     internal HashSet<string> HiddenHistory { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>False when agents cannot see the resource.</summary>
+    public bool InAgents { get; internal set; } = true;
+
+    /// <summary>What agents may do besides reading. Nothing by default.</summary>
+    internal HashSet<Ability> AgentAbilities { get; } = [];
+
     internal (RecordRule Condition, Tone Tone)? Badge { get; set; }
 
     internal IDataProvider Provider { get; }

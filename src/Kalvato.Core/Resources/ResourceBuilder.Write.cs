@@ -71,6 +71,31 @@ public sealed partial class ResourceBuilder<T>
         return this;
     }
 
+    /// <summary>
+    /// Lets agents change records of this resource. Agents only read unless this is called, and every rule of the user still holds.
+    /// Name <see cref="Ability.Delete"/> yourself: it is never part of the others.
+    /// </summary>
+    /// <param name="abilities"><see cref="Ability.Create"/>, <see cref="Ability.Update"/> or <see cref="Ability.Delete"/>.</param>
+    /// <example><c>r.AllowAgents(Ability.Create, Ability.Update)</c></example>
+    public ResourceBuilder<T> AllowAgents(params Ability[] abilities)
+    {
+        ArgumentNullException.ThrowIfNull(abilities);
+        if (abilities.Length == 0 || abilities.Any(ability => ability is not (Ability.Create or Ability.Update or Ability.Delete)))
+        {
+            throw new KalvatoConfigurationException($"AllowAgents on '{Definition.Name}' needs Ability.Create, Ability.Update or Ability.Delete.");
+        }
+
+        Definition.AgentAbilities.UnionWith(abilities);
+        return this;
+    }
+
+    /// <summary>Hides the resource from agents. Values that other resources show from it stay visible there.</summary>
+    public ResourceBuilder<T> HideFromAgents()
+    {
+        Definition.InAgents = false;
+        return this;
+    }
+
     /// <summary>Does not record who changes these records. Earlier versions and removed records can then not come back.</summary>
     public ResourceBuilder<T> NoHistory()
     {

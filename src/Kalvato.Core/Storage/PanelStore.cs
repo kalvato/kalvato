@@ -25,8 +25,16 @@ public sealed class StorageOptions
     /// <summary>False to stop recording who changed what. Earlier versions and removed records can then not come back.</summary>
     public bool History { get; set; } = true;
 
-    /// <summary>How long the history is kept, for example 365 days. Null keeps it forever.</summary>
+    /// <summary>How long the history is kept, for example 365 days. Null keeps it forever. The calls of agents follow the same time.</summary>
     public TimeSpan? KeepHistory { get; set; }
+
+    /// <summary>
+    /// The policy of the host app that a user must meet to see what the agents of other users did. Null shows everybody only their own.
+    /// </summary>
+    public string? AgentCallsPolicy { get; set; }
+
+    /// <summary>The longest time that a personal token can work.</summary>
+    public TimeSpan MaxTokenLifetime { get; set; } = TimeSpan.FromDays(365);
 
     /// <summary>Returns the statements that create the tables.</summary>
     /// <param name="sqlServer">True for SQL Server, false for PostgreSQL.</param>
@@ -108,6 +116,40 @@ internal static class StoreTables
         create index ix_history_record on kalvato.history (entity, record_key, id);
         create index ix_history_parent on kalvato.history (parent_entity, parent_key, id);
         create index ix_history_time on kalvato.history (created_at);
+        """,
+        """
+        create table kalvato.token (
+            id {uuid} not null primary key,
+            panel {string:100} not null,
+            tenant {string:200} null,
+            user_id {string:450} not null,
+            name {string:100} not null,
+            hash {string:64} not null,
+            hint {string:10} not null,
+            can_write {bool} not null,
+            created_at {time} not null,
+            expires_at {time} not null,
+            used_at {time} null
+        );
+        create unique index ix_token_hash on kalvato.token (hash);
+        create index ix_token_user on kalvato.token (user_id, panel);
+        create table kalvato.agent_call (
+            id {serial} not null primary key,
+            panel {string:100} not null,
+            tenant {string:200} null,
+            user_id {string:450} not null,
+            user_name {string:300} null,
+            token_name {string:100} null,
+            tool {string:50} not null,
+            resource {string:200} null,
+            record_key {string:450} null,
+            details {string:2000} null,
+            state {string:20} not null,
+            message {string:1000} null,
+            created_at {time} not null
+        );
+        create index ix_agent_call_user on kalvato.agent_call (panel, user_id, id);
+        create index ix_agent_call_time on kalvato.agent_call (created_at);
         """,
     ];
 

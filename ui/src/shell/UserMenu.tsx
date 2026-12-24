@@ -1,4 +1,4 @@
-import { ChevronsUpDown, KeyRound, Laptop, LogOut, Moon, Rows3, Rows4, Sun } from 'lucide-react'
+import { Bot, ChevronsUpDown, KeyRound, Laptop, LogOut, Moon, Rows3, Rows4, Sun } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import type { Meta } from '../api'
 import { Link } from '../lib/router'
@@ -65,8 +65,9 @@ export function UserMenu({ meta }: { meta: Meta }) {
               </select>
             </label>
           )}
-          {meta.userMenu.length > 0 && (
+          {(meta.hasAgents || meta.userMenu.length > 0) && (
             <ul className="mt-1.5 border-t border-line pt-1.5">
+              {meta.hasAgents && <li><Link to="-/agents" onClick={close} className={itemClass}><Bot aria-hidden className="size-4 text-muted" />{t('Agents')}</Link></li>}
               {meta.userMenu.map((item) => {
                 const content = <><Icon name={item.icon ?? 'arrow-up-right'} className="text-muted" />{item.label}</>
                 return (

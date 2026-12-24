@@ -46,6 +46,9 @@ public sealed class ActionDefinition
     /// <summary>What the user fills in before the action runs.</summary>
     public FormDefinition? Form { get; internal set; }
 
+    /// <summary>True when agents may run the action.</summary>
+    public bool InAgents { get; internal set; }
+
     internal List<AccessRule> Rules { get; } = [];
 
     internal RecordRule? Condition { get; set; }

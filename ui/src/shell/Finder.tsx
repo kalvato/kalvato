@@ -46,7 +46,8 @@ export default function Finder({ meta, onClose }: { meta: Meta; onClose: () => v
       if (item.name) startLater(item.resource, item.name)
     },
   }))
-  const pages: Item[] = [...meta.menu, ...meta.userMenu].map((item) => ({
+  const agents = meta.hasAgents ? [{ name: '-/agents', label: t('Agents'), icon: 'bot', group: undefined, isExternal: false, newTab: false }] : []
+  const pages: Item[] = [...meta.menu, ...meta.userMenu, ...agents].map((item) => ({
     id: `page:${item.name}`,
     label: item.label,
     detail: item.group,

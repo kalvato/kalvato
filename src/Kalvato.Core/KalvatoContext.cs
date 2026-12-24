@@ -45,6 +45,9 @@ public sealed class KalvatoContext(ClaimsPrincipal user, IServiceProvider servic
     /// <summary>Which way the request came in.</summary>
     public Origin Origin { get; init; }
 
+    /// <summary>True when nothing may be changed, whatever the rules of a resource say.</summary>
+    public bool ReadOnly { get; init; }
+
     /// <summary>The identifier of the user, or null when nobody is signed in.</summary>
     public string? UserId =>
         User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value ?? User.Identity?.Name;
@@ -56,7 +59,7 @@ public sealed class KalvatoContext(ClaimsPrincipal user, IServiceProvider servic
     public string? TenantKey { get; internal set; }
 
     /// <summary>The same user in another scope, for work that goes on after the request.</summary>
-    internal KalvatoContext In(IServiceProvider scope, CancellationToken stop) => new(User, scope, stop) { Origin = Origin, TenantKey = TenantKey };
+    internal KalvatoContext In(IServiceProvider scope, CancellationToken stop) => new(User, scope, stop) { Origin = Origin, ReadOnly = ReadOnly, TenantKey = TenantKey };
 
     /// <summary>Returns a service of the host app.</summary>
     /// <typeparam name="T">The service type.</typeparam>

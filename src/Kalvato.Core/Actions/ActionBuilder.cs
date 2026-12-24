@@ -102,6 +102,9 @@ public abstract class ActionOptions<T, TSelf> where T : class where TSelf : Acti
     /// <summary>Chooses where the button is shown.</summary>
     public TSelf On(ActionPlace places) => Set(action => action.Places = places);
 
+    /// <summary>Lets agents run the action too. They do not see the question of Confirm.</summary>
+    public TSelf AllowAgents() => Set(action => action.InAgents = true);
+
     /// <summary>Requires a policy of the host app.</summary>
     public TSelf Policy(string policy) => Set(action => action.Rules.Add(ResourceBuilder<T>.Rule(policy)));
 

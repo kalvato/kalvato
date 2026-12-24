@@ -182,6 +182,30 @@ public partial class IdentityTests
         Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Owner_of_a_token_is_found_only_while_the_account_may_sign_in(bool requireTwoFactor)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        await using var app = await StartAsync(options => options.RequireTwoFactor = requireTwoFactor);
+        await using var scope = app.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        var source = scope.ServiceProvider.GetRequiredService<IKalvatoUserSource>();
+        var ada = (await users.FindByNameAsync("ada"))!;
+
+        Assert.Null(await source.FindAsync("nobody", stop));
+        if (requireTwoFactor)
+        {
+            Assert.Null(await source.FindAsync(ada.Id, stop));
+            await users.SetTwoFactorEnabledAsync(ada, true);
+        }
+
+        Assert.Equal("ada", (await source.FindAsync(ada.Id, stop))?.Identity?.Name);
+        await users.SetLockoutEndDateAsync(ada, DateTimeOffset.UtcNow.AddHours(1));
+        Assert.Null(await source.FindAsync(ada.Id, stop));
+    }
+
     [Fact]
     public async Task Missing_setup_is_explained_at_startup()
     {
