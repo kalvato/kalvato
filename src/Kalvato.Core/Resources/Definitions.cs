@@ -34,6 +34,9 @@ public enum Ability
 
     /// <summary>See who changed a record, and when.</summary>
     History,
+
+    /// <summary>Read what others wrote about a record, and write yourself.</summary>
+    Comment,
 }
 
 /// <summary>Color names that work in light and dark mode.</summary>
@@ -188,6 +191,9 @@ public sealed class ResourceDefinition
 
     /// <summary>True when changes to the records are recorded.</summary>
     public bool KeepsHistory { get; internal set; } = true;
+
+    /// <summary>True when people can write comments on a record.</summary>
+    public bool KeepsComments { get; internal set; }
 
     /// <summary>Paths whose values are left out of the history.</summary>
     internal HashSet<string> HiddenHistory { get; } = new(StringComparer.OrdinalIgnoreCase);

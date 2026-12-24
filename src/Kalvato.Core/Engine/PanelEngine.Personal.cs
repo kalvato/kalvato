@@ -10,6 +10,11 @@ public sealed record NotificationResult(Guid Id, string Title, string? Body, Ton
 /// <summary>The newest messages of a user.</summary>
 public sealed record InboxResult(int Unread, IReadOnlyList<NotificationResult> Items);
 
+/// <summary>A message to everyone.</summary>
+/// <param name="Title">The first line.</param>
+/// <param name="Body">More text.</param>
+public sealed record AnnounceRequest(string? Title, string? Body);
+
 /// <summary>A search, filter and order that a user saved for a list.</summary>
 /// <param name="Id">The identifier.</param>
 /// <param name="Name">The name.</param>
@@ -24,6 +29,8 @@ public sealed record SaveViewRequest(string? Name, string? State, bool IsShared)
 public sealed partial class PanelEngine
 {
     private const int InboxSize = 30;
+    private const int AnnouncementDays = 30;
+    private const string Announced = "a.panel = @p1 and a.created_at > @p2";
 
     /// <summary>True when the panel has a place for saved views and messages, and the user is known.</summary>
     public bool KeepsData(KalvatoContext context) => Store.IsEnabled && context.UserId is not null;
@@ -45,10 +52,9 @@ public sealed partial class PanelEngine
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         ArgumentNullException.ThrowIfNull(notification);
-        var link = notification.Link is { } address && (Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is not ("http" or "https" or "file")) ? null : notification.Link;
         await Store.RunAsync(services, false, session => session.ExecuteAsync(
             "insert into kalvato.notification (id, panel, user_id, title, body, tone, icon, link, created_at) values (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8)",
-            Guid.NewGuid(), Panel.Name, userId, Cut(notification.Title, 300), notification.Body, notification.Tone.ToString(), notification.Icon, link, UtcNow(services)), cancellationToken);
+            Guid.NewGuid(), Panel.Name, userId, Cut(notification.Title, 300), notification.Body, notification.Tone.ToString(), notification.Icon, SafeLink(notification.Link), UtcNow(services)), cancellationToken);
     }
 
     /// <summary>Returns the newest messages of the user.</summary>
@@ -61,14 +67,23 @@ public sealed partial class PanelEngine
 
         return await Store.RunAsync(context.Services, false, async session =>
         {
+            object?[] values = [context.UserId, Panel.Name, UtcNow(context.Services).AddDays(-AnnouncementDays)];
             var unread = Convert.ToInt32(
-                await session.ScalarAsync("select count(*) from kalvato.notification where user_id = @p0 and panel = @p1 and read_at is null", context.UserId, Panel.Name), System.Globalization.CultureInfo.InvariantCulture);
+                await session.ScalarAsync(
+                    $"select (select count(*) from kalvato.notification where user_id = @p0 and panel = @p1 and read_at is null) + (select count(*) from kalvato.announcement a where {Announced} and {Unseen(1)})", values),
+                System.Globalization.CultureInfo.InvariantCulture);
             var items = await session.ListAsync(
-                "select * from kalvato.notification where user_id = @p0 and panel = @p1 order by created_at desc, id" + session.Page(InboxSize),
+                $"""
+                select * from (
+                    select id, title, body, tone, icon, link, created_at, case when read_at is null then 0 else 1 end as state from kalvato.notification where user_id = @p0 and panel = @p1
+                    union all
+                    select id, title, body, tone, icon, link, created_at, case when {Unseen(1)} then 0 else 1 end as state from kalvato.announcement a where {Announced} and {Unseen(2)}
+                ) messages order by created_at desc, id
+                """ + session.Page(InboxSize),
                 row => new NotificationResult(
                     (Guid)row["id"]!, row.Text("title"), row["body"] as string, Enum.TryParse<Tone>(row.Text("tone"), out var tone) ? tone : Tone.Info,
-                    row["link"] as string, row["icon"] as string, row.Time("created_at")!.Value, row["read_at"] is not null),
-                context.UserId, Panel.Name);
+                    row["link"] as string, row["icon"] as string, row.Time("created_at")!.Value, (int)row["state"]! == 1),
+                values);
             return new InboxResult(unread, items);
         }, context.CancellationToken);
     }
@@ -80,12 +95,68 @@ public sealed partial class PanelEngine
     public async Task ChangeInboxAsync(KalvatoContext context, Guid? id, bool remove)
     {
         RequireUser(context);
-        await Store.RunAsync(context.Services, false, session =>
+        await Store.RunAsync(context.Services, true, async session =>
         {
             var start = remove ? "delete from kalvato.notification" : "update kalvato.notification set read_at = @p2";
             var end = (remove ? "" : " and read_at is null") + (id is null ? "" : " and id = @p3");
-            return session.ExecuteAsync($"{start} where user_id = @p0 and panel = @p1{end}", context.UserId, Panel.Name, UtcNow(context.Services), id ?? Guid.Empty);
+            var now = UtcNow(context.Services);
+            await session.ExecuteAsync($"{start} where user_id = @p0 and panel = @p1{end}", context.UserId, Panel.Name, now, id ?? Guid.Empty);
+
+            // A message to everyone exists once, so each person has marks of their own.
+            var state = remove ? 2 : 1;
+            return await session.ExecuteAsync(
+                $"insert into kalvato.announcement_read (announcement_id, user_id, state) select a.id, @p0, {state} from kalvato.announcement a where {Announced} and {Unseen(state)}{(id is null ? "" : " and a.id = @p3")}",
+                context.UserId, Panel.Name, now.AddDays(-AnnouncementDays), id ?? Guid.Empty);
         }, context.CancellationToken);
+    }
+
+    /// <summary>Puts a message in the inbox of everyone who uses the panel.</summary>
+    /// <param name="services">Services of a scope.</param>
+    /// <param name="notification">The message.</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    public async Task NotifyEveryoneAsync(IServiceProvider services, Notification notification, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        var now = UtcNow(services);
+        await Store.RunAsync(services, true, async session =>
+        {
+            // Messages that nobody sees any more are cleaned up here.
+            await session.ExecuteAsync("delete from kalvato.announcement_read where announcement_id in (select id from kalvato.announcement where created_at <= @p0)", now.AddDays(-AnnouncementDays));
+            await session.ExecuteAsync("delete from kalvato.announcement where created_at <= @p0", now.AddDays(-AnnouncementDays));
+            return await session.ExecuteAsync(
+                "insert into kalvato.announcement (id, panel, title, body, tone, icon, link, created_at) values (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7)",
+                Guid.NewGuid(), Panel.Name, Cut(notification.Title, 300), notification.Body, notification.Tone.ToString(), notification.Icon, SafeLink(notification.Link), now);
+        }, cancellationToken);
+    }
+
+    /// <summary>True when the user may send a message to everyone from the inbox.</summary>
+    public async Task<bool> CanAnnounceAsync(KalvatoContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return !context.ReadOnly && KeepsData(context) && Panel.Options.Storage.AnnouncePolicy is { } policy && await context.IsAllowedAsync(policy);
+    }
+
+    /// <summary>Sends a message that a user wrote to everyone.</summary>
+    public async Task AnnounceAsync(KalvatoContext context, AnnounceRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!await CanAnnounceAsync(context))
+        {
+            throw KalvatoException.Forbidden();
+        }
+
+        var (title, body) = (request.Title?.Trim() ?? "", request.Body?.Trim() ?? "");
+        if (title.Length is 0 or > 200)
+        {
+            throw KalvatoException.Invalid("Write a title of at most 200 characters.");
+        }
+
+        if (body.Length > 4000)
+        {
+            throw KalvatoException.Invalid(Languages.Text.Get("Use at most {count} characters.", ("count", 4000)));
+        }
+
+        await NotifyEveryoneAsync(context.Services, new(title, body.Length == 0 ? null : body, Icon: "megaphone"), context.CancellationToken);
     }
 
     /// <summary>Returns the views that a user can pick for a list.</summary>
@@ -152,6 +223,9 @@ public sealed partial class PanelEngine
             throw KalvatoException.NotFound("This view does not exist or somebody else made it.");
         }
     }
+
+    /// <summary>True for a message that the user has not read yet (1), or has not removed (2).</summary>
+    private static string Unseen(int state) => $"not exists (select 1 from kalvato.announcement_read r where r.announcement_id = a.id and r.user_id = @p0 and r.state >= {state})";
 
     private static void RequireUser(KalvatoContext context)
     {

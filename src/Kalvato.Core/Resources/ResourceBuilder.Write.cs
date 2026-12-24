@@ -96,6 +96,16 @@ public sealed partial class ResourceBuilder<T>
         return this;
     }
 
+    /// <summary>
+    /// Lets people write comments on the page of a record. Everyone who can open the record can read and write them.
+    /// Use Policy with <see cref="Ability.Comment"/> to change that.
+    /// </summary>
+    public ResourceBuilder<T> Comments()
+    {
+        Definition.KeepsComments = true;
+        return this;
+    }
+
     /// <summary>Does not record who changes these records. Earlier versions and removed records can then not come back.</summary>
     public ResourceBuilder<T> NoHistory()
     {

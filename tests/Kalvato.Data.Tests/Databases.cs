@@ -144,7 +144,9 @@ public sealed class Session : IAsyncDisposable
 
     private static KalvatoContext CreateContext(IServiceProvider services, string[] roles)
     {
-        var claims = roles.Select(role => new Claim(ClaimTypes.Role, role)).Append(new(ClaimTypes.NameIdentifier, "7")).Append(new(ClaimTypes.Name, "Test user"));
+        // "user:9" is another person instead of a role.
+        var id = roles.FirstOrDefault(role => role.StartsWith("user:", StringComparison.Ordinal))?[5..];
+        var claims = roles.Select(role => new Claim(ClaimTypes.Role, role)).Append(new(ClaimTypes.NameIdentifier, id ?? "7")).Append(new(ClaimTypes.Name, id is null ? "Test user" : "User " + id));
         return new KalvatoContext(new(new ClaimsIdentity(claims, "test")), services, TestContext.Current.CancellationToken);
     }
 }

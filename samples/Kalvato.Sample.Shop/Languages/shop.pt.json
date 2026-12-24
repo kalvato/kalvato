@@ -136,5 +136,21 @@
   "Welcome": "Boas-vindas",
   "What was agreed, and how well it works out.": "O que foi combinado e como está funcionando.",
   "Which products have fewer than 10 in stock?": "Quais produtos têm menos de 10 em estoque?",
-  "{count} of {goal} orders": "{count} de {goal} pedidos"
+  "{count} of {goal} orders": "{count} de {goal} pedidos",
+  "Shop settings": "Configurações da loja",
+  "Settings": "Configurações",
+  "Shop": "Loja",
+  "Message at the top of every page": "Mensagem no topo de cada página",
+  "Shop name": "Nome da loja",
+  "Support email": "E-mail de suporte",
+  "Free delivery from": "Entrega grátis a partir de",
+  "Accept orders": "Aceitar pedidos",
+  "Banner text": "Texto do aviso",
+  "Banner tone": "Cor do aviso",
+  "Neutral": "Neutro",
+  "Primary": "Principal",
+  "Success": "Sucesso",
+  "Warning": "Atenção",
+  "Danger": "Perigo",
+  "Info": "Informação"
 }

@@ -19,4 +19,10 @@ public interface IKalvatoNotifier
     /// <param name="panel">The name of the panel.</param>
     /// <param name="cancellationToken">Stops the work.</param>
     Task SendAsync(string userId, Notification notification, string panel = "default", CancellationToken cancellationToken = default);
+
+    /// <summary>Sends a message to everyone who uses the panel. It stays in their inbox for 30 days.</summary>
+    /// <param name="notification">The message.</param>
+    /// <param name="panel">The name of the panel.</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    Task SendToEveryoneAsync(Notification notification, string panel = "default", CancellationToken cancellationToken = default);
 }

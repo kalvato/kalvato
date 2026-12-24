@@ -250,7 +250,7 @@ public sealed partial class PanelEngine
         var abilities = new List<string>();
         foreach (var ability in Enum.GetValues<Ability>())
         {
-            if (Supports(resource, ability) && await CanAsync(context, resource, ability) && (ability != Ability.History || await HasHistoryAsync(context, resource)))
+            if (Supports(resource, ability) && await CanAsync(context, resource, ability) && (ability != Ability.History || await HasHistoryAsync(context, resource)) && (ability != Ability.Comment || KeepsData(context)))
             {
                 abilities.Add(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(ability.ToString()));
             }
@@ -273,6 +273,7 @@ public sealed partial class PanelEngine
         Ability.Export => !resource.IsSingle,
         Ability.Import => CanImport(resource),
         Ability.History => resource.KeepsHistory && resource.Entity.Key.Count > 0,
+        Ability.Comment => resource.KeepsComments && resource.Entity.Key.Count > 0,
         _ => false,
     };
 

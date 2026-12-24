@@ -136,5 +136,21 @@
   "Welcome": "مرحبًا",
   "What was agreed, and how well it works out.": "ما تم الاتفاق عليه ومدى نجاحه.",
   "Which products have fewer than 10 in stock?": "ما المنتجات التي يقل مخزونها عن 10؟",
-  "{count} of {goal} orders": "{count} من {goal} طلب"
+  "{count} of {goal} orders": "{count} من {goal} طلب",
+  "Shop settings": "إعدادات المتجر",
+  "Settings": "الإعدادات",
+  "Shop": "المتجر",
+  "Message at the top of every page": "رسالة أعلى كل صفحة",
+  "Shop name": "اسم المتجر",
+  "Support email": "بريد الدعم",
+  "Free delivery from": "توصيل مجاني ابتداءً من",
+  "Accept orders": "قبول الطلبات",
+  "Banner text": "نص الرسالة",
+  "Banner tone": "لون الرسالة",
+  "Neutral": "محايد",
+  "Primary": "أساسي",
+  "Success": "نجاح",
+  "Warning": "تحذير",
+  "Danger": "خطر",
+  "Info": "معلومة"
 }

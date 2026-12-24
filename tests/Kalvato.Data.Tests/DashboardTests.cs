@@ -218,6 +218,39 @@ public class DashboardTests(Databases databases)
     }
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task Message_to_everyone_is_read_and_removed_by_each_person(Source source)
+    {
+        await using var session = await Session.OpenAsync(databases, source, panel => panel.Storage.AnnouncePolicy = "Boss", "Boss");
+        var (engine, mine, other) = (session.Engine, session.Context, session.As("Clerk", "user:9"));
+        await engine.ChangeInboxAsync(mine, null, remove: true);
+        await engine.ChangeInboxAsync(other, null, remove: true);
+
+        Assert.True(await engine.CanAnnounceAsync(mine));
+        Assert.False(await engine.CanAnnounceAsync(other));
+        await Assert.ThrowsAsync<KalvatoException>(() => engine.AnnounceAsync(other, new("Hello", null)));
+        await Assert.ThrowsAsync<KalvatoException>(() => engine.AnnounceAsync(mine, new(" ", null)));
+        await engine.AnnounceAsync(mine, new("Closed on Friday", "Back on Monday."));
+        await engine.NotifyAsync(session.Services, "7", new("Only for one"), TestContext.Current.CancellationToken);
+
+        var inbox = await engine.InboxAsync(mine);
+        Assert.Equal((2, 2), (inbox.Unread, inbox.Items.Count));
+        var message = Assert.Single((await engine.InboxAsync(other)).Items);
+        Assert.Equal(("Closed on Friday", "Back on Monday.", false), (message.Title, message.Body, message.IsRead));
+
+        // What one person does with it changes nothing for the others.
+        await engine.ChangeInboxAsync(other, message.Id, remove: false);
+        await engine.ChangeInboxAsync(other, message.Id, remove: false);
+        inbox = await engine.InboxAsync(other);
+        Assert.Equal((0, true), (inbox.Unread, Assert.Single(inbox.Items).IsRead));
+        Assert.Equal(2, (await engine.InboxAsync(mine)).Unread);
+        await engine.ChangeInboxAsync(other, null, remove: true);
+        Assert.Empty((await engine.InboxAsync(other)).Items);
+        Assert.Equal(2, (await engine.InboxAsync(mine)).Items.Count);
+        await engine.ChangeInboxAsync(mine, null, remove: true);
+        Assert.Empty((await engine.InboxAsync(mine)).Items);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task Inbox_keeps_messages_apart(Source source)
     {
         await using var session = await OpenAsync(source);

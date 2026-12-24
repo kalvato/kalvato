@@ -14,6 +14,7 @@ public sealed class OrderResource : Resource<Order>
         r.Menu("Sales").Icon("shopping-cart").Title(o => o.Number);
         r.MenuBadge(o => o.Status == OrderStatus.Pending && o.DeletedAt == null, Tone.Warning);
         r.SoftDelete(o => o.DeletedAt);
+        r.Comments();
         r.AllowAgents(Ability.Create, Ability.Update);
 
         r.Table(t => t

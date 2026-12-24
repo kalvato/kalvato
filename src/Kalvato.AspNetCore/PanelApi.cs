@@ -67,6 +67,8 @@ internal static class PanelApi
             keepsData = await KeepsDataAsync(request),
             hasAgents = await HasAgentsAsync(request, panel),
             hasQuestions = await QuestionApi.IsOnAsync(request),
+            canAnnounce = await request.Engine.CanAnnounceAsync(request.Context),
+            hasBanner = request.Engine.Panel.Options.Banner is not null,
             canShareViews = await request.Engine.CanShareViewsAsync(request.Context),
             resources = (await request.Engine.ResourcesAsync(request.Context)).Where(resource => resource.InMenu)
                 .Select(resource => new { resource.Name, Label = Text.Get(resource.PluralLabel), resource.Icon, resource.Group }),
@@ -96,6 +98,25 @@ internal static class PanelApi
             await request.Engine.ChangeInboxAsync(request.Context, change.Id, change.Remove);
             return await request.Engine.InboxAsync(request.Context);
         });
+
+        Map(api, "POST", "/inbox/everyone", panel, async request =>
+        {
+            await request.Engine.AnnounceAsync(request.Context, await request.ReadAsync<AnnounceRequest>());
+            return await request.Engine.InboxAsync(request.Context);
+        });
+        Map(api, "GET", "/banner", panel, async request => new { banner = await request.Engine.BannerAsync(request.Context) });
+
+        const string settings = "/settings/{resource}";
+        MapSettings(api, "GET", settings, panel, async (request, view) => await request.Engine.SettingsAsync(request.Context, view));
+        MapSettings(api, "PUT", settings, panel, async (request, view) =>
+        {
+            await request.Engine.SaveSettingsAsync(request.Context, view, await request.ReadAsync<SaveRequest>());
+            return new { };
+        });
+        MapSettings(api, "POST", settings + "/form", panel, async (request, view) => await request.Engine.FormAsync(request.Context, view, await request.ReadAsync<FormRequest>()));
+        MapSettings(api, "POST", settings + "/form/options", panel, async (request, view) => await request.Engine.FieldOptionsAsync(request.Context, view, await request.ReadAsync<FormRequest>()));
+        MapSettings(api, "POST", settings + "/uploads", panel, FileApi.UploadAsync);
+        MapSettings(api, "GET", settings + "/records/{key}/files/{field}", panel, FileApi.DownloadAsync);
 
         Map(api, "GET", "/changes", panel, LiveApi.OpenAsync);
 
@@ -162,6 +183,23 @@ internal static class PanelApi
                 await request.Engine.HistoryAsync(request.Context, view, request.Route("key"), request.Query("before")));
             MapView(api, "POST", prefix + "/records/{key}/history/{id}/restore", panel, async (request, view) =>
                 await request.Engine.RestoreVersionAsync(request.Context, view, request.Route("key"), request.Route("id"), (await request.ReadAsync<RestoreRequest>()).Newest));
+            MapView(api, "GET", prefix + "/records/{key}/comments", panel, async (request, view) =>
+                await request.Engine.CommentsAsync(request.Context, view, request.Route("key"), request.Query("before")));
+            MapView(api, "POST", prefix + "/records/{key}/comments", panel, async (request, view) =>
+            {
+                await request.Engine.AddCommentAsync(request.Context, view, request.Route("key"), await request.ReadAsync<CommentRequest>());
+                return new { };
+            });
+            MapView(api, "PUT", prefix + "/records/{key}/comments/{id}", panel, async (request, view) =>
+            {
+                await request.Engine.ChangeCommentAsync(request.Context, view, request.Route("key"), request.Route("id"), await request.ReadAsync<CommentRequest>());
+                return new { };
+            });
+            MapView(api, "DELETE", prefix + "/records/{key}/comments/{id}", panel, async (request, view) =>
+            {
+                await request.Engine.RemoveCommentAsync(request.Context, view, request.Route("key"), request.Route("id"));
+                return null;
+            });
             MapView(api, "POST", prefix + "/form", panel, async (request, view) =>
                 await request.Engine.FormAsync(request.Context, view, await request.ReadAsync<FormRequest>()));
             MapView(api, "POST", prefix + "/form/options", panel, async (request, view) =>
@@ -249,6 +287,9 @@ internal static class PanelApi
 
     private static void MapView(RouteGroupBuilder api, string method, string pattern, string panel, ViewHandler handler) => Map(api, method, pattern, panel, async request =>
         await handler(request, await request.Engine.OpenAsync(request.Context, request.Route("resource"), request.OptionalRoute("parent"), request.OptionalRoute("relation"))));
+
+    private static void MapSettings(RouteGroupBuilder api, string method, string pattern, string panel, ViewHandler handler) => Map(api, method, pattern, panel, async request =>
+        await handler(request, await request.Engine.OpenSettingsAsync(request.Context, request.Route("resource"))));
 
     private static void Map(RouteGroupBuilder api, string method, string pattern, string panel, Handler handler) => api.MapMethods(pattern, [method], async (HttpContext http) =>
     {

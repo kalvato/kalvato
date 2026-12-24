@@ -18,7 +18,7 @@ export function RecordForm({ target, send, submit, onCancel, extra, look = 'prim
   target: FormTarget
   send: Send
   submit: string
-  onCancel: () => void
+  onCancel?: () => void
   /** Another way to save, such as saving and starting the next record. */
   extra?: { label: string; send: Send }
   look?: 'primary' | 'danger'
@@ -78,7 +78,7 @@ export function RecordForm({ target, send, submit, onCancel, extra, look = 'prim
     <div className="flex flex-wrap items-center gap-2">
       <Button type="submit" look={look} busy={form.busy}>{submit}</Button>
       {extra && <Button disabled={form.busy} onClick={() => void run(extra.send)}>{extra.label}</Button>}
-      <Button look="quiet" onClick={onCancel}>{t('Cancel')}</Button>
+      {onCancel && <Button look="quiet" onClick={onCancel}>{t('Cancel')}</Button>}
     </div>
   )
 

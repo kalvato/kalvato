@@ -34,6 +34,7 @@ public static class KalvatoServiceCollectionExtensions
         services.TryAddSingleton<PanelRegistry>();
         services.TryAddSingleton<IPanelSource>(provider => provider.GetRequiredService<PanelRegistry>());
         services.TryAddSingleton<IKalvatoNotifier, PanelNotifier>();
+        services.TryAddSingleton<IKalvatoSettings, PanelNotifier>();
         services.TryAddSingleton<Kalvato.Engine.InScope>(provider => async work =>
         {
             await using var scope = provider.CreateAsyncScope();

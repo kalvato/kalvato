@@ -1,16 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, X } from 'lucide-react'
+import { Bell, Megaphone, X } from 'lucide-react'
+import { useId, useState } from 'react'
 import { request, type InboxData } from '../api'
 import { formatAgo } from '../lib/format'
 import { navigate } from '../lib/router'
 import { cx, t } from '../lib/text'
-import { Button, Icon, Popover } from '../ui/parts'
+import { Button, Dialog, Icon, Popover } from '../ui/parts'
 import { toast } from '../ui/toast'
 
 const icons = { success: 'circle-check', danger: 'circle-x', warning: 'triangle-alert', info: 'info', neutral: 'info', primary: 'info' }
 
 /** Messages that the app sent to this person. */
-export function Inbox() {
+export function Inbox({ canAnnounce }: { canAnnounce: boolean }) {
+  const [isWriting, setIsWriting] = useState(false)
   const client = useQueryClient()
   const { data } = useQuery({ queryKey: ['inbox'], queryFn: ({ signal }) => request<InboxData>('GET', 'inbox', undefined, signal), refetchInterval: 60_000 })
   const unread = data?.unread ?? 0
@@ -30,6 +32,7 @@ export function Inbox() {
   }
 
   return (
+    <>
     <Popover
       square
       look="quiet"
@@ -67,8 +70,59 @@ export function Inbox() {
               ))}
             </ul>
           )}
+          {canAnnounce && (
+            <div className="border-t border-line p-2">
+              <Button look="quiet" className="w-full justify-start" onClick={() => { close(); setIsWriting(true) }}><Megaphone aria-hidden className="size-4" />{t('Write to everyone')}</Button>
+            </div>
+          )}
         </div>
       )}
     </Popover>
+    {isWriting && <Announce onClose={() => setIsWriting(false)} onSent={(inbox) => client.setQueryData(['inbox'], inbox)} />}
+    </>
+  )
+}
+
+function Announce({ onClose, onSent }: { onClose: () => void; onSent: (inbox: InboxData) => void }) {
+  const form = useId()
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const send = async () => {
+    if (!title.trim()) {
+      setError(t('This field is required.'))
+      document.getElementById(`${form}-title`)?.focus()
+      return
+    }
+    setBusy(true)
+    try {
+      onSent(await request<InboxData>('POST', 'inbox/everyone', { title, body }))
+      toast(t('Sent to everyone.'))
+      onClose()
+    } catch (problem) {
+      setError((problem as Error).message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog
+      title={t('Write to everyone')}
+      onClose={onClose}
+      footer={<><Button onClick={onClose}>{t('Cancel')}</Button><Button look="primary" type="submit" form={form} busy={busy}>{t('Send to everyone')}</Button></>}
+    >
+      <form id={form} noValidate onSubmit={(event) => { event.preventDefault(); void send() }} className="flex flex-col gap-4">
+        <p className="text-muted">{t('Everyone who uses this panel finds the message in their inbox for 30 days.')}</p>
+        <div>
+          <label htmlFor={`${form}-title`} className="mb-1.5 block font-medium">{t('Title')}</label>
+          <input id={`${form}-title`} autoFocus dir="auto" value={title} maxLength={200} onChange={(event) => { setTitle(event.target.value); setError(undefined) }} aria-invalid={!!error} aria-describedby={error && `${form}-error`} className="field w-full" />
+          {error && <p id={`${form}-error`} role="alert" className="mt-1 text-danger">{error}</p>}
+        </div>
+        <div>
+          <label htmlFor={`${form}-body`} className="mb-1.5 block font-medium">{t('Message')}</label>
+          <textarea id={`${form}-body`} dir="auto" rows={4} value={body} maxLength={4000} onChange={(event) => setBody(event.target.value)} className="field [field-sizing:content] w-full" />
+        </div>
+      </form>
+    </Dialog>
   )
 }

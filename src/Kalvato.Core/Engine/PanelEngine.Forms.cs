@@ -78,7 +78,12 @@ public sealed partial class PanelEngine
                 throw KalvatoException.Forbidden();
             }
 
-            if ((request.Key ?? request.CopyOf) is { } key)
+            if (Panel.Settings.Contains(view.Resource))
+            {
+                original = SettingsValues(view.Resource, (await StoredSettingsAsync(context.Services, view.Resource.Name, context.TenantKey, context.CancellationToken))?.Data);
+                mode = FormMode.Edit;
+            }
+            else if ((request.Key ?? request.CopyOf) is { } key)
             {
                 original = await RunAsync(context, view.Resource, false, session =>
                     LoadAsync(context, session, view, form, key, request.Key is null ? null : Ability.Update));

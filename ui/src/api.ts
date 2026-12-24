@@ -42,7 +42,7 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path
 }
 
 export type Value = string | number | boolean | null | undefined | Value[] | { [name: string]: Value }
-export type Ability = 'view' | 'create' | 'update' | 'delete' | 'restore' | 'forceDelete' | 'export' | 'import' | 'history'
+export type Ability = 'view' | 'create' | 'update' | 'delete' | 'restore' | 'forceDelete' | 'export' | 'import' | 'history' | 'comment'
 export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info'
 export type Choice = { value: string | number; label: string; tone: Tone; icon?: string }
 export type Kind =
@@ -306,7 +306,15 @@ export type Meta = {
   hasQuestions: boolean
   isLive: boolean
   canShareViews: boolean
+  /** This person may send a message to everyone. */
+  canAnnounce: boolean
+  hasBanner: boolean
 }
+
+export type Banner = { text: string; tone: Tone; link?: string; linkLabel?: string; canClose: boolean }
+export type Settings = { title: string; changedBy?: string; changedAt?: string }
+export type Comment = { id: string; text: string; user?: string; createdAt: string; changedAt?: string; isMine: boolean }
+export type Comments = { items: Comment[]; next?: string }
 
 export type SavedView = { id: string; name: string; state: string; isShared: boolean; isMine: boolean }
 export type InboxData = {

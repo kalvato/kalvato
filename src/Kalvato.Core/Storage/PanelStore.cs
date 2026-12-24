@@ -33,6 +33,9 @@ public sealed class StorageOptions
     /// </summary>
     public string? AgentCallsPolicy { get; set; }
 
+    /// <summary>The policy of the host app that a user must meet to send a message to everyone. Null leaves that to your own code.</summary>
+    public string? AnnouncePolicy { get; set; }
+
     /// <summary>The longest time that a personal token can work.</summary>
     public TimeSpan MaxTokenLifetime { get; set; } = TimeSpan.FromDays(365);
 
@@ -164,6 +167,49 @@ internal static class StoreTables
             created_at {time} not null
         );
         create index ix_question_panel on kalvato.question (panel, user_id);
+        """,
+        """
+        create table kalvato.comment (
+            id {serial} not null primary key,
+            panel {string:100} not null,
+            tenant {string:200} null,
+            entity {string:200} not null,
+            record_key {string:450} not null,
+            user_id {string:450} not null,
+            user_name {string:300} null,
+            body {text} not null,
+            created_at {time} not null,
+            changed_at {time} null
+        );
+        create index ix_comment_record on kalvato.comment (entity, record_key, id);
+        create table kalvato.announcement (
+            id {uuid} not null primary key,
+            panel {string:100} not null,
+            title {string:300} not null,
+            body {text} null,
+            tone {string:20} not null,
+            icon {string:100} null,
+            link {string:2000} null,
+            created_at {time} not null
+        );
+        create index ix_announcement on kalvato.announcement (panel, created_at);
+        create table kalvato.announcement_read (
+            announcement_id {uuid} not null,
+            user_id {string:450} not null,
+            state {int} not null
+        );
+        create index ix_announcement_read on kalvato.announcement_read (user_id, announcement_id);
+        create table kalvato.setting (
+            id {uuid} not null primary key,
+            panel {string:100} not null,
+            tenant {string:200} not null,
+            name {string:200} not null,
+            data {text} not null,
+            version {int} not null,
+            user_name {string:300} null,
+            updated_at {time} not null
+        );
+        create unique index ix_setting on kalvato.setting (panel, tenant, name);
         """,
     ];
 

@@ -66,9 +66,26 @@ internal sealed class PanelRegistry(IEnumerable<PanelBuilder> panels, IServiceSc
 }
 
 /// <summary>Sends messages from the code of the host app, for example from a background job.</summary>
-internal sealed class PanelNotifier(PanelRegistry registry, IServiceScopeFactory scopes) : IKalvatoNotifier
+internal sealed class PanelNotifier(PanelRegistry registry, IServiceScopeFactory scopes) : IKalvatoNotifier, IKalvatoSettings
 {
-    public async Task SendAsync(string userId, Notification notification, string panel = PanelRegistry.DefaultName, CancellationToken cancellationToken = default)
+    public Task SendAsync(string userId, Notification notification, string panel = PanelRegistry.DefaultName, CancellationToken cancellationToken = default) =>
+        RunAsync(panel, async (engine, services) =>
+        {
+            await engine.NotifyAsync(services, userId, notification, cancellationToken);
+            return true;
+        }, cancellationToken);
+
+    public Task SendToEveryoneAsync(Notification notification, string panel = PanelRegistry.DefaultName, CancellationToken cancellationToken = default) =>
+        RunAsync(panel, async (engine, services) =>
+        {
+            await engine.NotifyEveryoneAsync(services, notification, cancellationToken);
+            return true;
+        }, cancellationToken);
+
+    public Task<T> GetAsync<T>(string? tenant = null, string panel = PanelRegistry.DefaultName, CancellationToken cancellationToken = default) where T : class, new() =>
+        RunAsync(panel, (engine, services) => engine.ReadSettingsAsync<T>(services, tenant, cancellationToken), cancellationToken);
+
+    private async Task<T> RunAsync<T>(string panel, Func<PanelEngine, IServiceProvider, Task<T>> work, CancellationToken cancellationToken)
     {
         if (!registry.Contains(panel))
         {
@@ -77,7 +94,7 @@ internal sealed class PanelNotifier(PanelRegistry registry, IServiceScopeFactory
 
         var engine = await registry.GetAsync(panel, cancellationToken);
         await using var scope = scopes.CreateAsyncScope();
-        await engine.NotifyAsync(scope.ServiceProvider, userId, notification, cancellationToken);
+        return await work(engine, scope.ServiceProvider);
     }
 }
 

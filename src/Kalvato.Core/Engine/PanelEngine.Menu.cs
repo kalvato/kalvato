@@ -28,6 +28,8 @@ public sealed partial class PanelEngine
 
     private const string CustomPath = "-/pages/";
 
+    private const string SettingsPath = "-/settings/";
+
     /// <summary>Returns the menu that a user sees.</summary>
     public async Task<IReadOnlyList<MenuItem>> MenuAsync(KalvatoContext context)
     {
@@ -45,6 +47,14 @@ public sealed partial class PanelEngine
             if (page.Policy is null || await context.IsAllowedAsync(page.Policy))
             {
                 items.Add(new(CustomPath + page.Name, page.Title, page.Icon ?? "file", page.Group) { Order = page.Order });
+            }
+        }
+
+        foreach (var page in Panel.Settings)
+        {
+            if (await CanAsync(context, page, Ability.Update))
+            {
+                items.Add(new(SettingsPath + page.Name, page.Label, page.Icon, page.Group) { Order = page.Order });
             }
         }
 

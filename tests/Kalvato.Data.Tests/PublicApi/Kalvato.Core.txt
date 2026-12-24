@@ -56,6 +56,13 @@ sealed class Kalvato.Actions.ActionRun<T>
   IReadOnlyList<ActionRecord<T>> Records { get; }
   KalvatoContext Context { get; }
   TService Get<TService>()
+sealed class Kalvato.Banner : IEquatable<Banner>
+  Tone Tone { get; init; }
+  bool CanClose { get; init; }
+  new(string Text, Tone Tone = Info, string Link = null, string LinkLabel = null, bool CanClose = True)
+  string Link { get; init; }
+  string LinkLabel { get; init; }
+  string Text { get; init; }
 sealed class Kalvato.CustomPage
   Func<KalvatoContext, Task<object>> Load { get; set; }
   bool InMenu { get; set; }
@@ -373,6 +380,10 @@ sealed class Kalvato.Engine.AgentCallList : IEquatable<AgentCallList>
   bool IsEverybody { get; init; }
   new(IReadOnlyList<AgentCall> Calls, string Next, bool IsEverybody)
   string Next { get; init; }
+sealed class Kalvato.Engine.AnnounceRequest : IEquatable<AnnounceRequest>
+  new(string Title, string Body)
+  string Body { get; init; }
+  string Title { get; init; }
 enum Kalvato.Engine.AnswerKind
   Bar = 2
   Line = 3
@@ -430,6 +441,13 @@ sealed class Kalvato.Engine.ColumnSchema : IEquatable<ColumnSchema>
   string Prefix { get; init; }
   string Suffix { get; init; }
   string Type { get; init; }
+sealed class Kalvato.Engine.CommentRequest : IEquatable<CommentRequest>
+  new(string Text)
+  string Text { get; init; }
+sealed class Kalvato.Engine.CommentsResult : IEquatable<CommentsResult>
+  IReadOnlyList<RecordComment> Items { get; init; }
+  new(IReadOnlyList<RecordComment> Items, string Next)
+  string Next { get; init; }
 sealed class Kalvato.Engine.ConditionRequest : IEquatable<ConditionRequest>
   FilterOperator Operator { get; init; }
   IReadOnlyList<ConditionRequest> Items { get; init; }
@@ -647,16 +665,24 @@ sealed class Kalvato.Engine.OrderRequest : IEquatable<OrderRequest>
   string Key { get; init; }
 sealed class Kalvato.Engine.PanelEngine
   Panel Panel { get; }
+  Task AddCommentAsync(KalvatoContext context, ResourceView view, string key, CommentRequest request)
+  Task AnnounceAsync(KalvatoContext context, AnnounceRequest request)
+  Task ChangeCommentAsync(KalvatoContext context, ResourceView view, string key, string id, CommentRequest request)
   Task ChangeInboxAsync(KalvatoContext context, Guid? id, bool remove)
   Task NotifyAsync(IServiceProvider services, string userId, Notification notification, CancellationToken cancellationToken = null)
+  Task NotifyEveryoneAsync(IServiceProvider services, Notification notification, CancellationToken cancellationToken = null)
   Task OrderAsync(KalvatoContext context, ResourceView view, OrderRequest request)
   Task PrepareStorageAsync(KalvatoContext context)
+  Task RemoveCommentAsync(KalvatoContext context, ResourceView view, string key, string id)
   Task RemoveTokenAsync(KalvatoContext context, Guid id)
   Task RemoveViewAsync(KalvatoContext context, Guid id)
+  Task SaveSettingsAsync(KalvatoContext context, ResourceView view, SaveRequest request)
   Task<AgentCallList> AgentCallsAsync(KalvatoContext context, string before = null)
+  Task<Banner> BannerAsync(KalvatoContext context)
   Task<BulkResult> ChangeAsync(KalvatoContext context, ResourceView view, Ability ability, BulkRequest request)
   Task<BulkResult> LinkAsync(KalvatoContext context, ResourceView view, IReadOnlyList<string> keys, bool link)
   Task<BulkResult> RunActionAsync(KalvatoContext context, ResourceView view, string name, BulkRequest request)
+  Task<CommentsResult> CommentsAsync(KalvatoContext context, ResourceView view, string key, string before = null)
   Task<DashboardSchema> DashboardAsync(KalvatoContext context, string name)
   Task<FormSchema> FormAsync(KalvatoContext context, ResourceView view, FormRequest request)
   Task<HistoryResult> HistoryAsync(KalvatoContext context, ResourceView view, string key, string before = null)
@@ -683,13 +709,17 @@ sealed class Kalvato.Engine.PanelEngine
   Task<RecordResult> GetAsync(KalvatoContext context, ResourceView view, string key)
   Task<ResourceSchema> DescribeAsync(KalvatoContext context, ResourceView view)
   Task<ResourceView> OpenAsync(KalvatoContext context, string name, string parentKey = null, string relation = null)
+  Task<ResourceView> OpenSettingsAsync(KalvatoContext context, string name)
   Task<RestoreResult> RestoreRemovedAsync(KalvatoContext context, ResourceView view, string change)
   Task<RestoreResult> RestoreVersionAsync(KalvatoContext context, ResourceView view, string key, string change, string newest)
   Task<SavedView> SaveViewAsync(KalvatoContext context, ResourceDefinition resource, SaveViewRequest request)
   Task<SearchResult> SearchAsync(KalvatoContext context, string text)
+  Task<SettingsResult> SettingsAsync(KalvatoContext context, ResourceView view)
+  Task<T> ReadSettingsAsync<T>(IServiceProvider services, string tenant = null, CancellationToken cancellationToken = null)
   Task<TenantResult> EnterAsync(KalvatoContext context, string key)
   Task<UploadTarget> UploadFieldAsync(KalvatoContext context, ResourceView view, FormRequest request)
   Task<ValueTuple<CustomPage, object>> PageAsync(KalvatoContext context, string name)
+  Task<bool> CanAnnounceAsync(KalvatoContext context)
   Task<bool> CanAsync(KalvatoContext context, ResourceDefinition resource, Ability ability)
   Task<bool> CanSeeAsync(KalvatoContext context, EntityModel entity, DataPath path)
   Task<bool> CanShareViewsAsync(KalvatoContext context)
@@ -751,6 +781,14 @@ sealed class Kalvato.Engine.QuestionRequest : IEquatable<QuestionRequest>
   string Of { get; init; }
   string Resource { get; init; }
   string SplitBy { get; init; }
+sealed class Kalvato.Engine.RecordComment : IEquatable<RecordComment>
+  DateTime CreatedAt { get; init; }
+  DateTime? ChangedAt { get; init; }
+  bool IsMine { get; init; }
+  new(string Id, string Text, string User, DateTime CreatedAt, DateTime? ChangedAt, bool IsMine)
+  string Id { get; init; }
+  string Text { get; init; }
+  string User { get; init; }
 sealed class Kalvato.Engine.RecordResult : IEquatable<RecordResult>
   IReadOnlyDictionary<string, object> Values { get; init; }
   IReadOnlyDictionary<string, string> Links { get; init; }
@@ -858,6 +896,11 @@ sealed class Kalvato.Engine.SearchResult : IEquatable<SearchResult>
   IReadOnlyList<SearchGroup> Groups { get; init; }
   bool IsComplete { get; init; }
   new(IReadOnlyList<SearchGroup> Groups, bool IsComplete)
+sealed class Kalvato.Engine.SettingsResult : IEquatable<SettingsResult>
+  DateTime? ChangedAt { get; init; }
+  new(string Title, string ChangedBy, DateTime? ChangedAt)
+  string ChangedBy { get; init; }
+  string Title { get; init; }
 sealed class Kalvato.Engine.TabSchema : IEquatable<TabSchema>
   Tone Tone { get; init; }
   new(string Name, string Label, string Icon, Tone Tone)
@@ -1189,8 +1232,11 @@ enum Kalvato.History.HistoryKind
   Updated = 1
 interface Kalvato.IKalvatoNotifier
   abstract Task SendAsync(string userId, Notification notification, string panel = default, CancellationToken cancellationToken = null)
+  abstract Task SendToEveryoneAsync(Notification notification, string panel = default, CancellationToken cancellationToken = null)
 interface Kalvato.IKalvatoPlugin
   abstract void Configure(PanelBuilder panel)
+interface Kalvato.IKalvatoSettings
+  abstract Task<T> GetAsync<T>(string tenant = null, string panel = default, CancellationToken cancellationToken = null)
 interface Kalvato.IPolicyEvaluator
   abstract Task<bool> IsAllowedAsync(ClaimsPrincipal user, string policy)
 sealed class Kalvato.KalvatoConfigurationException : InvalidOperationException, ISerializable
@@ -1281,7 +1327,10 @@ class Kalvato.PanelBuilder
   PanelBuilder AddResourcesFromAssemblyContaining<T>()
   PanelBuilder AddScript(Assembly assembly, string resourceName)
   PanelBuilder AddScript(string address)
+  PanelBuilder AddSettings<T>(string title, Action<SettingsBuilder<T>> configure = null)
   PanelBuilder Menu(Action<MenuBuilder> configure)
+  PanelBuilder ShowBanner(Banner banner)
+  PanelBuilder ShowBanner(Func<KalvatoContext, Task<Banner>> find)
   PanelBuilder UseTenants<TTenant>(Func<KalvatoContext, Expression<Func<TTenant, bool>>> members, Action<TenantOptions<TTenant>> configure = null)
   StorageOptions Storage { get; }
   bool Compact { get; set; }
@@ -1303,6 +1352,7 @@ abstract class Kalvato.Resource<T> : Resource
   abstract void Configure(ResourceBuilder<T> r)
   new()
 enum Kalvato.Resources.Ability
+  Comment = 9
   Create = 1
   Delete = 3
   Export = 6
@@ -1479,6 +1529,7 @@ sealed class Kalvato.Resources.ResourceBuilder<T>
   ResourceBuilder<T> BeforeDelete(Func<RecordChange<T>, Task> run)
   ResourceBuilder<T> BeforeSave(Func<RecordChange<T>, Task> run)
   ResourceBuilder<T> CanDuplicate()
+  ResourceBuilder<T> Comments()
   ResourceBuilder<T> EditInPanel()
   ResourceBuilder<T> Form(Action<FormBuilder<T>> configure)
   ResourceBuilder<T> HideFromAgents()
@@ -1527,6 +1578,7 @@ sealed class Kalvato.Resources.ResourceDefinition
   bool InQuestions { get; }
   bool InSearch { get; }
   bool IsSingle { get; }
+  bool KeepsComments { get; }
   bool KeepsHistory { get; }
   int Order { get; }
   string Group { get; }
@@ -1590,6 +1642,11 @@ sealed class Kalvato.Resources.ViewBuilder<T>
   ViewBuilder<T> Section(string title, Action<ViewBuilder<T>> configure, string text = null, string icon = null, int columns = 3, bool collapsed = False)
   ViewBuilder<T> Tab(string title, Action<ViewBuilder<T>> configure, string icon = null, int columns = 3)
 sealed class Kalvato.Row
+sealed class Kalvato.SettingsBuilder<T>
+  SettingsBuilder<T> Form(Action<FormBuilder<T>> configure)
+  SettingsBuilder<T> Icon(string lucideIcon)
+  SettingsBuilder<T> Menu(string group, int order = 0)
+  SettingsBuilder<T> Policy(string policy)
 sealed class Kalvato.Storage.StorageOptions
   TimeSpan MaxTokenLifetime { get; set; }
   TimeSpan? KeepHistory { get; set; }
@@ -1599,6 +1656,7 @@ sealed class Kalvato.Storage.StorageOptions
   new()
   static string GetScript(bool sqlServer)
   string AgentCallsPolicy { get; set; }
+  string AnnouncePolicy { get; set; }
   string ShareViewsPolicy { get; set; }
 abstract class Kalvato.Tenants.TenantOptions
   string Label { get; set; }

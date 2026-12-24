@@ -55,6 +55,10 @@ public class PanelBuilder
 
     internal List<CustomPage> Pages { get; } = [];
 
+    internal List<SettingsSetup> SettingsPages { get; } = [];
+
+    internal Func<KalvatoContext, Task<Banner?>>? Banner { get; private set; }
+
     internal List<PanelLanguage> Languages { get; } = [PanelLanguage.English];
 
     internal List<PanelScript> Scripts { get; } = [];
@@ -172,6 +176,31 @@ public class PanelBuilder
         return this;
     }
 
+    /// <summary>
+    /// Adds a page where people fill in settings of the app. Read them with <see cref="IKalvatoSettings"/>.
+    /// With tenants, every tenant has settings of its own.
+    /// </summary>
+    /// <typeparam name="T">A class with the values. What its properties start with counts until somebody saves the page.</typeparam>
+    /// <param name="title">The heading and menu label. The address follows from it.</param>
+    /// <param name="configure">Further settings, such as the policy and the form.</param>
+    public PanelBuilder AddSettings<T>(string title, Action<SettingsBuilder<T>>? configure = null) where T : class, new()
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        SettingsPages.Add(new(title, typeof(T), definition => configure?.Invoke(new(definition))));
+        return this;
+    }
+
+    /// <summary>Shows a message at the top of every page.</summary>
+    /// <param name="find">Returns the message for this user, or null for none. It runs once a minute for every open page.</param>
+    public PanelBuilder ShowBanner(Func<KalvatoContext, Task<Banner?>> find)
+    {
+        Banner = find;
+        return this;
+    }
+
+    /// <summary>Shows a message at the top of every page.</summary>
+    public PanelBuilder ShowBanner(Banner banner) => ShowBanner(_ => Task.FromResult<Banner?>(banner));
+
     /// <summary>Loads a script in the browser that adds components, for example "/admin-widgets.js" from your wwwroot folder.</summary>
     /// <param name="address">A path of the site that starts with a slash.</param>
     public PanelBuilder AddScript(string address)
@@ -282,6 +311,9 @@ public sealed class Panel
     /// <summary>The dashboards in menu order.</summary>
     public IReadOnlyList<DashboardDefinition> Dashboards { get; private set; } = [];
 
+    /// <summary>The settings pages.</summary>
+    internal IReadOnlyList<ResourceDefinition> Settings { get; private set; } = [];
+
     /// <summary>How records belong to tenants. Null when they do not.</summary>
     internal TenantModel? Tenants { get; private set; }
 
@@ -366,7 +398,22 @@ public sealed class Panel
         }
 
         panel.AddDashboards();
+        panel.AddSettings();
         return panel;
+    }
+
+    private void AddSettings()
+    {
+        if (Options.SettingsPages.Count > 0 && (!Options.Storage.Enabled || Options.Providers.Count == 0))
+        {
+            throw new KalvatoConfigurationException("Settings pages need a database and Storage.Enabled, because the values are kept there.");
+        }
+
+        Settings = [.. Options.SettingsPages.Select(page => page.Build(Options.Providers[0]))];
+        if (Settings.GroupBy(page => page.Name).Any(group => group.Count() > 1) || Settings.GroupBy(page => page.Form.Type).Any(group => group.Count() > 1))
+        {
+            throw new KalvatoConfigurationException("Two settings pages have the same title or the same class.");
+        }
     }
 
     /// <summary>Returns the rules a user must pass to see a value, wherever it is shown.</summary>

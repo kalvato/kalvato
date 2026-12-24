@@ -136,5 +136,21 @@
   "Welcome": "خوش آمدید",
   "What was agreed, and how well it works out.": "آنچه توافق شده و اینکه چقدر خوب پیش می‌رود.",
   "Which products have fewer than 10 in stock?": "از کدام محصولات کمتر از ۱۰ عدد مانده است؟",
-  "{count} of {goal} orders": "{count} از {goal} سفارش"
+  "{count} of {goal} orders": "{count} از {goal} سفارش",
+  "Shop settings": "تنظیمات فروشگاه",
+  "Settings": "تنظیمات",
+  "Shop": "فروشگاه",
+  "Message at the top of every page": "پیام بالای همهٔ صفحه‌ها",
+  "Shop name": "نام فروشگاه",
+  "Support email": "ایمیل پشتیبانی",
+  "Free delivery from": "ارسال رایگان از",
+  "Accept orders": "پذیرش سفارش",
+  "Banner text": "متن پیام",
+  "Banner tone": "رنگ پیام",
+  "Neutral": "خنثی",
+  "Primary": "اصلی",
+  "Success": "موفق",
+  "Warning": "هشدار",
+  "Danger": "خطر",
+  "Info": "اطلاع"
 }

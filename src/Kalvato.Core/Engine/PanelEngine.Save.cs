@@ -253,7 +253,9 @@ public sealed partial class PanelEngine
             throw KalvatoException.NotFound("This file does not exist.");
         }
 
-        var row = await FindAsync(context, view, key, [path.Text]);
+        object?[] row = Panel.Settings.Contains(resource)
+            ? [SettingsValues(resource, (await StoredSettingsAsync(context.Services, resource.Name, context.TenantKey, context.CancellationToken))?.Data).GetValueOrDefault(path.Text)]
+            : await FindAsync(context, view, key, [path.Text]);
         var files = found.Kind == FieldKind.Blocks ? BlockFiles(found, row[0]) : found.HoldsTexts ? FieldCodec.Texts(row[0]) : row[0] is string { Length: > 0 } single ? [single] : [];
         return (file is null || (found.IsUpload && !found.HoldsTexts) ? files.FirstOrDefault() : files.FirstOrDefault(item => item == file)) is { } name ? name : throw KalvatoException.NotFound("This file does not exist.");
     }

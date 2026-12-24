@@ -33,6 +33,10 @@ public static class ShopApp
             Connect(panel);
             panel.AddResourcesFromAssemblyContaining<OrderResource>();
             panel.AddScript("/admin.js");
+            ShopSettings.Configure(panel);
+
+            // Everybody may write to everyone in this sample. In your app, name the policy of the people who run it.
+            panel.Storage.AnnouncePolicy = "Finance";
             if (isPublic)
             {
                 panel.Menu(menu => menu.UserLink("Start over", "/start-over", link => link.Icon = "rotate-ccw"));

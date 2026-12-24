@@ -14,6 +14,7 @@ import { usePage } from './plugins'
 import { EditPage, NewPage, SinglePage } from './record/Pages'
 import { RecordPage } from './record/RecordPage'
 import { Jobs } from './lib/jobs'
+import { Banner } from './shell/Banner'
 import { Inbox } from './shell/Inbox'
 import { Navigation, PageTabs } from './shell/Navigation'
 import { TenantSwitcher } from './shell/TenantSwitcher'
@@ -25,6 +26,7 @@ const Finder = lazy(() => import('./shell/Finder'))
 const AskPage = lazy(() => import('./ask/AskPage'))
 const AgentsPage = lazy(() => import('./agents/AgentsPage'))
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
+const SettingsPage = lazy(() => import('./settings/SettingsPage'))
 
 export function App() {
   const { data, error, refetch } = useQuery({ queryKey: ['meta'], queryFn: ({ signal }) => request<Meta>('GET', 'meta', undefined, signal) })
@@ -110,10 +112,11 @@ function Shell({ meta }: { meta: Meta }) {
         <Navigation meta={meta} path={path} />
         <div className="flex items-center gap-1 border-t border-line p-2">
           <UserMenu meta={meta} />
-          {meta.keepsData && <Inbox />}
+          {meta.keepsData && <Inbox canAnnounce={meta.canAnnounce} />}
         </div>
       </div>
       <main ref={main} id="content" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:px-8 sm:py-6">
+        {meta.hasBanner && <Banner />}
         <div className="max-w-[100rem]">
           <PageTabs meta={meta} path={path} />
           <Guard key={path}><Suspense fallback={<Loading />}><Page key={parts.slice(0, parts[0] === '-' ? 3 : 1).join('/')} meta={meta} parts={parts} /></Suspense></Guard>
@@ -161,7 +164,7 @@ function Logo({ meta }: { meta: Meta }) {
 function Page({ meta, parts }: { meta: Meta; parts: string[] }) {
   if (!parts.length) return meta.home ? <DashboardPage name={meta.home} /> : <Home meta={meta} />
   if (parts[0] === '-') {
-    return parts[1] === 'dashboards' ? <DashboardPage name={parts[2]} /> : parts[1] === 'pages' ? <PluginPage name={parts[2]} /> : parts[1] === 'agents' && meta.hasAgents ? <AgentsPage /> : parts[1] === 'ask' && meta.hasQuestions ? <AskPage meta={meta} /> : <Failure error={new Error(t('This page does not exist.'))} />
+    return parts[1] === 'dashboards' ? <DashboardPage name={parts[2]} /> : parts[1] === 'pages' ? <PluginPage name={parts[2]} /> : parts[1] === 'settings' && parts[2] ? <SettingsPage name={parts[2]} /> : parts[1] === 'agents' && meta.hasAgents ? <AgentsPage /> : parts[1] === 'ask' && meta.hasQuestions ? <AskPage meta={meta} /> : <Failure error={new Error(t('This page does not exist.'))} />
   }
   return <ResourcePage name={parts[0]} record={parts[1]} page={parts[2]} />
 }
