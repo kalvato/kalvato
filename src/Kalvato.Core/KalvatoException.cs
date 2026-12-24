@@ -2,7 +2,8 @@ namespace Kalvato;
 
 /// <summary>A mistake in how the panel is set up. The message says what to change.</summary>
 /// <param name="message">What is wrong and how to fix it.</param>
-public sealed class KalvatoConfigurationException(string message) : InvalidOperationException(message);
+/// <param name="cause">The error behind it.</param>
+public sealed class KalvatoConfigurationException(string message, Exception? cause = null) : InvalidOperationException(message, cause);
 
 /// <summary>Why a request could not be completed.</summary>
 public enum FailureReason

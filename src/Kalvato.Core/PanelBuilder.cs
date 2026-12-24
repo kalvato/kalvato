@@ -1,6 +1,8 @@
 using System.Reflection;
+using Kalvato.Dashboards;
 using Kalvato.Data;
 using Kalvato.Resources;
+using Kalvato.Storage;
 
 namespace Kalvato;
 
@@ -17,12 +19,102 @@ public class PanelBuilder
     /// <summary>The name shown in the panel.</summary>
     public string BrandName { get; set; } = "Kalvato";
 
+    /// <summary>The main color, for example "#0f766e". Kalvato picks darker and lighter shades of it where text needs them.</summary>
+    public string? BrandColor { get; set; }
+
+    /// <summary>The address of a logo that replaces the icon and the name. It can be a path of the site, such as "/logo.svg".</summary>
+    public string? LogoUrl { get; set; }
+
+    /// <summary>The address of the logo for the dark theme.</summary>
+    public string? DarkLogoUrl { get; set; }
+
+    /// <summary>The address of the icon in the browser tab.</summary>
+    public string? IconUrl { get; set; }
+
+    /// <summary>True to show more rows on a page. Every user can still change this.</summary>
+    public bool Compact { get; set; }
+
+    /// <summary>Where Kalvato keeps saved views, messages and other data of its own.</summary>
+    public StorageOptions Storage { get; } = new();
+
     /// <summary>The databases of the panel.</summary>
     public IList<IDataProvider> Providers { get; } = [];
 
     internal List<Resource> Resources { get; } = [];
 
+    internal List<Dashboard> Dashboards { get; } = [];
+
+    internal List<CustomPage> Pages { get; } = [];
+
+    internal List<PanelScript> Scripts { get; } = [];
+
+    internal MenuBuilder MenuItems { get; } = new();
+
     internal Func<EntityModel, bool>? AllTables { get; private set; }
+
+    /// <summary>Adds a dashboard. The first one is also the first page of the panel.</summary>
+    /// <typeparam name="TDashboard">A class that derives from <see cref="Dashboard"/>.</typeparam>
+    public PanelBuilder AddDashboard<TDashboard>() where TDashboard : Dashboard, new()
+    {
+        Dashboards.Add(new TDashboard());
+        return this;
+    }
+
+    /// <summary>Adds links and sets up groups of the menu.</summary>
+    public PanelBuilder Menu(Action<MenuBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        configure(MenuItems);
+        return this;
+    }
+
+    /// <summary>Adds a page whose content is a component that a script registered.</summary>
+    /// <param name="title">The heading and menu label. The address follows from it.</param>
+    /// <param name="component">The name of the component.</param>
+    /// <param name="configure">Further settings, such as the data and the policy.</param>
+    public PanelBuilder AddPage(string title, string component, Action<CustomPage>? configure = null)
+    {
+        var page = new CustomPage(Names.Slug(title), title, component);
+        configure?.Invoke(page);
+        Pages.Add(page);
+        return this;
+    }
+
+    /// <summary>Loads a script in the browser that adds components, for example "/admin-widgets.js" from your wwwroot folder.</summary>
+    /// <param name="address">A path of the site that starts with a slash.</param>
+    public PanelBuilder AddScript(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (!address.StartsWith('/') || address.StartsWith("//", StringComparison.Ordinal))
+        {
+            throw new KalvatoConfigurationException($"The script '{address}' must come from the same site, because the panel does not run code from elsewhere. Start the address with a slash.");
+        }
+
+        Scripts.Add(new PanelScript(address, null));
+        return this;
+    }
+
+    /// <summary>Loads a script that is an embedded resource. Packages use this to bring their own components.</summary>
+    /// <param name="assembly">The assembly with the script.</param>
+    /// <param name="resourceName">The full name of the embedded resource.</param>
+    public PanelBuilder AddScript(Assembly assembly, string resourceName)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        using var stream = assembly.GetManifestResourceStream(resourceName)
+            ?? throw new KalvatoConfigurationException($"'{resourceName}' is not an embedded resource of {assembly.GetName().Name}.");
+        var content = new byte[stream.Length];
+        stream.ReadExactly(content);
+        Scripts.Add(new PanelScript(null, content));
+        return this;
+    }
+
+    /// <summary>Adds everything that a plugin brings.</summary>
+    public PanelBuilder AddPlugin(IKalvatoPlugin plugin)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+        plugin.Configure(this);
+        return this;
+    }
 
     /// <summary>Adds a resource.</summary>
     /// <typeparam name="TResource">A class that derives from <see cref="Resource{T}"/>.</typeparam>
@@ -35,15 +127,15 @@ public class PanelBuilder
         return this;
     }
 
-    /// <summary>Adds every resource class in the assembly that contains a type.</summary>
+    /// <summary>Adds every resource and dashboard class in the assembly that contains a type.</summary>
     /// <typeparam name="T">Any type in the assembly.</typeparam>
     public PanelBuilder AddResourcesFromAssemblyContaining<T>() => AddResourcesFrom(typeof(T).Assembly);
 
-    /// <summary>Adds every resource class in an assembly, except private classes inside another class.</summary>
+    /// <summary>Adds every resource and dashboard class in an assembly, except private classes inside another class.</summary>
     public PanelBuilder AddResourcesFrom(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
-        foreach (var type in assembly.GetTypes().Where(type => type is { IsAbstract: false, ContainsGenericParameters: false, IsNestedPrivate: false } && type.IsSubclassOf(typeof(Resource)))
+        foreach (var type in assembly.GetTypes().Where(type => type is { IsAbstract: false, ContainsGenericParameters: false, IsNestedPrivate: false } && (type.IsSubclassOf(typeof(Resource)) || type.IsSubclassOf(typeof(Dashboard))))
                      .OrderBy(type => type.FullName, StringComparer.Ordinal))
         {
             if (type.GetConstructor(Type.EmptyTypes) is null)
@@ -51,7 +143,15 @@ public class PanelBuilder
                 throw new KalvatoConfigurationException($"{type.Name} needs a constructor without parameters. Get services from the context inside your rules instead.");
             }
 
-            Resources.Add((Resource)Activator.CreateInstance(type)!);
+            var item = Activator.CreateInstance(type)!;
+            if (item is Dashboard dashboard)
+            {
+                Dashboards.Add(dashboard);
+            }
+            else
+            {
+                Resources.Add((Resource)item);
+            }
         }
 
         return this;
@@ -68,6 +168,9 @@ public class PanelBuilder
     }
 }
 
+/// <summary>A script of the app or of a plugin.</summary>
+internal sealed record PanelScript(string? Address, byte[]? Content);
+
 /// <summary>A panel after setup.</summary>
 public sealed class Panel
 {
@@ -83,6 +186,9 @@ public sealed class Panel
 
     /// <summary>The resources in menu order.</summary>
     public IReadOnlyList<ResourceDefinition> Resources { get; private set; } = [];
+
+    /// <summary>The dashboards in menu order.</summary>
+    public IReadOnlyList<DashboardDefinition> Dashboards { get; private set; } = [];
 
     /// <summary>Finds a resource by the name in its address.</summary>
     public ResourceDefinition? Find(string name) => Resources.FirstOrDefault(resource => resource.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -155,6 +261,7 @@ public sealed class Panel
             panel.AddRestrictions(definition);
         }
 
+        panel.AddDashboards();
         return panel;
     }
 
@@ -198,6 +305,20 @@ public sealed class Panel
         var dot = text.IndexOf('.', StringComparison.Ordinal);
         return (dot < 0 ? null : model.Entities.FirstOrDefault(entity => entity.IsTable(text[..dot], text[(dot + 1)..])))
             ?? model.Entities.FirstOrDefault(entity => entity.IsTable(null, text));
+    }
+
+    private void AddDashboards()
+    {
+        var dashboards = new List<DashboardDefinition>();
+        foreach (var dashboard in Options.Dashboards)
+        {
+            var definition = new DashboardDefinition { Name = dashboard.Name, Title = Names.Label(dashboard.Name.Replace('-', ' ')) };
+            dashboard.Configure(new DashboardBuilder(this, definition));
+            dashboards.Add(definition);
+        }
+
+        // The first one opens with the panel. One inside a group of the menu is about a smaller part, so it comes later.
+        Dashboards = [.. dashboards.OrderBy(dashboard => dashboard.Group is not null).ThenBy(dashboard => dashboard.Order)];
     }
 
     private void CompleteRelations(ResourceDefinition definition)

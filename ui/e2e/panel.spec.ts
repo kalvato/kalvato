@@ -1,0 +1,81 @@
+import { expect, test } from '@playwright/test'
+
+const stamp = Date.now().toString().slice(-7)
+
+test('the first page is a dashboard that follows the period', async ({ page }) => {
+  await page.goto('')
+  await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
+  const orders = page.getByRole('region', { name: 'Orders', exact: true })
+  await expect(orders.getByText(/Before:/)).toBeVisible()
+  const text = await orders.textContent()
+  await page.getByLabel('Period').selectOption('7')
+  await expect(page).toHaveURL(/from=/)
+  await expect(orders).not.toHaveText(text!)
+
+  // Charts work with the keyboard and as a table.
+  const chart = page.getByRole('region', { name: 'Revenue over time' })
+  await chart.getByRole('img').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(chart.getByRole('status')).toContainText('$')
+  await chart.getByRole('button', { name: 'Show as table' }).click()
+  await expect(chart.getByRole('row')).toHaveCount(8)
+
+  // A script of the host app draws this one.
+  await expect(page.getByRole('region', { name: 'Goal of the month' })).toContainText('of 80 orders')
+})
+
+test('a list keeps a saved view', async ({ page }) => {
+  await page.goto('customers?q=liam')
+  await page.getByRole('button', { name: 'Saved views' }).click()
+  await page.getByRole('button', { name: 'Save this view' }).click()
+  await page.getByLabel('Name', { exact: true }).fill(`Liam ${stamp}`)
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+
+  await page.goto('customers')
+  await page.getByRole('button', { name: 'Saved views' }).click()
+  await page.getByRole('button', { name: `Liam ${stamp}`, exact: true }).click()
+  await expect(page).toHaveURL(/q=liam/)
+  await expect(page.getByRole('searchbox')).toHaveValue('liam')
+  await page.getByRole('button', { name: 'Saved views' }).click()
+  await page.getByRole('button', { name: `Remove Liam ${stamp}` }).click()
+  await expect(page.getByRole('button', { name: `Liam ${stamp}`, exact: true })).toBeHidden()
+})
+
+test('messages arrive in the inbox', async ({ page }) => {
+  await page.goto('orders/20')
+  await page.getByRole('button', { name: 'Remind me' }).or(page.getByRole('button', { name: 'More' })).first().click()
+  if (await page.getByRole('menuitem', { name: 'Remind me' }).isVisible()) await page.getByRole('menuitem', { name: 'Remind me' }).click()
+  await expect(page.getByText('Remind me: done.')).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: /Messages, \d+ unread/ }).click()
+  await page.getByRole('button', { name: /Look at/ }).first().click()
+  await expect(page).toHaveURL(/orders\/20$/)
+  await page.getByRole('button', { name: /^Messages/ }).click()
+  await page.getByRole('button', { name: /^Remove Look at/ }).first().click()
+})
+
+test('compact rows and the theme are remembered', async ({ page }) => {
+  await page.goto('orders')
+  const row = page.getByRole('row').nth(1)
+  const before = (await row.boundingBox())!.height
+  await page.getByRole('button', { name: 'Demo user' }).click()
+  await page.getByText('Compact').locator('..').click()
+  await page.getByText('Dark', { exact: true }).locator('..').click()
+  await page.reload()
+  await row.waitFor()
+  expect((await row.boundingBox())!.height).toBeLessThan(before)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+})
+
+test('leaving a form with rich text causes no error', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('products/new')
+  await page.locator('[contenteditable]').click()
+  await page.keyboard.type('Hello')
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('link', { name: 'Orders' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible()
+  expect(errors).toEqual([])
+})

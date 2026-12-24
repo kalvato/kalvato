@@ -176,6 +176,11 @@ public sealed class ResourceDefinition
     /// <summary>The date or flag that marks a deleted record.</summary>
     public PropertyModel? SoftDelete { get; internal set; }
 
+    /// <summary>The set of pages that this one belongs to. The set has one entry in the menu.</summary>
+    public string? PageGroup { get; internal set; }
+
+    internal (RecordRule Condition, Tone Tone)? Badge { get; set; }
+
     internal IDataProvider Provider { get; }
 
     internal Dictionary<string, List<AccessRule>> EditRestrictions { get; } = new(StringComparer.OrdinalIgnoreCase);

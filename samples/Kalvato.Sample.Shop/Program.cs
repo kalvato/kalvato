@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Kalvato;
 using Kalvato.Sample.Shop.Admin;
 using Kalvato.Sample.Shop.Data;
@@ -29,6 +30,10 @@ builder.Services.AddKalvato(panel =>
     }
 
     panel.AddResourcesFromAssemblyContaining<OrderResource>();
+    panel.AddScript("/admin.js");
+    panel.Menu(menu => menu
+        .Group("Sales").Group("Catalog")
+        .UserLink("About this sample", "https://kalvato.com", link => (link.Icon, link.NewTab) = ("info", true)));
 });
 
 var app = builder.Build();
@@ -40,6 +45,13 @@ await using (var scope = app.Services.CreateAsyncScope())
     await SampleData.FillAsync(db);
 }
 
+app.UseStaticFiles();
+app.Use((http, next) =>
+{
+    // Everybody is the same person here, so that the sample opens without a password.
+    http.User = new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, "demo"), new(ClaimTypes.Name, "Demo user")], "demo"));
+    return next();
+});
 app.MapGet("/", () => Results.Redirect("/admin"));
 app.MapKalvato("/admin");
 app.Run();

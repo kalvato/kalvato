@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Kalvato.Data;
 using Kalvato.Resources;
+using Kalvato.Storage;
 
 namespace Kalvato.Engine;
 
@@ -18,6 +19,8 @@ public sealed partial class PanelEngine(Panel panel)
 
     /// <summary>The panel.</summary>
     public Panel Panel { get; } = panel;
+
+    internal PanelStore Store { get; } = new(panel.Options);
 
     /// <summary>Returns the resources that a user may open.</summary>
     public async Task<IReadOnlyList<ResourceDefinition>> ResourcesAsync(KalvatoContext context)

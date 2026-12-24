@@ -8,6 +8,7 @@ import { FormDialog } from '../form/RecordForm'
 import { editPath, navigate } from '../lib/router'
 import { t } from '../lib/text'
 import { useTitle } from '../lib/title'
+import { Slot } from '../plugins'
 import { List } from '../list/List'
 import { listPath, useLocalState } from '../list/state'
 import { Cell, FileSource } from '../ui/Cell'
@@ -63,6 +64,7 @@ export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
           <Trash2 aria-hidden className="size-4 text-(--tone)" />{t('This record is deleted.')}
         </p>
       )}
+      <Slot name="record.top" resource={schema.name} record={data} />
       <FileSource value={list}>
         <Layout
           node={schema.viewLayout}
@@ -82,6 +84,7 @@ export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
           }}
         />
       </FileSource>
+      <Slot name="record.bottom" resource={schema.name} record={data} />
       {schema.relations.length > 0 && <Relations key={id} relations={schema.relations} source={source} />}
       {actions.dialog}
       {editing && (

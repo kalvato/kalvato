@@ -1,7 +1,7 @@
 import { Check, X } from 'lucide-react'
 import { createContext, use } from 'react'
 import { fileAddress, fileName } from '../lib/files'
-import { displayFor } from '../plugins'
+import { useDisplay } from '../plugins'
 import type { Column, RecordData } from '../api'
 import { formatValue } from '../lib/format'
 import { Link, recordPath } from '../lib/router'
@@ -90,10 +90,8 @@ function Content({ column, record, full }: { column: Column; record: RecordData;
       // The server has already removed everything unsafe from this HTML.
       return full ? <div className="prose" dangerouslySetInnerHTML={{ __html: String(value) }} />
         : <span className="line-clamp-2 max-w-md">{new DOMParser().parseFromString(String(value), 'text/html').body.textContent}</span>
-    case 'custom': {
-      const Custom = displayFor(column.component ?? '')
-      return Custom ? <Custom column={column} record={record} value={value} full={full} /> : <span>{text}</span>
-    }
+    case 'custom':
+      return <Custom column={column} record={record} full={full} />
     case 'color':
       return (
         <span className="inline-flex items-center gap-2">
@@ -110,6 +108,12 @@ function Content({ column, record, full }: { column: Column; record: RecordData;
         ? <span className="wrap-anywhere whitespace-pre-line">{text}</span>
         : <span className="line-clamp-2 max-w-md" title={text.length > 60 ? text : undefined}>{text}</span>
   }
+}
+
+function Custom({ column, record, full }: { column: Column; record: RecordData; full: boolean }) {
+  const Display = useDisplay(column.component ?? '')
+  const value = record.values[column.name]
+  return Display ? <Display column={column} record={record} value={value} full={full} /> : <span>{formatValue(value, column)}</span>
 }
 
 function pretty(value: unknown) {

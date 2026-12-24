@@ -52,6 +52,9 @@ public sealed class KalvatoContext(ClaimsPrincipal user, IServiceProvider servic
     /// <summary>A name to show for the user.</summary>
     public string? UserName => User.Identity?.Name ?? User.FindFirst("name")?.Value ?? User.FindFirst(ClaimTypes.Email)?.Value ?? UserId;
 
+    /// <summary>The tenant that the user works in, as text.</summary>
+    public string? TenantKey { get; internal set; }
+
     /// <summary>Returns a service of the host app.</summary>
     /// <typeparam name="T">The service type.</typeparam>
     public T Get<T>() where T : notnull =>

@@ -195,5 +195,61 @@ export type Condition = { path: string; operator: Operator; value?: Value } | Co
 export type ConditionGroup = { items: Condition[]; any?: boolean }
 
 export type Option = { value: string; label: string }
-export type MenuItem = { name: string; label: string; icon?: string; group?: string }
-export type Meta = { name: string; version: string; status: string; user?: string; resources: MenuItem[] }
+
+export type MenuItem = {
+  /** The path below the panel, or the address of another place. */
+  name: string
+  label: string
+  icon?: string
+  group?: string
+  pageGroup?: string
+  isExternal?: boolean
+  newTab?: boolean
+}
+export type MenuGroup = { name: string; icon?: string; collapsed: boolean }
+export type MenuBadge = { name: string; text: string; tone: Tone }
+export type Meta = {
+  name: string
+  version: string
+  status: string
+  user?: string
+  logo?: string
+  darkLogo?: string
+  compact: boolean
+  menu: MenuItem[]
+  userMenu: MenuItem[]
+  groups: MenuGroup[]
+  pageGroups: MenuGroup[]
+  /** The dashboard on the first page. */
+  home?: string
+  hasBadges: boolean
+  /** The panel has a place for saved views and messages. */
+  keepsData: boolean
+  canShareViews: boolean
+}
+
+export type SavedView = { id: string; name: string; state: string; isShared: boolean; isMine: boolean }
+export type InboxData = {
+  unread: number
+  items: { id: string; title: string; body?: string; tone: Tone; link?: string; icon?: string; createdAt: string; isRead: boolean }[]
+}
+
+export type Widget = {
+  name: string
+  title: string
+  kind: 'number' | 'line' | 'bar' | 'pie' | 'table' | 'custom'
+  text?: string
+  /** Columns out of four. */
+  span: number
+  currency?: string
+  decimals?: number
+  component?: string
+  lowerIsBetter: boolean
+  hasPeriod: boolean
+  resource?: string
+}
+export type Dashboard = { name: string; title: string; days?: number; refreshSeconds?: number; widgets: Widget[] }
+export type DateUnit = 'day' | 'month' | 'year'
+export type NumberData = { value?: Value; previous?: Value; points?: number[] }
+export type ChartData = { labels: string[]; unit?: DateUnit; hasOther?: boolean; series: { name?: string; values: number[] }[] }
+export type TableData = { columns: Column[]; rows: RecordData[] }

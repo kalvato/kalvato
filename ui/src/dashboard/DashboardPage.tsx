@@ -1,0 +1,183 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { ArrowDownRight, ArrowUpRight, ChartLine, Table2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { request, type ChartData, type Dashboard, type NumberData, type TableData, type Widget } from '../api'
+import { formatNumber } from '../lib/format'
+import { Link, navigate, recordPath, useRoute } from '../lib/router'
+import { cx, t } from '../lib/text'
+import { useTitle } from '../lib/title'
+import { Slot, useWidget } from '../plugins'
+import { Cell, FileSource } from '../ui/Cell'
+import { Button, Failure, Guard, Loading, Select } from '../ui/parts'
+import { BarChart, ChartTable, PieChart, showNumber, showShort, Spark, TimeChart } from './charts'
+
+type Period = { from?: string; to?: string }
+
+export default function DashboardPage({ name }: { name: string }) {
+  const { data, error, refetch } = useQuery({
+    queryKey: ['dashboard', name],
+    queryFn: ({ signal }) => request<Dashboard>('GET', `dashboards/${encodeURIComponent(name)}`, undefined, signal),
+  })
+  const { path, query } = useRoute()
+  useTitle(data?.title)
+  if (error) return <Failure error={error} retry={refetch} />
+  if (!data) return <Loading />
+  const period = { from: query.get('from') ?? undefined, to: query.get('to') ?? undefined }
+  const change = ({ from, to }: Period) => {
+    const next = new URLSearchParams(Object.entries({ from, to }).filter(([, value]) => value) as [string, string][])
+    navigate(path + (next.size ? `?${next}` : ''), { replace: true })
+  }
+  return (
+    <>
+      <div className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <h1 className="font-heading text-2xl font-semibold">{data.title}</h1>
+        {data.days && <PeriodPicker days={data.days} period={period} change={change} />}
+      </div>
+      <Slot name="dashboard.top" />
+      {data.widgets.length === 0 && <p className="text-muted">{t('There is nothing here yet.')}</p>}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {data.widgets.map((widget) => <Guard key={widget.name}><WidgetCard dashboard={data} widget={widget} period={widget.hasPeriod ? period : {}} /></Guard>)}
+      </div>
+    </>
+  )
+}
+
+const iso = (date: Date) => date.toISOString().slice(0, 10)
+const daysAgo = (days: number) => iso(new Date(Date.now() - days * 86_400_000))
+
+function PeriodPicker({ days, period, change }: { days: number; period: Period; change: (period: Period) => void }) {
+  const [isOwn, setIsOwn] = useState(false)
+  const choices = [...new Set([7, 30, 90, 365, days])].sort((a, b) => a - b)
+  const today = daysAgo(0)
+  const known = !period.from && !period.to ? days : period.to ? undefined : choices.find((count) => daysAgo(count - 1) === period.from)
+  const shown = isOwn || known === undefined ? 'own' : String(known)
+  const from = period.from ?? daysAgo(days - 1)
+  return (
+    <div className="ms-auto flex flex-wrap items-center gap-2">
+      {shown === 'own' && (
+        <>
+          <input type="date" aria-label={t('From')} className="field w-auto" value={from} max={period.to ?? today} onChange={(event) => event.target.value && change({ ...period, from: event.target.value })} />
+          <span aria-hidden className="text-muted">–</span>
+          <input type="date" aria-label={t('To')} className="field w-auto" value={period.to ?? today} min={from} onChange={(event) => event.target.value && change({ from, to: event.target.value })} />
+        </>
+      )}
+      <Select
+        label={t('Period')}
+        value={shown}
+        onChange={(value) => {
+          setIsOwn(value === 'own')
+          if (value !== 'own') change(+value === days ? {} : { from: daysAgo(+value - 1) })
+        }}
+      >
+        {choices.map((count) => <option key={count} value={count}>{t('Last {count} days', { count: formatNumber(count) })}</option>)}
+        <option value="own">{t('Own period')}</option>
+      </Select>
+    </div>
+  )
+}
+
+const spans = ['', '', 'sm:col-span-2', 'sm:col-span-2 xl:col-span-3', 'sm:col-span-2 xl:col-span-4']
+
+function WidgetCard({ dashboard, widget, period }: { dashboard: Dashboard; widget: Widget; period: Period }) {
+  const [asTable, setAsTable] = useState(false)
+  const { data, error, isPlaceholderData, refetch } = useQuery({
+    queryKey: ['widget', dashboard.name, widget.name, period],
+    queryFn: ({ signal }) => request<{ data: unknown }>('POST', `dashboards/${encodeURIComponent(dashboard.name)}/widgets/${encodeURIComponent(widget.name)}`, period, signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: dashboard.refreshSeconds ? dashboard.refreshSeconds * 1000 : false,
+  })
+  const isChart = ['line', 'bar', 'pie'].includes(widget.kind)
+  return (
+    <section aria-label={widget.title} className={cx('flex h-full min-w-0 flex-col rounded-xl border border-line bg-surface p-5', spans[widget.span])}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className={widget.kind === 'number' ? 'text-muted' : 'font-heading font-semibold'}>{widget.title}</h2>
+          {widget.text && <p className="text-xs text-muted">{widget.text}</p>}
+        </div>
+        {isChart && (
+          <Button look="quiet" square className="-me-2 -mt-1.5" aria-label={asTable ? t('Show as chart') : t('Show as table')} title={asTable ? t('Show as chart') : t('Show as table')} onClick={() => setAsTable(!asTable)}>
+            {asTable ? <ChartLine aria-hidden className="size-4" /> : <Table2 aria-hidden className="size-4" />}
+          </Button>
+        )}
+      </div>
+      <div className={cx('mt-1 flex-1 transition-opacity', isPlaceholderData && 'opacity-60')}>
+        {error ? <Failure error={error} retry={refetch} /> : !data ? <Loading /> : show(data.data)}
+      </div>
+    </section>
+  )
+
+  function show(result: unknown): ReactNode {
+    if (widget.kind === 'number') return <NumberWidget data={result as NumberData} widget={widget} />
+    if (widget.kind === 'table') return <TableWidget data={result as TableData} widget={widget} />
+    if (widget.kind === 'custom') return <CustomWidget data={result} widget={widget} />
+    const chart = result as ChartData
+    const isEmpty = !chart.series.some((series) => series.values.some((value) => value !== 0))
+    if (isEmpty) return <p className="flex h-40 items-center justify-center text-muted">{t('No data for this period.')}</p>
+    if (asTable) return <ChartTable data={chart} widget={widget} />
+    return <div className="mt-3">{widget.kind === 'pie' ? <PieChart data={chart} widget={widget} /> : chart.unit ? <TimeChart data={chart} widget={widget} /> : <BarChart data={chart} widget={widget} />}</div>
+  }
+}
+
+function NumberWidget({ data, widget }: { data: NumberData; widget: Widget }) {
+  const [now, before] = [Number(data.value ?? 0), Number(data.previous ?? 0)]
+  const change = before ? (now - before) / Math.abs(before) : undefined
+  const isGood = change !== undefined && change > 0 !== widget.lowerIsBetter
+  const Arrow = change !== undefined && change < 0 ? ArrowDownRight : ArrowUpRight
+  const full = showNumber(data.value === null || data.value === undefined ? 0 : (data.value as number | string), widget)
+  return (
+    <div className="flex h-full flex-col">
+      <p className="font-heading text-[1.75rem] leading-tight font-semibold" title={full}>
+        {full.length > 11 ? <><span aria-hidden>{showShort(now, widget)}</span><span className="sr-only">{full}</span></> : full}
+      </p>
+      {data.previous !== undefined && (
+        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+          {change !== undefined && Math.abs(change) >= 0.0005 && (
+            <span className={cx('inline-flex items-center gap-0.5 font-medium', isGood ? 'text-ok' : 'text-danger')}>
+              <Arrow aria-hidden className="size-3.5" />
+              <span className="sr-only">{change > 0 ? t('Up') : t('Down')}</span>
+              {formatNumber(Math.abs(change), { style: 'percent', maximumFractionDigits: 1 })}
+            </span>
+          )}
+          {t('Before: {value}', { value: showShort(before, widget) })}
+        </p>
+      )}
+      {data.points && <div className="mt-auto pt-3"><Spark points={data.points} /></div>}
+    </div>
+  )
+}
+
+function TableWidget({ data: { columns, rows }, widget }: { data: TableData; widget: Widget }) {
+  if (!rows.length) return <p className="flex h-40 items-center justify-center text-muted">{t('There is nothing here yet.')}</p>
+  const isNumber = (kind: string) => kind === 'number' || kind === 'money'
+  return (
+    <FileSource value={`resources/${widget.resource}`}>
+      <div className="mt-2 overflow-x-auto" tabIndex={0} role="region" aria-label={widget.title}>
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-line text-muted">
+              {columns.map((column) => <th key={column.name} scope="col" className={cx('py-1.5 pe-4 font-normal whitespace-nowrap last:pe-0', isNumber(column.kind) ? 'text-end' : 'text-start')}>{column.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} className="border-b border-line last:border-0">
+                {columns.map((column, index) => (
+                  <td key={column.name} className={cx('py-2 pe-4 last:pe-0', isNumber(column.kind) && 'text-end tabular-nums')}>
+                    {index === 0
+                      ? <Link to={recordPath(widget.resource!, row.key)} className="font-medium hover:text-accent"><Cell column={{ ...column, linksTo: undefined }} record={row} /></Link>
+                      : <Cell column={column} record={row} />}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </FileSource>
+  )
+}
+
+function CustomWidget({ data, widget }: { data: unknown; widget: Widget }) {
+  const Custom = useWidget(widget.component ?? '')
+  return Custom ? <Custom data={data} title={widget.title} /> : <p className="text-muted">{t('The component “{name}” is not loaded.', { name: widget.component ?? '' })}</p>
+}

@@ -1,4 +1,4 @@
-import type { Column, Value } from '../api'
+import type { Column, DateUnit, Value } from '../api'
 import { locale, t } from './text'
 
 type Shape = Pick<Column, 'kind' | 'type' | 'currency' | 'decimals' | 'choices'>
@@ -64,3 +64,24 @@ export function formatValue(value: Value, column: Shape): string {
 }
 
 export const isNumeric = (column: Pick<Column, 'kind'>) => column.kind === 'number' || column.kind === 'money'
+
+/** The name of a step of a chart. Labels on an axis are short, others are complete. */
+export function formatStep(label: string, unit?: DateUnit, full = false) {
+  const date = new Date(label + 'T00:00:00')
+  if (!unit || isNaN(+date)) return label
+  return dates(
+    unit === 'year' ? { year: 'numeric' }
+      : unit === 'month' ? { month: full ? 'long' : 'short', year: full ? 'numeric' : '2-digit' }
+      : full ? { dateStyle: 'full' } : { month: 'short', day: 'numeric' },
+  ).format(date)
+}
+
+const units = [['year', 31_536_000], ['month', 2_592_000], ['day', 86_400], ['hour', 3600], ['minute', 60]] as const
+
+/** For example "5 minutes ago". */
+export function formatAgo(value: string) {
+  const seconds = (Date.now() - +new Date(value)) / 1000
+  const unit = units.find(([, size]) => seconds >= size)
+  const relative = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' })
+  return unit ? relative.format(-Math.floor(seconds / unit[1]), unit[0]) : relative.format(0, 'minute')
+}

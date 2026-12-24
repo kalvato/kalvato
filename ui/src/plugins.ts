@@ -1,14 +1,65 @@
-import type { ComponentType } from 'react'
-import type { Column, Field, RecordData, Value } from './api'
+import { createElement, Fragment, useSyncExternalStore, type ComponentType } from 'react'
+import * as React from 'react'
+import { request, type Column, type Field, type RecordData, type Value } from './api'
+import { navigate } from './lib/router'
+import { t } from './lib/text'
+import { toast } from './ui/toast'
 
 /** What a control of a plugin receives. */
 export type ControlProps = { id: string; field: Field; value: Value; onChange: (value: Value) => void; disabled: boolean; invalid: boolean; describedBy?: string }
 export type DisplayProps = { column: Column; record: RecordData; value: Value; full: boolean }
+export type WidgetProps = { title: string; data: unknown }
+export type PageProps = { title: string; data: unknown }
+/** Where a plugin can add something of its own. */
+export type SlotName = 'menu.top' | 'menu.bottom' | 'dashboard.top' | 'list.top' | 'record.top' | 'record.bottom'
+export type SlotProps = { resource?: string; record?: RecordData }
 
-const controls = new Map<string, ComponentType<ControlProps>>()
-const displays = new Map<string, ComponentType<DisplayProps>>()
+type Kinds = { control: ControlProps; display: DisplayProps; widget: WidgetProps; page: PageProps; slot: SlotProps }
 
-export const registerControl = (name: string, component: ComponentType<ControlProps>) => void controls.set(name, component)
-export const registerDisplay = (name: string, component: ComponentType<DisplayProps>) => void displays.set(name, component)
-export const controlFor = (name: string) => controls.get(name)
-export const displayFor = (name: string) => displays.get(name)
+const components = new Map<string, ComponentType<never>[]>()
+const listeners = new Set<() => void>()
+const none: ComponentType<never>[] = []
+
+function add<K extends keyof Kinds>(kind: K, name: string, component: ComponentType<Kinds[K]>, keep = false) {
+  const key = `${kind}:${name}`
+  components.set(key, [...(keep ? components.get(key) ?? [] : []), component as ComponentType<never>])
+  listeners.forEach((listener) => listener())
+}
+
+/** Scripts can load after the first page was drawn, so pages listen for new components. */
+function useComponents<K extends keyof Kinds>(kind: K, name: string) {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => components.get(`${kind}:${name}`) ?? none,
+  ) as ComponentType<Kinds[K]>[]
+}
+
+export const useControl = (name: string) => useComponents('control', name)[0]
+export const useDisplay = (name: string) => useComponents('display', name)[0]
+export const useWidget = (name: string) => useComponents('widget', name)[0]
+export const usePage = (name: string) => useComponents('page', name)[0]
+
+export function Slot({ name, ...props }: { name: SlotName } & SlotProps) {
+  return createElement(Fragment, null, ...useComponents('slot', name).map((component, index) => createElement(component, { ...props, key: index })))
+}
+
+/** What scripts of the app and of plugins can use. */
+const api = {
+  React,
+  registerControl: (name: string, component: ComponentType<ControlProps>) => add('control', name, component),
+  registerDisplay: (name: string, component: ComponentType<DisplayProps>) => add('display', name, component),
+  registerWidget: (name: string, component: ComponentType<WidgetProps>) => add('widget', name, component),
+  registerPage: (name: string, component: ComponentType<PageProps>) => add('page', name, component),
+  registerSlot: (name: SlotName, component: ComponentType<SlotProps>) => add('slot', name, component, true),
+  request,
+  navigate,
+  toast,
+  t,
+}
+
+export type KalvatoApi = typeof api
+
+Object.assign(window, { Kalvato: api })

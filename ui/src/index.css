@@ -1,5 +1,17 @@
 @import 'tailwindcss';
 
+@custom-variant dark {
+  :root[data-theme='dark'] & {
+    @slot;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) & {
+      @slot;
+    }
+  }
+}
+
 :root {
   color-scheme: light dark;
 
@@ -27,6 +39,21 @@
   --kv-warn: light-dark(#8a5300, #f2b84b);
   --kv-danger: light-dark(#b81f37, #ff8095);
   --kv-info: light-dark(#1561ad, #74b8ff);
+
+  /* Lines and bars. The order matters: neighbors stay apart for color-blind people too. */
+  --kv-series-1: light-dark(#7c3aed, #9a63f5);
+  --kv-series-2: light-dark(#0e8a74, #139c84);
+  --kv-series-3: light-dark(#c2570c, #d8691c);
+  --kv-series-4: light-dark(#1d6fd1, #3f8fe8);
+  --kv-series-5: light-dark(#c02672, #dc4a90);
+  --kv-series-6: light-dark(#8a6d00, #a88b14);
+
+  /* The space above and below a row of a list. */
+  --kv-row: 0.5rem;
+}
+
+:root[data-density='compact'] {
+  --kv-row: 0.1875rem;
 }
 
 :root[data-theme='light'] {

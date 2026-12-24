@@ -59,6 +59,9 @@ internal static class ServeCommand
         builder.Services.AddKalvato(panel =>
         {
             panel.BrandName = database.Name;
+
+            // Looking at a database must not add tables to it.
+            panel.Storage.Enabled = false;
             database.AddTo(panel, readOnly: !canWrite).AddAllTables();
         });
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();

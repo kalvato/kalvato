@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Kalvato.AspNetCore;
 
@@ -33,12 +34,50 @@ internal static class PanelApi
             version = KalvatoVersion.Current,
             status = "Connected",
             user = request.Context.UserName,
+            logo = request.Engine.Panel.Options.LogoUrl,
+            darkLogo = request.Engine.Panel.Options.DarkLogoUrl,
+            compact = request.Engine.Panel.Options.Compact,
+            menu = await request.Engine.MenuAsync(request.Context),
+            userMenu = await request.Engine.UserMenuAsync(request.Context),
+            groups = request.Engine.Panel.Options.MenuItems.Groups,
+            pageGroups = request.Engine.Panel.Options.MenuItems.PageGroups,
+            home = (await request.Engine.DashboardsAsync(request.Context)).Select(dashboard => dashboard.Name).FirstOrDefault(),
+            hasBadges = request.Engine.Panel.Resources.Any(resource => resource.Badge is not null),
+            keepsData = await KeepsDataAsync(request),
+            canShareViews = await request.Engine.CanShareViewsAsync(request.Context),
             resources = (await request.Engine.ResourcesAsync(request.Context)).Where(resource => resource.InMenu)
                 .Select(resource => new { resource.Name, Label = resource.PluralLabel, resource.Icon, resource.Group }),
         });
 
         Map(api, "POST", "/markdown", panel, async request =>
             new { html = request.Http.RequestServices.GetRequiredService<Files.IHtmlCleaner>().FromMarkdown((await request.ReadAsync<MarkdownRequest>()).Text ?? "") });
+
+        Map(api, "GET", "/badges", panel, async request => await request.Engine.BadgesAsync(request.Context));
+        Map(api, "GET", "/dashboards/{name}", panel, async request => await request.Engine.DashboardAsync(request.Context, request.Route("name")));
+        Map(api, "POST", "/dashboards/{name}/widgets/{widget}", panel, async request =>
+            new { data = await request.Engine.WidgetAsync(request.Context, request.Route("name"), request.Route("widget"), await request.ReadAsync<PeriodRequest>()) });
+        Map(api, "GET", "/pages/{name}", panel, async request =>
+        {
+            var (page, data) = await request.Engine.PageAsync(request.Context, request.Route("name"));
+            return new { page.Title, page.Component, data };
+        });
+
+        Map(api, "GET", "/inbox", panel, async request => await request.Engine.InboxAsync(request.Context));
+        Map(api, "POST", "/inbox", panel, async request =>
+        {
+            var change = await request.ReadAsync<InboxRequest>();
+            await request.Engine.ChangeInboxAsync(request.Context, change.Id, change.Remove);
+            return await request.Engine.InboxAsync(request.Context);
+        });
+
+        MapResource(api, "GET", "/views", panel, async (request, view) => await request.Engine.ViewsAsync(request.Context, view.Resource));
+        MapResource(api, "POST", "/views", panel, async (request, view) =>
+            await request.Engine.SaveViewAsync(request.Context, view.Resource, await request.ReadAsync<SaveViewRequest>()));
+        MapResource(api, "DELETE", "/views/{id:guid}", panel, async (request, _) =>
+        {
+            await request.Engine.RemoveViewAsync(request.Context, Guid.Parse(request.Route("id")));
+            return null;
+        });
 
         // The same requests work on a resource and on the linked records of one record.
         foreach (var prefix in new[] { "/resources/{resource}", "/resources/{resource}/records/{parent}/relations/{relation}" })
@@ -85,6 +124,29 @@ internal static class PanelApi
         api.Map("/{**rest}", () => Results.Problem(statusCode: StatusCodes.Status404NotFound));
     }
 
+    /// <summary>A panel without its own tables still works. It only has no saved views and no inbox.</summary>
+    private static async Task<bool> KeepsDataAsync(PanelRequest request)
+    {
+        if (!request.Engine.KeepsData(request.Context))
+        {
+            return false;
+        }
+
+        try
+        {
+            await request.Engine.PrepareStorageAsync(request.Context);
+            return true;
+        }
+        catch (KalvatoConfigurationException error)
+        {
+            request.Http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Kalvato").LogWarning(error, "Saved views and the inbox are off.");
+            return false;
+        }
+    }
+
+    private static void MapResource(RouteGroupBuilder api, string method, string pattern, string panel, ViewHandler handler) =>
+        MapView(api, method, "/resources/{resource}" + pattern, panel, handler);
+
     private static void MapView(RouteGroupBuilder api, string method, string pattern, string panel, ViewHandler handler) => Map(api, method, pattern, panel, async request =>
         await handler(request, await request.Engine.OpenAsync(request.Context, request.Route("resource"), request.OptionalRoute("parent"), request.OptionalRoute("relation"))));
 
@@ -123,6 +185,8 @@ internal static class PanelApi
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "The request could not be read.");
         }
     });
+
+    private sealed record InboxRequest(Guid? Id, bool Remove);
 
     private sealed record MarkdownRequest(string? Text);
 

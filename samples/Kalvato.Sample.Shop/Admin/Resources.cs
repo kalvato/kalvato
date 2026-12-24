@@ -12,6 +12,7 @@ public sealed class OrderResource : Resource<Order>
     public override void Configure(ResourceBuilder<Order> r)
     {
         r.Menu("Sales").Icon("shopping-cart").Title(o => o.Number);
+        r.MenuBadge(o => o.Status == OrderStatus.Pending && o.DeletedAt == null, Tone.Warning);
         r.SoftDelete(o => o.DeletedAt);
 
         r.Table(t => t
@@ -86,6 +87,11 @@ public sealed class OrderResource : Resource<Order>
                     o.Set(x => x.Notes, $"Cancelled: {input.Reason}");
                 });
             }
+        }));
+        r.Action("Remind me", a => a.Icon("bell").On(ActionPlace.Page).Run(async run =>
+        {
+            var order = run.Records[0];
+            await run.Get<IKalvatoNotifier>().SendAsync(run.Context.UserId!, new($"Look at {order.Get(o => o.Number)}", "You asked for a reminder.", Link: $"orders/{order.Key}"));
         }));
         r.Action("Packing slip", a => a.Icon("printer").On(ActionPlace.Page).Run(run =>
         {

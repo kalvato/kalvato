@@ -1,0 +1,78 @@
+import { ChevronsUpDown, Laptop, Moon, Rows3, Rows4, Sun } from 'lucide-react'
+import { useEffect, type ReactNode } from 'react'
+import type { Meta } from '../api'
+import { Link } from '../lib/router'
+import { useStored } from '../lib/store'
+import { cx, t } from '../lib/text'
+import { Icon, Popover } from '../ui/parts'
+
+const themes = [
+  { name: 'system', label: 'Same as this device', Icon: Laptop },
+  { name: 'light', label: 'Light', Icon: Sun },
+  { name: 'dark', label: 'Dark', Icon: Moon },
+]
+const densities = [
+  { name: 'normal', label: 'Normal', Icon: Rows3 },
+  { name: 'compact', label: 'Compact', Icon: Rows4 },
+]
+
+/** The name of the person, the look of the panel, and the links of the app. */
+export function UserMenu({ meta }: { meta: Meta }) {
+  const [theme, setTheme] = useStored('theme', 'system')
+  const [density, setDensity] = useStored('density', meta.compact ? 'compact' : 'normal')
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.documentElement.dataset.density = density
+  }, [theme, density])
+  return (
+    <Popover
+      look="quiet"
+      className="min-w-0 flex-1 justify-start! px-2!"
+      button={(
+        <>
+          <span className="truncate font-normal text-ink">{meta.user ?? t('Settings')}</span>
+          <ChevronsUpDown aria-hidden className="ms-auto size-3.5 shrink-0" />
+        </>
+      )}
+    >
+      {(close) => (
+        <div className="w-64 p-1.5">
+          <Choices label={t('Theme')} value={theme} items={themes} onChange={setTheme} />
+          <Choices label={t('Rows')} value={density} items={densities} onChange={setDensity} />
+          {meta.userMenu.length > 0 && (
+            <ul className="mt-1.5 border-t border-line pt-1.5">
+              {meta.userMenu.map((item) => {
+                const content = <><Icon name={item.icon ?? 'arrow-up-right'} className="text-muted" />{item.label}</>
+                const className = 'flex min-h-9 items-center gap-2.5 rounded-md px-2.5 outline-offset-[-2px] hover:bg-hover'
+                return (
+                  <li key={item.name}>
+                    {item.isExternal || item.newTab
+                      ? <a href={item.name} target={item.newTab ? '_blank' : undefined} rel="noreferrer" className={className}>{content}</a>
+                      : <Link to={item.name} onClick={close} className={className}>{content}</Link>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </Popover>
+  )
+}
+
+function Choices({ label, value, items, onChange }: { label: string; value: string; items: { name: string; label: string; Icon: (props: { className: string }) => ReactNode }[]; onChange: (name: string) => void }) {
+  return (
+    <fieldset className="flex items-center gap-2 px-2.5 py-1">
+      <legend className="float-start me-auto text-muted">{label}</legend>
+      <div className="flex gap-0.5">
+        {items.map(({ name, label: text, Icon: Current }) => (
+          <label key={name} title={t(text)} className={cx('flex size-8 cursor-pointer items-center justify-center rounded-md has-focus-visible:outline-2 has-focus-visible:outline-accent', value === name ? 'bg-ink/8 text-ink' : 'text-muted hover:bg-hover')}>
+            <input type="radio" name={label} checked={value === name} onChange={() => onChange(name)} className="sr-only" />
+            <Current className="size-4" />
+            <span className="sr-only">{t(text)}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}

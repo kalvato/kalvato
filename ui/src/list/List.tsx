@@ -15,6 +15,8 @@ import { Button, Dialog, Failure, Icon, Loading, Popover, Select, useDelayed } f
 import { toast } from '../ui/toast'
 import { FilterBar } from './Filters'
 import { canEditInline, InlineEdit } from './InlineEdit'
+import { Slot } from '../plugins'
+import { Views } from './Views'
 import { isFiltered, toRequest, type ListState } from './state'
 
 /** A list with search, filters, sorting, grouping, totals and pages. */
@@ -79,6 +81,7 @@ export function List({ schema, source, state, change, heading, opens }: {
   return (
     <section className="flex min-w-0 flex-col gap-4">
       {heading && <div className="flex flex-wrap items-center gap-x-6 gap-y-3">{heading}<div className="ms-auto flex flex-wrap gap-2">{buttons}</div></div>}
+      {opens && <Slot name="list.top" resource={schema.name} />}
       <div className="flex flex-wrap items-center gap-2">
         {canSearch && <SearchBox value={state.search} onChange={(search) => change({ search })} />}
         {filters}
@@ -95,6 +98,7 @@ export function List({ schema, source, state, change, heading, opens }: {
               {schema.groups.map((group) => <option key={group.value} value={String(group.value)}>{t('By {name}', { name: group.label })}</option>)}
             </Select>
           )}
+          {heading && <Views schema={schema} state={state} change={change} />}
           <Popover square align="end" label={t('Choose columns')} button={<Columns3 aria-hidden className="size-4" />}>
             {() => (
               <fieldset className="flex flex-col p-2">
@@ -402,14 +406,14 @@ function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
         </td>
       )}
       {columns.map((column) => (
-        <td key={column.name} className={cx('px-3 py-2 align-middle', column === lead && 'min-w-36', isNumeric(column) && 'text-end tabular-nums')}>
+        <td key={column.name} className={cx('px-3 py-(--kv-row) align-middle', column === lead && 'min-w-36', isNumeric(column) && 'text-end tabular-nums')}>
           {column === lead && path
             ? <Link to={path} data-lead className="rounded font-medium"><Cell column={column} record={record} /><span className="sr-only">{record.values[column.name] ? '' : record.title}</span></Link>
             : canEditInline(column, record) ? <InlineEdit column={column} record={record} source={source} />
             : <Cell column={column} record={record} />}
         </td>
       ))}
-      {menu && <td className="py-1 pe-2 text-end"><ActionMenu label={t('Tools for {name}', { name: record.title })} entries={menu} /></td>}
+      {menu && <td className="py-(--kv-row) pe-2 leading-none text-end"><ActionMenu label={t('Tools for {name}', { name: record.title })} entries={menu} /></td>}
     </tr>
   )
 }

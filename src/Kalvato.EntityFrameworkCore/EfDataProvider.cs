@@ -31,9 +31,23 @@ internal sealed class EfDataProvider<TContext> : IDataProvider where TContext : 
         var (context, owned) = Open(services);
         try
         {
-            if (!transaction || context.Database.CurrentTransaction is not null)
+            if (context.Database.CurrentTransaction is not null)
             {
                 return await work(new EfSession(context));
+            }
+
+            if (!transaction)
+            {
+                // Some work uses the connection itself, which EF only opens for its own queries.
+                await context.Database.OpenConnectionAsync(cancellationToken);
+                try
+                {
+                    return await work(new EfSession(context));
+                }
+                finally
+                {
+                    await context.Database.CloseConnectionAsync();
+                }
             }
 
             return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>

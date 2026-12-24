@@ -39,6 +39,24 @@ public sealed partial class ResourceBuilder<T> where T : class
         return this;
     }
 
+    /// <summary>Puts the resource behind one entry of the menu, together with every other resource of the same set.</summary>
+    /// <param name="name">The name of the set, for example "Settings".</param>
+    public ResourceBuilder<T> PageGroup(string name)
+    {
+        Definition.PageGroup = name;
+        return this;
+    }
+
+    /// <summary>Shows in the menu how many records meet a condition, for example orders that wait.</summary>
+    /// <param name="condition">The condition. Only records that the user can see count.</param>
+    /// <param name="tone">The color.</param>
+    public ResourceBuilder<T> MenuBadge(Expression<Func<T, bool>> condition, Tone tone = Tone.Neutral)
+    {
+        var filter = Filter.From(condition);
+        Definition.Badge = (_ => filter, tone);
+        return this;
+    }
+
     /// <summary>Keeps the resource out of the menu. It still works from links and relations.</summary>
     public ResourceBuilder<T> HideFromMenu()
     {

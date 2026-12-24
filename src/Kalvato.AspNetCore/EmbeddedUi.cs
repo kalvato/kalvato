@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Kalvato.Look;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Net.Http.Headers;
@@ -29,7 +30,7 @@ internal static class EmbeddedUi
         JsonSerializer.Deserialize<Dictionary<string, string>>(Assets["icons.json"].Content)!);
 
     /// <summary>Returns the page. The base address comes from the request, so any path and path base works.</summary>
-    public static IResult GetPage(HttpContext context, string panelPath)
+    public static IResult GetPage(HttpContext context, string panelPath, PanelBuilder options)
     {
         var headers = context.Response.Headers;
         headers.CacheControl = "no-store";
@@ -39,12 +40,52 @@ internal static class EmbeddedUi
 
         var address = context.Request.PathBase.Add(panelPath).ToUriComponent().TrimEnd('/') + "/";
         return Results.Content(
-            Page.Replace(BasePlaceholder, HtmlEncoder.Default.Encode(address), StringComparison.Ordinal),
+            Page.Replace(BasePlaceholder, HtmlEncoder.Default.Encode(address), StringComparison.Ordinal)
+                .Replace("<title>Kalvato</title>", $"<title>{HtmlEncoder.Default.Encode(options.BrandName)}</title>", StringComparison.Ordinal)
+                .Replace("</head>", Head(context, address, options) + "</head>", StringComparison.Ordinal),
             MediaTypeNames.Text.Html,
             Encoding.UTF8);
     }
 
     /// <summary>Returns a Lucide icon by name. The browser loads only the icons that a page uses.</summary>
+    /// <summary>The brand color, the icon and the scripts of plugins.</summary>
+    private static string Head(HttpContext context, string address, PanelBuilder options)
+    {
+        var html = new StringBuilder();
+        if (options.BrandColor is { } color)
+        {
+            html.Append("<style>").Append(BrandColors.Css(color) ?? throw new KalvatoConfigurationException($"'{color}' is not a color. Write it like \"#0f766e\".")).Append("</style>");
+        }
+
+        if (options.IconUrl is { } icon)
+        {
+            // Browsers use the last icon that fits.
+            html.Append("<link rel=\"icon\" href=\"").Append(HtmlEncoder.Default.Encode(icon)).Append("\">");
+        }
+
+        for (var index = 0; index < options.Scripts.Count; index++)
+        {
+            var source = options.Scripts[index].Address is { } path ? context.Request.PathBase + path : $"{address}scripts/{index}-{ScriptTag(options.Scripts[index])}.js";
+            html.Append("<script type=\"module\" src=\"").Append(HtmlEncoder.Default.Encode(source)).Append("\"></script>");
+        }
+
+        return html.ToString();
+    }
+
+    private static string ScriptTag(PanelScript script) => Convert.ToHexString(SHA256.HashData(script.Content!))[..16];
+
+    public static IResult GetScript(HttpContext context, PanelBuilder options, int index, string tag)
+    {
+        if (index < 0 || index >= options.Scripts.Count || options.Scripts[index] is not { Content: { } content } script || ScriptTag(script) != tag)
+        {
+            return Results.NotFound();
+        }
+
+        context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return Results.Bytes(content, "text/javascript; charset=utf-8");
+    }
+
     public static IResult GetIcon(HttpContext context, string name)
     {
         if (!Icons.Value.TryGetValue(name, out var shapes))

@@ -41,7 +41,9 @@ public static class KalvatoEndpointRouteBuilderExtensions
         PanelApi.Map(group.MapGroup("/api"), panel);
         group.MapGet("/assets/{**file}", (HttpContext context, string file) => EmbeddedUi.GetAsset(context, file));
         group.MapGet("/icons/{name}.svg", (HttpContext context, string name) => EmbeddedUi.GetIcon(context, name));
-        group.MapGet("/{**page}", (HttpContext context) => EmbeddedUi.GetPage(context, path));
+        var options = registry.Options(panel);
+        group.MapGet("/scripts/{index:int}-{tag}.js", (HttpContext context, int index, string tag) => EmbeddedUi.GetScript(context, options, index, tag));
+        group.MapGet("/{**page}", (HttpContext context) => EmbeddedUi.GetPage(context, path, options));
         return group;
     }
 }

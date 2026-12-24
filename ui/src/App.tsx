@@ -1,17 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { Laptop, Menu as MenuIcon, Moon, Sun, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Menu as MenuIcon, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import mark from '../../assets/brand/kalvato-mark.svg'
 import { request, type Meta, type Schema } from './api'
 import { Link, useRoute } from './lib/router'
-import { useStored } from './lib/store'
 import { cx, t } from './lib/text'
 import { setBrand, useTitle } from './lib/title'
 import { ListPage } from './list/ListPage'
+import { usePage } from './plugins'
 import { EditPage, NewPage, SinglePage } from './record/Pages'
 import { RecordPage } from './record/RecordPage'
+import { Inbox } from './shell/Inbox'
+import { Navigation, PageTabs } from './shell/Navigation'
+import { UserMenu } from './shell/UserMenu'
 import { Button, Failure, Guard, Icon, Loading } from './ui/parts'
 import { Toasts } from './ui/toast'
+
+const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 
 export function App() {
   const { data, error, refetch } = useQuery({ queryKey: ['meta'], queryFn: ({ signal }) => request<Meta>('GET', 'meta', undefined, signal) })
@@ -67,20 +72,20 @@ function Shell({ meta }: { meta: Meta }) {
       )}>
         <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
           <Link to="" className="flex min-w-0 items-center gap-2.5 rounded">
-            <img src={mark} alt="" className="h-6 w-auto" />
-            <span className="truncate font-heading text-base font-semibold">{meta.name}</span>
+            <Logo meta={meta} />
           </Link>
           <Button look="quiet" square aria-label={t('Close menu')} className="ms-auto lg:hidden" onClick={() => setIsMenuOpen(false)}><X aria-hidden className="size-5" /></Button>
         </div>
-        <Navigation meta={meta} active={parts[0]} />
-        <div className="flex items-center gap-2 border-t border-line p-3">
-          <span className="min-w-0 flex-1 truncate px-2 text-muted">{meta.user}</span>
-          <ThemeButton />
+        <Navigation meta={meta} path={path} />
+        <div className="flex items-center gap-1 border-t border-line p-2">
+          <UserMenu meta={meta} />
+          {meta.keepsData && <Inbox />}
         </div>
       </div>
       <main ref={main} id="content" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:px-8 sm:py-6">
         <div className="max-w-[100rem]">
-          <Guard key={path}><Page key={parts[0]} meta={meta} parts={parts} /></Guard>
+          <PageTabs meta={meta} path={path} />
+          <Guard key={path}><Suspense fallback={<Loading />}><Page key={parts.slice(0, parts[0] === '-' ? 3 : 1).join('/')} meta={meta} parts={parts} /></Suspense></Guard>
         </div>
       </main>
       <Toasts />
@@ -88,56 +93,46 @@ function Shell({ meta }: { meta: Meta }) {
   )
 }
 
-function Navigation({ meta, active }: { meta: Meta; active?: string }) {
-  const groups = [...new Set(meta.resources.map((item) => item.group ?? ''))]
+function Logo({ meta }: { meta: Meta }) {
+  if (!meta.logo) {
+    return (
+      <>
+        <img src={mark} alt="" className="h-6 w-auto" />
+        <span className="truncate font-heading text-base font-semibold">{meta.name}</span>
+      </>
+    )
+  }
   return (
-    <nav aria-label={t('Main')} className="flex-1 overflow-y-auto px-3 pb-4">
-      {groups.map((group) => (
-        <div key={group} className="mt-5 first:mt-1">
-          {group && <h2 className="px-2 pb-1.5 text-xs text-muted">{group}</h2>}
-          <ul>
-            {meta.resources.filter((item) => (item.group ?? '') === group).map((item) => (
-              <li key={item.name}>
-                <Link
-                  to={item.name}
-                  aria-current={item.name === active ? 'page' : undefined}
-                  className={cx('flex min-h-8 items-center gap-2.5 rounded-lg px-2 outline-offset-[-2px]', item.name === active ? 'bg-ink/7 font-medium' : 'hover:bg-ink/4')}
-                >
-                  <Icon name={item.icon ?? 'table-2'} className={item.name === active ? 'text-accent' : 'text-muted'} />
-                  <span className="truncate">{item.label}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </nav>
+    <>
+      <img src={meta.logo} alt={meta.name} className={cx('h-7 w-auto max-w-full object-contain', meta.darkLogo && 'dark:hidden')} />
+      {meta.darkLogo && <img src={meta.darkLogo} alt={meta.name} className="hidden h-7 w-auto max-w-full object-contain dark:block" />}
+    </>
   )
 }
 
-const themes = [
-  { name: 'system', label: 'Theme: same as this device', Icon: Laptop },
-  { name: 'light', label: 'Theme: light', Icon: Sun },
-  { name: 'dark', label: 'Theme: dark', Icon: Moon },
-]
-
-function ThemeButton() {
-  const [theme, setTheme] = useStored('theme', 'system')
-  const index = Math.max(0, themes.findIndex((item) => item.name === theme))
-  const { label, Icon: Current } = themes[index]
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
-  return (
-    <Button look="quiet" square aria-label={t(label)} title={t(label)} onClick={() => setTheme(themes[(index + 1) % themes.length].name)}>
-      <Current aria-hidden className="size-4" />
-    </Button>
-  )
+function Page({ meta, parts }: { meta: Meta; parts: string[] }) {
+  if (!parts.length) return meta.home ? <DashboardPage name={meta.home} /> : <Home meta={meta} />
+  if (parts[0] === '-') {
+    return parts[1] === 'dashboards' ? <DashboardPage name={parts[2]} /> : parts[1] === 'pages' ? <PluginPage name={parts[2]} /> : <Failure error={new Error(t('This page does not exist.'))} />
+  }
+  return <ResourcePage name={parts[0]} record={parts[1]} page={parts[2]} />
 }
 
-function Page({ meta, parts: [resource, record, page] }: { meta: Meta; parts: string[] }) {
-  if (!resource) return <Home meta={meta} />
-  return <ResourcePage name={resource} record={record} page={page} />
+function PluginPage({ name }: { name: string }) {
+  const { data, error, refetch } = useQuery({
+    queryKey: ['page', name],
+    queryFn: ({ signal }) => request<{ title: string; component: string; data?: unknown }>('GET', `pages/${encodeURIComponent(name)}`, undefined, signal),
+  })
+  const Custom = usePage(data?.component ?? '')
+  useTitle(data?.title)
+  if (error) return <Failure error={error} retry={refetch} />
+  if (!data) return <Loading />
+  return (
+    <>
+      <h1 className="mb-6 font-heading text-2xl font-semibold">{data.title}</h1>
+      {Custom ? <Custom title={data.title} data={data.data} /> : <p className="text-muted">{t('The component “{name}” is not loaded.', { name: data.component })}</p>}
+    </>
+  )
 }
 
 function Home({ meta }: { meta: Meta }) {
@@ -145,9 +140,9 @@ function Home({ meta }: { meta: Meta }) {
   return (
     <>
       <h1 className="mb-6 font-heading text-2xl font-semibold">{meta.name}</h1>
-      {meta.resources.length === 0 && <p className="text-muted">{t('There is nothing you can open yet.')}</p>}
+      {meta.menu.length === 0 && <p className="text-muted">{t('There is nothing you can open yet.')}</p>}
       <ul className="max-w-2xl border-t border-line">
-        {meta.resources.map((item) => (
+        {meta.menu.filter((item) => !item.isExternal).map((item) => (
           <li key={item.name} className="border-b border-line">
             <Link to={item.name} className="flex items-center gap-3 px-2 py-3 font-medium hover:bg-hover">
               <Icon name={item.icon ?? 'table-2'} className="text-muted" />

@@ -6,7 +6,7 @@ import { cx, t } from '../lib/text'
 import { Layout } from '../ui/Layout'
 import { Picker, useNames } from '../ui/Picker'
 import { Button, Icon, Loading, Popover } from '../ui/parts'
-import { controlFor } from '../plugins'
+import { useControl, type ControlProps } from '../plugins'
 import { UploadInput } from './upload'
 import { toast } from '../ui/toast'
 import { same, type Errors, type FormTarget } from './useForm'
@@ -122,11 +122,8 @@ function Control({ field, value, onChange, error, errors, context, prefix = '', 
       )
     case 'repeater':
       return <RepeaterInput field={field} value={(value ?? []) as unknown as Item[]} onChange={(items) => onChange(items as unknown as Value)} errors={errors} context={context} prefix={prefix} />
-    case 'custom': {
-      const Custom = controlFor(field.component ?? '')
-      return Custom ? <Custom id={id} field={field} value={value} onChange={onChange} disabled={field.readOnly} invalid={!!error} describedBy={describedBy} />
-        : <p role="alert" className="text-danger">{t('The control "{name}" is not registered.', { name: field.component ?? '' })}</p>
-    }
+    case 'custom':
+      return <CustomInput id={id} field={field} value={value} onChange={onChange} disabled={field.readOnly} invalid={!!error} describedBy={describedBy} />
     default:
       return (
         <Affix before={field.prefix} after={field.suffix}>
@@ -433,3 +430,8 @@ export function describe(field: Field, value: Value, names?: (key: string) => st
   return formatValue(value, { ...field, type: field.type === 'key' ? 'text' : field.type, kind }) || t('Empty')
 }
 
+
+function CustomInput(props: ControlProps) {
+  const Control = useControl(props.field.component ?? '')
+  return Control ? <Control {...props} /> : <p role="alert" className="text-danger">{t('The component “{name}” is not loaded.', { name: props.field.component ?? '' })}</p>
+}

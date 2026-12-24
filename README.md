@@ -51,6 +51,25 @@ Forms check your data annotations and database limits, on the server and in the 
 
 No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
 
+### Dashboards
+
+```csharp
+public sealed class SalesDashboard : Dashboard
+{
+    public override void Configure(DashboardBuilder d) => d
+        .Period(30)
+        .Number<Order>("Revenue", w => w.Sum(o => o.Total).On(o => o.PlacedAt).Money("USD"))
+        .Chart<Order>("Orders by status", w => w.On(o => o.PlacedAt).Series(o => o.Status).Bar())
+        .Table<Order>("Newest orders");
+}
+```
+
+Add it with `panel.AddDashboard<SalesDashboard>()`. Every number follows the rules of its resource, so two people can see different totals. A widget disappears for whoever may not see its values.
+
+### What Kalvato stores
+
+Saved views and messages live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+
 ## A panel without a project
 
 The command line tool opens a panel on an existing database. It reads the tables, keys, links and enums, and picks sensible columns, filters and forms.

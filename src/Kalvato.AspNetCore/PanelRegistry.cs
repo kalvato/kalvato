@@ -22,6 +22,8 @@ internal sealed class PanelRegistry(IEnumerable<PanelBuilder> panels, IServiceSc
 
     public IEnumerable<string> Names => _options.Keys;
 
+    public PanelBuilder Options(string name) => _options[name];
+
     public bool Contains(string name) => _options.ContainsKey(name);
 
     /// <summary>Returns the engine of a panel. A failure is not remembered, so a database that comes up later works.</summary>
@@ -50,6 +52,22 @@ internal sealed class PanelRegistry(IEnumerable<PanelBuilder> panels, IServiceSc
     }
 
     public void Dispose() => _building.Dispose();
+}
+
+/// <summary>Sends messages from the code of the host app, for example from a background job.</summary>
+internal sealed class PanelNotifier(PanelRegistry registry, IServiceScopeFactory scopes) : IKalvatoNotifier
+{
+    public async Task SendAsync(string userId, Notification notification, string panel = PanelRegistry.DefaultName, CancellationToken cancellationToken = default)
+    {
+        if (!registry.Contains(panel))
+        {
+            throw new KalvatoConfigurationException($"There is no panel called '{panel}'.");
+        }
+
+        var engine = await registry.GetAsync(panel, cancellationToken);
+        await using var scope = scopes.CreateAsyncScope();
+        await engine.NotifyAsync(scope.ServiceProvider, userId, notification, cancellationToken);
+    }
 }
 
 /// <summary>Marks every endpoint that belongs to a panel.</summary>
