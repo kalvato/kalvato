@@ -15,6 +15,5 @@ Thumbs.db
 kalvato-files/
 ui/test-results/
 ui/playwright-report/
-website/.samples/
-website/.vitepress/dist/
-website/.vitepress/cache/
+# The website is a repository of its own, with another license.
+/website/

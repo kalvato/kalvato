@@ -38,9 +38,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: |
-            ui/package-lock.json
-            website/package-lock.json
+          cache-dependency-path: ui/package-lock.json
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
@@ -56,12 +54,6 @@ jobs:
           npm run texts -- --check
       - run: dotnet build -c Release
       - run: dotnet test -c Release --no-build
-      - name: Documentation
-        working-directory: website
-        run: |
-          npm ci
-          npm run samples
-          npm run build
       - name: Browser tests
         run: |
           docker run -d --name shop -p 5433:5432 -e POSTGRES_USER=kalvato -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=kalvato_shop postgres:17
