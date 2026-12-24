@@ -86,6 +86,11 @@ internal sealed record PanelMetadata(string Path, string Panel)
 {
     public const string LanguageCookie = "kalvato-language";
 
+    /// <summary>A path of the site, such as "/logo.svg", also works when the app runs in a folder of the site.</summary>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(address))]
+    public static string? OnSite(HttpContext http, string? address) =>
+        address is ['/', ..] and not ['/', '/', ..] ? http.Request.PathBase.ToUriComponent() + address : address;
+
     /// <summary>The tenant in the address of a request.</summary>
     public static string? Tenant(HttpContext http) => http.GetRouteValue("tenant")?.ToString();
 

@@ -78,10 +78,10 @@ internal sealed class PageWriter
         var name = Encode(panel.BrandName);
         var logo = panel.LogoUrl is { } light
             ? panel.DarkLogoUrl is { } dark
-                ? $"<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"{Encode(dark)}\"><img src=\"{Encode(light)}\" alt=\"{name}\"></picture>"
-                : $"<img src=\"{Encode(light)}\" alt=\"{name}\">"
+                ? $"<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"{Encode(PanelMetadata.OnSite(http, dark))}\"><img src=\"{Encode(PanelMetadata.OnSite(http, light))}\" alt=\"{name}\"></picture>"
+                : $"<img src=\"{Encode(PanelMetadata.OnSite(http, light))}\" alt=\"{name}\">"
             : $"<img src=\"{assets}{EmbeddedUi.Mark}\" alt=\"\"><span>{name}</span>";
-        var icon = panel.IconUrl is { } own ? Encode(own) : assets + EmbeddedUi.Mark;
+        var icon = panel.IconUrl is { } own ? Encode(PanelMetadata.OnSite(http, own)) : assets + EmbeddedUi.Mark;
         var brand = panel.BrandColor is { } color ? BrandColors.Css(color) : null;
         return Results.Content(
             $"<!doctype html><html lang=\"{language.Code}\" dir=\"{(language.IsRightToLeft ? "rtl" : "ltr")}\"><head><meta charset=\"utf-8\">"

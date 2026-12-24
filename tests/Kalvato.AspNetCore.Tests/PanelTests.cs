@@ -47,6 +47,34 @@ public partial class PanelTests
     }
 
     [Fact]
+    public async Task Addresses_of_the_site_follow_the_folder_of_the_app()
+    {
+        await using var app = await TestApp.StartAsync(
+            app =>
+            {
+                app.UsePathBase("/shop");
+                app.UseRouting();
+                app.MapKalvato("/tools", "tools");
+            },
+            services: services => services.AddKalvatoPanel("tools", panel =>
+            {
+                (panel.LogoUrl, panel.DarkLogoUrl, panel.IconUrl) = ("/logo.svg", "https://cdn.example.com/dark.svg", "/icon.svg");
+                panel.AddScript("/tools.js");
+                panel.Menu(menu => menu.Link("Status", "/status").Link("Help", "https://example.com/help").UserLink("Other site", "//example.com/"));
+            }));
+
+        var html = await (await app.SendAsync("/shop/tools")).TextAsync();
+        Assert.Contains("href=\"/shop/icon.svg\"", html);
+        Assert.Contains("src=\"/shop/tools.js\"", html);
+
+        using var json = JsonDocument.Parse(await (await app.SendAsync("/shop/tools/api/meta")).TextAsync());
+        Assert.Equal("/shop/logo.svg", json.RootElement.GetProperty("logo").GetString());
+        Assert.Equal("https://cdn.example.com/dark.svg", json.RootElement.GetProperty("darkLogo").GetString());
+        Assert.Equal(["/shop/status", "https://example.com/help"], json.RootElement.GetProperty("menu").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+        Assert.Equal("//example.com/", json.RootElement.GetProperty("userMenu")[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task Policy_protects_page_assets_and_api_together()
     {
         await using var app = await TestApp.StartAsync(app => app.MapKalvato().RequireAuthorization("Admins"), "Production");

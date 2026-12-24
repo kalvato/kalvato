@@ -76,7 +76,7 @@ internal static class EmbeddedUi
         if (options.IconUrl is { } icon)
         {
             // Browsers use the last icon that fits.
-            html.Append("<link rel=\"icon\" href=\"").Append(HtmlEncoder.Default.Encode(icon)).Append("\">");
+            html.Append("<link rel=\"icon\" href=\"").Append(HtmlEncoder.Default.Encode(PanelMetadata.OnSite(context, icon))).Append("\">");
         }
 
         if (language.Words.Count > 0)
@@ -87,7 +87,7 @@ internal static class EmbeddedUi
 
         for (var index = 0; index < options.Scripts.Count; index++)
         {
-            var source = options.Scripts[index].Address is { } path ? context.Request.PathBase + path : $"{address}scripts/{index}-{ScriptTag(options.Scripts[index])}.js";
+            var source = options.Scripts[index].Address is { } path ? PanelMetadata.OnSite(context, path) : $"{address}scripts/{index}-{ScriptTag(options.Scripts[index])}.js";
             html.Append("<script type=\"module\" src=\"").Append(HtmlEncoder.Default.Encode(source)).Append("\"></script>");
         }
 
