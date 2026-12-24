@@ -12,6 +12,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Kalvato.AspNetCore.Tests/Kalvato.AspNetCore.Tests.csproj" />
+    <Project Path="tests/Kalvato.Cli.Tests/Kalvato.Cli.Tests.csproj" />
     <Project Path="tests/Kalvato.Core.Tests/Kalvato.Core.Tests.csproj" />
     <Project Path="tests/Kalvato.Data.Tests/Kalvato.Data.Tests.csproj" />
   </Folder>

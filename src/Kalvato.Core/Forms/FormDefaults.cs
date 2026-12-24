@@ -24,12 +24,12 @@ internal static class FormDefaults
     }
 
     /// <summary>Adds the fields that a person can sensibly fill in.</summary>
-    public static void Fill(FormDefinition form)
+    public static void Fill(FormDefinition form, PropertyModel? except = null)
     {
         var entity = form.Entity;
         var foreignKeys = entity.Navigations.Where(CanPick).SelectMany(n => n.LocalKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var names = entity.Properties
-            .Where(p => !foreignKeys.Contains(p.Name) && !p.IsReadOnly && !p.IsConcurrencyToken && !(p.IsKey && (p.IsGenerated || p.Type == typeof(Guid)))
+            .Where(p => p != except && !foreignKeys.Contains(p.Name) && !p.IsReadOnly && !p.IsConcurrencyToken && !(p.IsKey && (p.IsGenerated || p.Type == typeof(Guid)))
                 && p.Type != typeof(byte[]) && !IsCreated(p) && !IsUpdated(p) && !Defaults.LooksSecret(p.Name))
             .Select(p => (p.Name, Order: Defaults.IsLongText(p) || Defaults.IsJson(p) ? 3 : p.Name == ResourceDefinition.DefaultTitle(entity) ? 0 : 2))
             .Concat(entity.Navigations.Where(CanPick).Select(n => (n.Name, Order: 1)))

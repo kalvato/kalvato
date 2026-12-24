@@ -51,6 +51,26 @@ Forms check your data annotations and database limits, on the server and in the 
 
 No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
 
+## A panel without a project
+
+The command line tool opens a panel on an existing database. It reads the tables, keys, links and enums, and picks sensible columns, filters and forms.
+
+```
+export KALVATO_CONNECTION="Host=localhost;Database=shop;Username=me;Password=..."
+dotnet kalvato serve
+```
+
+The panel is read-only until you add `--write`, and only your own computer can open it. The tool never saves the connection string.
+
+When you want to change more, turn the same panel into C# files:
+
+```
+dotnet kalvato generate --output Admin            # SQL, without EF Core
+dotnet kalvato generate --output Admin --for ef   # with a DbContext
+```
+
+Run it again after the database changes. Files that you edited or deleted stay as they are. Until the first release, build the tool from source with `dotnet pack src/Kalvato.Cli -o packages` and install it with `dotnet tool install Kalvato.Cli --prerelease --add-source packages`.
+
 ## Build from source
 
 You need the .NET 11 SDK and Node.js 22.12 or newer. To run the tests on every supported version, you also need the ASP.NET Core runtimes for .NET 8, 9 and 10.
@@ -64,7 +84,7 @@ dotnet build
 dotnet test
 ```
 
-The database tests need PostgreSQL and SQL Server. Put the connection strings in `KALVATO_TEST_POSTGRES` and `KALVATO_TEST_SQLSERVER`. Tests for a database without a connection string are skipped. The tests create and delete their own databases, called `kalvato_test_net8` and so on.
+The database tests need PostgreSQL and SQL Server. Put the connection strings in `KALVATO_TEST_POSTGRES` and `KALVATO_TEST_SQLSERVER`. Tests for a database without a connection string are skipped. The tests create and delete their own databases, with names that start with `kalvato_test_`.
 
 The browser tests need a running sample. `KALVATO_BROWSER` names an installed browser, such as `msedge` or `chrome`:
 

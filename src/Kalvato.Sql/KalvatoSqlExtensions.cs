@@ -26,4 +26,7 @@ public sealed class SqlOptions
 {
     /// <summary>The schemas to read. When empty, all of them are read.</summary>
     public ISet<string> Schemas { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Shows everything but changes nothing, whatever the user may do.</summary>
+    public bool ReadOnly { get; set; }
 }

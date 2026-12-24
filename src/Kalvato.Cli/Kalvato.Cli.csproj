@@ -6,6 +6,16 @@
     <IsPackable>true</IsPackable>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dotnet-kalvato</ToolCommandName>
-    <Description>Command line tool for Kalvato.</Description>
+    <Description>Opens an admin panel on any PostgreSQL or SQL Server database, and turns it into C# code.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Npgsql" />
+    <ProjectReference Include="../Kalvato.AspNetCore/Kalvato.AspNetCore.csproj" />
+    <ProjectReference Include="../Kalvato.Sql/Kalvato.Sql.csproj" />
+    <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\UI-NOTICES.txt" Visible="false" />
+    <InternalsVisibleTo Include="Kalvato.Cli.Tests" />
+  </ItemGroup>
 </Project>

@@ -40,6 +40,10 @@ internal static class Defaults
         : property.Type == typeof(decimal) && MoneyWords.Any(word => Names.Words(property.Name).Contains(word)) ? property.Scale is > 0 and < 5 ? property.Scale : 2
         : null;
 
+    /// <summary>Finds an empty-by-default date that marks a deleted record.</summary>
+    public static PropertyModel? SoftDelete(EntityModel entity) => entity.Properties.FirstOrDefault(p =>
+        p.IsNullable && !p.IsReadOnly && (p.Type == typeof(DateTime) || p.Type == typeof(DateTimeOffset)) && p.Name is "DeletedAt" or "DeletedOn" or "DeletedUtc" or "DateDeleted");
+
     public static string Label(DataPath path)
     {
         if (path.Counted is not null)
@@ -94,7 +98,7 @@ internal static class Defaults
 
         if (resource.Form.Fields.Count == 0)
         {
-            FormDefaults.Fill(resource.Form);
+            FormDefaults.Fill(resource.Form, except: resource.SoftDelete);
         }
 
         foreach (var field in resource.Form.Fields)
@@ -192,7 +196,7 @@ internal static class Defaults
         var paths = new List<string> { resource.TitlePath };
         paths.AddRange(entity.Navigations.Where(n => n.HoldsForeignKey).Select(n => $"{n.Name}.{ResourceDefinition.DefaultTitle(n.Target)}"));
         paths.AddRange(entity.Properties
-            .Where(p => !foreignKeys.Contains(p.Name) && p.Type != typeof(byte[]) && !p.IsConcurrencyToken && !LooksSecret(p.Name))
+            .Where(p => p != resource.SoftDelete && !foreignKeys.Contains(p.Name) && p.Type != typeof(byte[]) && !p.IsConcurrencyToken && !LooksSecret(p.Name))
             .OrderBy(p => IsLongText(p) || IsJson(p) ? 1 : 0)
             .Select(p => p.Name));
 
@@ -213,7 +217,7 @@ internal static class Defaults
                 table.Filters.Add(Filter(entity, navigation.Name));
             }
 
-            foreach (var property in entity.Properties.Where(p => Choice.For(p) is not null || p.Type == typeof(bool) || IsDate(p.Type)).Take(6))
+            foreach (var property in entity.Properties.Where(p => p != resource.SoftDelete).Where(p => Choice.For(p) is not null || p.Type == typeof(bool) || IsDate(p.Type)).Take(6))
             {
                 table.Filters.Add(Filter(entity, property.Name));
             }

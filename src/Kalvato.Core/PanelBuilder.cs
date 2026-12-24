@@ -117,6 +117,7 @@ public sealed class Panel
         if (options.AllTables is not null || options.Resources.Count == 0)
         {
             var known = definitions.Select(definition => definition.Entity).ToHashSet();
+            var schemas = models.SelectMany(item => item.Model.Entities).Select(entity => entity.Schema).Distinct().Count();
             foreach (var (provider, model) in models)
             {
                 foreach (var entity in model.Entities.Where(entity => !known.Contains(entity) && (options.AllTables?.Invoke(entity) ?? true)))
@@ -127,7 +128,12 @@ public sealed class Panel
                         slug = Names.Slug($"{entity.Schema} {Names.Plural(entity.Name)}");
                     }
 
-                    definitions.Add(new ResourceDefinition(entity, provider, slug));
+                    definitions.Add(new ResourceDefinition(entity, provider, slug)
+                    {
+                        // Large databases use schemas as areas, so the menu follows them.
+                        Group = schemas > 1 && entity.Schema is { } schema ? Names.Label(schema) : null,
+                        SoftDelete = Defaults.SoftDelete(entity),
+                    });
                 }
             }
         }
@@ -168,7 +174,7 @@ public sealed class Panel
 
         foreach (var (provider, model) in models)
         {
-            var entity = resource.SourceTable is { } table ? model.Find(table[(table.LastIndexOf('.') + 1)..])
+            var entity = resource.SourceTable is { } table ? FindTable(model, table)
                 : model.Find(resource.EntityType)
                 ?? (provider is IQuerySource ? ClassMap.FindTable(model, resource.EntityType) : null);
             if (entity is not null)
@@ -185,6 +191,13 @@ public sealed class Panel
         throw new KalvatoConfigurationException(
             $"No table was found for {resource.GetType().Name}. " +
             (models.Count == 0 ? "The panel has no database. Call AddEntityFramework or AddSql." : $"Check that {resource.EntityType.Name} is in your DbContext, or override SourceTable."));
+    }
+
+    private static EntityModel? FindTable(DataModel model, string text)
+    {
+        var dot = text.IndexOf('.', StringComparison.Ordinal);
+        return (dot < 0 ? null : model.Entities.FirstOrDefault(entity => entity.IsTable(text[..dot], text[(dot + 1)..])))
+            ?? model.Entities.FirstOrDefault(entity => entity.IsTable(null, text));
     }
 
     private void CompleteRelations(ResourceDefinition definition)

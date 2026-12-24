@@ -42,7 +42,7 @@ internal static class Catalog
                 Schema = table.Key.Schema,
                 Table = table.Key.Table,
                 Comment = first.TableComment,
-                IsReadOnly = first.IsView || primary.Count == 0 || !primary.TrueForAll(key => properties.Exists(p => p.Column == key)),
+                IsReadOnly = options.ReadOnly || first.IsView || primary.Count == 0 || !primary.TrueForAll(key => properties.Exists(p => p.Column == key)),
                 Key = [.. primary.Select(key => properties.Find(p => p.Column == key)?.Name).OfType<string>()],
                 Properties = properties,
             };
@@ -138,6 +138,7 @@ internal static class Catalog
                 IsUnique = indexes.Exists(index => index.Count() == 1 && index.First() is { IsUnique: true } only && only.Column == row.Column),
                 IsIndexed = indexes.Exists(index => index.Any(item => item.Position == 1 && item.Column == row.Column)),
                 MaxLength = row.MaxLength > 0 ? row.MaxLength : null,
+                Precision = row.Precision,
                 Scale = row.Scale,
                 IsUtc = row.Type == "timestamptz",
                 Comment = row.Comment,
@@ -255,6 +256,7 @@ internal static class Catalog
         public string FullType { get; set; } = "";
         public int Position { get; set; }
         public int? MaxLength { get; set; }
+        public int? Precision { get; set; }
         public int? Scale { get; set; }
         public bool IsView { get; set; }
         public bool IsNullable { get; set; }
@@ -295,6 +297,7 @@ internal static class Catalog
             case when t.typtype = 'd' then format_type(t.typbasetype, t.typtypmod) else format_type(a.atttypid, null) end as "FullType",
             a.attnum::int as "Position",
             case when t.typname in ('varchar', 'bpchar') and a.atttypmod > 4 then a.atttypmod - 4 end as "MaxLength",
+            case when t.typname = 'numeric' and a.atttypmod > 4 then ((a.atttypmod - 4) >> 16) & 65535 end as "Precision",
             case when t.typname = 'numeric' and a.atttypmod > 4 then (a.atttypmod - 4) & 65535 end as "Scale",
             c.relkind in ('v', 'm') as "IsView",
             not a.attnotnull as "IsNullable",
@@ -357,6 +360,7 @@ internal static class Catalog
             c.column_id as [Position],
             case when b.name in ('char', 'varchar') then nullif(cast(c.max_length as int), -1)
                 when b.name in ('nchar', 'nvarchar') then case when c.max_length = -1 then null else c.max_length / 2 end end as [MaxLength],
+            case when b.name in ('decimal', 'numeric') then cast(c.precision as int) end as [Precision],
             case when b.name in ('decimal', 'numeric') then cast(c.scale as int) end as [Scale],
             cast(case when o.type = 'V' then 1 else 0 end as bit) as [IsView],
             c.is_nullable as [IsNullable],

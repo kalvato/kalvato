@@ -61,6 +61,11 @@ public sealed class EntityModel
     /// <summary>Links to other entities.</summary>
     public IReadOnlyCollection<NavigationModel> Navigations => _navigations.Values;
 
+    /// <summary>Checks a table name. Without a schema, the name of the entity counts as well.</summary>
+    internal bool IsTable(string? schema, string table) =>
+        (schema is null || string.Equals(Schema, schema, StringComparison.OrdinalIgnoreCase))
+        && (string.Equals(Table, table, StringComparison.OrdinalIgnoreCase) || (schema is null && string.Equals(Name, table, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Adds a link to another entity. Providers call this after all entities exist.</summary>
     public void AddNavigation(NavigationModel navigation) => _navigations.TryAdd(navigation.Name, navigation);
 
@@ -132,6 +137,9 @@ public sealed class PropertyModel
 
     /// <summary>The longest allowed text.</summary>
     public int? MaxLength { get; init; }
+
+    /// <summary>All digits of a decimal number.</summary>
+    public int? Precision { get; init; }
 
     /// <summary>Digits after the decimal point.</summary>
     public int? Scale { get; init; }

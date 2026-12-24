@@ -1,0 +1,84 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text.Json;
+
+namespace Kalvato.Cli.Tests;
+
+public sealed class ServeTests(Databases databases)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Opens_an_unknown_database_quickly_and_read_only(bool isPostgres)
+    {
+        var watch = Stopwatch.StartNew();
+        await using var app = await Running.StartAsync(new Database(databases.Connection(isPostgres), null, []), canWrite: false);
+        var panel = await app.Client.GetFromJsonAsync<JsonElement>("admin/api/meta", Token);
+        var response = await app.PostAsync("resources/customers/list", new { });
+        var list = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"The first page took {watch.Elapsed}.");
+
+        // 50 tables, one of them only links two others, and a view.
+        Assert.Equal(50, panel.GetProperty("resources").GetArrayLength());
+        Assert.Equal(2, list.GetProperty("rows").GetArrayLength());
+        Assert.DoesNotContain("password", list.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        var refused = await app.PostAsync("resources/tags/records", new { values = new { Name = "New" } });
+        Assert.False(refused.IsSuccessStatusCode);
+        Assert.Equal(1L, Convert.ToInt64(await databases.ReadAsync(isPostgres, "select count(*) from tags"), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Saves_when_writing_is_allowed(bool isPostgres)
+    {
+        await using var app = await Running.StartAsync(new Database(databases.Connection(isPostgres), null, []), canWrite: true);
+        var saved = await app.PostAsync("resources/employees/records", new { values = new { FullName = "Cleo" } });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Token));
+        Assert.Equal("Cleo", await databases.ReadAsync(isPostgres, "select max(full_name) from employees"));
+    }
+
+    [Fact]
+    public async Task Refuses_a_name_that_only_points_to_this_computer()
+    {
+        await using var app = await Running.StartAsync(new Database(databases.Connection(true), null, []), canWrite: false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "admin/api/meta");
+        request.Headers.Host = "evil.example";
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.Client.SendAsync(request, Token)).StatusCode);
+    }
+
+    private sealed class Running : IAsyncDisposable
+    {
+        private readonly Microsoft.AspNetCore.Builder.WebApplication _app;
+
+        private Running(Microsoft.AspNetCore.Builder.WebApplication app, int port) =>
+            (_app, Client) = (app, new HttpClient { BaseAddress = new($"http://localhost:{port}/") });
+
+        public HttpClient Client { get; }
+
+        public static async Task<Running> StartAsync(Database database, bool canWrite)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            var app = ServeCommand.Create(database, canWrite, port);
+            await app.StartAsync(Token);
+            return new(app, port);
+        }
+
+        public async Task<HttpResponseMessage> PostAsync(string address, object body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "admin/api/" + address) { Content = JsonContent.Create(body) };
+            request.Headers.Add("X-Kalvato", "1");
+            return await Client.SendAsync(request, Token);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await _app.DisposeAsync();
+        }
+    }
+}
