@@ -16,6 +16,13 @@ const look = async (page: Page, name: string) => {
   await page.setViewportSize(size)
 }
 
+test('numbers in the menu follow the language', async ({ browser }) => {
+  const page = await browser.newPage({ locale: 'fa-IR' })
+  await page.goto('./')
+  await expect(page.locator('nav a').filter({ hasText: /سفارش‌ها/ })).toContainText(/[۰-۹]/)
+  await page.close()
+})
+
 test('people comment on a record, and change and delete their own comments', async ({ page }) => {
   const text = `Called the customer ${Date.now()}`
   await page.goto('orders/7')

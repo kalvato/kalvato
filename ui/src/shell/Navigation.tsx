@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, ExternalLink } from 'lucide-react'
 import { request, type MenuBadge, type MenuItem, type Meta } from '../api'
+import { formatNumber } from '../lib/format'
 import { Link } from '../lib/router'
 import { useStored } from '../lib/store'
 import { cx, t } from '../lib/text'
@@ -73,7 +74,7 @@ function Item({ item, path, badges }: { item: Entry; path: string; badges: MenuB
       <Icon name={item.icon ?? 'table-2'} className={isActive ? 'text-accent' : 'text-muted'} />
       <span className="truncate">{item.label}</span>
       {own.map((badge) => (
-        <span key={badge.name} className={`tone-${badge.tone} ms-auto rounded-full bg-(--tone)/18 px-1.5 text-xs font-medium text-ink tabular-nums`}>{badge.text}</span>
+        <span key={badge.name} className={`tone-${badge.tone} ms-auto rounded-full bg-(--tone)/18 px-1.5 text-xs font-medium text-ink tabular-nums`}>{badge.text.replace(/\d+/, (digits) => formatNumber(Number(digits)))}</span>
       ))}
       {item.newTab && <><ExternalLink aria-hidden className="ms-auto size-3.5 text-muted" /><span className="sr-only">{t('Opens in a new tab')}</span></>}
     </>
