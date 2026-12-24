@@ -13,6 +13,7 @@ import { RecordPage } from './record/RecordPage'
 import { Jobs } from './lib/jobs'
 import { Inbox } from './shell/Inbox'
 import { Navigation, PageTabs } from './shell/Navigation'
+import { TenantSwitcher } from './shell/TenantSwitcher'
 import { UserMenu } from './shell/UserMenu'
 import { Button, Failure, Guard, Icon, Loading } from './ui/parts'
 import { Toasts } from './ui/toast'
@@ -77,6 +78,7 @@ function Shell({ meta }: { meta: Meta }) {
           </Link>
           <Button look="quiet" square aria-label={t('Close menu')} className="ms-auto lg:hidden" onClick={() => setIsMenuOpen(false)}><X aria-hidden className="size-5" /></Button>
         </div>
+        <TenantSwitcher meta={meta} />
         <Navigation meta={meta} path={path} />
         <div className="flex items-center gap-1 border-t border-line p-2">
           <UserMenu meta={meta} />

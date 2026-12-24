@@ -63,7 +63,7 @@ internal static class TransferApi
         var plan = await request.Engine.PlanImportAsync(request.Context, view, content);
         var label = view.Relation?.Label ?? view.Resource.PluralLabel;
         var log = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Kalvato");
-        var page = $"{http.Request.PathBase}{http.GetEndpoint()?.Metadata.GetMetadata<PanelMetadata>()?.Path}/{view.Resource.Name}";
+        var page = $"{http.Request.PathBase.ToUriComponent()}{PanelMetadata.Address(http)}{view.Resource.Name}";
         return await Runner(request).StartAsync(request, $"Import of {label.ToLowerInvariant()}", async run =>
         {
             run.Job = run.Job with { Total = plan.Rows };
@@ -129,7 +129,7 @@ internal static class TransferApi
     private static Task<ResourceView> ReopenAsync(PanelRequest request, JobRun run) =>
         request.Engine.OpenAsync(run.Context, request.Route("resource"), request.OptionalRoute("parent"), request.OptionalRoute("relation"));
 
-    private static string Purpose(PanelRequest request, ResourceView view) => $"import.{view.Resource.Name}.{request.Context.UserId}";
+    private static string Purpose(PanelRequest request, ResourceView view) => $"import.{view.Resource.Name}.{request.Context.UserId}.{request.Context.TenantKey}";
 
     private static JobRunner Runner(PanelRequest request) => request.Http.RequestServices.GetRequiredService<JobRunner>();
 

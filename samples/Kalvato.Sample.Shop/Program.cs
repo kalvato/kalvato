@@ -19,21 +19,19 @@ builder.Services.AddAuthorizationBuilder().AddPolicy("Finance", policy => policy
 builder.Services.AddKalvato(panel =>
 {
     panel.BrandName = "Northwind Living";
-    if (builder.Configuration["Provider"] == "Sql")
-    {
-        // The same panel without EF Core: Kalvato reads the tables from the database itself.
-        panel.AddSql(_ => useSqlServer ? new SqlConnection(connection) : new NpgsqlConnection(connection));
-    }
-    else
-    {
-        panel.AddEntityFramework<ShopDb>();
-    }
-
+    Connect(panel);
     panel.AddResourcesFromAssemblyContaining<OrderResource>();
     panel.AddScript("/admin.js");
     panel.Menu(menu => menu
         .Group("Sales").Group("Catalog")
+        .UserLink("Customer portal", "/portal", link => link.Icon = "store")
         .UserLink("About this sample", "https://kalvato.com", link => (link.Icon, link.NewTab) = ("info", true)));
+});
+
+builder.Services.AddKalvatoPanel("portal", panel =>
+{
+    Connect(panel);
+    Portal.Configure(panel);
 });
 
 var app = builder.Build();
@@ -54,4 +52,18 @@ app.Use((http, next) =>
 });
 app.MapGet("/", () => Results.Redirect("/admin"));
 app.MapKalvato("/admin");
+app.MapKalvato("/portal", "portal");
 app.Run();
+
+void Connect(PanelBuilder panel)
+{
+    if (builder.Configuration["Provider"] == "Sql")
+    {
+        // The same panel without EF Core: Kalvato reads the tables from the database itself.
+        panel.AddSql(_ => useSqlServer ? new SqlConnection(connection) : new NpgsqlConnection(connection));
+    }
+    else
+    {
+        panel.AddEntityFramework<ShopDb>();
+    }
+}

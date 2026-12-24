@@ -38,12 +38,26 @@ public static class KalvatoEndpointRouteBuilderExtensions
 
         var group = endpoints.MapGroup(path).WithMetadata(new PanelMetadata(path)).ExcludeFromDescription();
         group.AddEndpointFilter(PanelAccess.Guard);
+        var options = registry.Options(panel);
+        Map(group, panel, options);
+        if (options.TenantOptions is not null)
+        {
+            // The tenant is part of the address, so two tabs can show two tenants and a link always opens the right one.
+            Map(group.MapGroup("/~{tenant}"), panel, options);
+        }
+
+        return group;
+    }
+
+    private static void Map(RouteGroupBuilder group, string panel, PanelBuilder options)
+    {
         PanelApi.Map(group.MapGroup("/api"), panel);
         group.MapGet("/assets/{**file}", (HttpContext context, string file) => EmbeddedUi.GetAsset(context, file));
         group.MapGet("/icons/{name}.svg", (HttpContext context, string name) => EmbeddedUi.GetIcon(context, name));
-        var options = registry.Options(panel);
         group.MapGet("/scripts/{index:int}-{tag}.js", (HttpContext context, int index, string tag) => EmbeddedUi.GetScript(context, options, index, tag));
-        group.MapGet("/{**page}", (HttpContext context) => EmbeddedUi.GetPage(context, path, options));
-        return group;
+        group.MapGet("/{**page}", async (HttpContext context, string? page) =>
+            options.TenantOptions is not null && PanelMetadata.Tenant(context) is null && await PanelApi.FirstTenantAsync(context, panel) is { } tenant
+                ? Results.LocalRedirect($"~{PanelMetadata.Address(context)}~{Uri.EscapeDataString(tenant)}/{Uri.EscapeDataString(page ?? "").Replace("%2F", "/", StringComparison.Ordinal)}{context.Request.QueryString}")
+                : EmbeddedUi.GetPage(context, options));
     }
 }

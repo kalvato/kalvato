@@ -30,7 +30,7 @@ internal static class EmbeddedUi
         JsonSerializer.Deserialize<Dictionary<string, string>>(Assets["icons.json"].Content)!);
 
     /// <summary>Returns the page. The base address comes from the request, so any path and path base works.</summary>
-    public static IResult GetPage(HttpContext context, string panelPath, PanelBuilder options)
+    public static IResult GetPage(HttpContext context, PanelBuilder options)
     {
         var headers = context.Response.Headers;
         headers.CacheControl = "no-store";
@@ -38,7 +38,7 @@ internal static class EmbeddedUi
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "same-origin";
 
-        var address = context.Request.PathBase.Add(panelPath).ToUriComponent().TrimEnd('/') + "/";
+        var address = context.Request.PathBase.ToUriComponent() + PanelMetadata.Address(context);
         return Results.Content(
             Page.Replace(BasePlaceholder, HtmlEncoder.Default.Encode(address), StringComparison.Ordinal)
                 .Replace("<title>Kalvato</title>", $"<title>{HtmlEncoder.Default.Encode(options.BrandName)}</title>", StringComparison.Ordinal)
@@ -47,7 +47,6 @@ internal static class EmbeddedUi
             Encoding.UTF8);
     }
 
-    /// <summary>Returns a Lucide icon by name. The browser loads only the icons that a page uses.</summary>
     /// <summary>The brand color, the icon and the scripts of plugins.</summary>
     private static string Head(HttpContext context, string address, PanelBuilder options)
     {
@@ -86,6 +85,7 @@ internal static class EmbeddedUi
         return Results.Bytes(content, "text/javascript; charset=utf-8");
     }
 
+    /// <summary>Returns a Lucide icon by name. The browser loads only the icons that a page uses.</summary>
     public static IResult GetIcon(HttpContext context, string name)
     {
         if (!Icons.Value.TryGetValue(name, out var shapes))

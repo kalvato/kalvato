@@ -208,6 +208,8 @@ export type MenuItem = {
 }
 export type MenuGroup = { name: string; icon?: string; collapsed: boolean }
 export type MenuBadge = { name: string; text: string; tone: Tone }
+export type Tenant = { key: string; title: string }
+
 export type Meta = {
   name: string
   version: string
@@ -215,6 +217,10 @@ export type Meta = {
   user?: string
   logo?: string
   darkLogo?: string
+  /** Whose records this panel shows. */
+  tenant?: Tenant
+  tenantLabel?: string
+  hasOtherTenants: boolean
   compact: boolean
   menu: MenuItem[]
   userMenu: MenuItem[]

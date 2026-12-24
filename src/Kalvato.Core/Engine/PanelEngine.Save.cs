@@ -276,7 +276,7 @@ public sealed partial class PanelEngine
         if (field.Kind != FieldKind.Repeater)
         {
             // Links to records that this user cannot see are left alone when the form is saved.
-            var scope = Panel.Find(target) is { } resource ? Scope(context, resource) : null;
+            var scope = ScopeOf(context, target);
             var linked = await session.ListAsync(
                 new EntityQuery(target) { Select = target.Key, Filter = scope, Via = via, Sort = [.. target.Key.Select(name => new Sort(name))], Take = 1000 }, context.CancellationToken);
             return linked.Select(row => ValueCodec.WriteKey(row)).ToList();
@@ -537,8 +537,7 @@ public sealed partial class PanelEngine
         {
             var old = (field.HoldsMany ? state.Original(field.Name) as IReadOnlyList<string> : null) ?? [];
             var added = (value as IReadOnlyList<string> ?? [(string)value!]).Except(old).Select(item => ValueCodec.ReadKey(navigation.Target, item)!).ToList();
-            var target = Panel.Find(navigation.Target);
-            var scope = Filter.All(target is null ? null : Scope(context, target), field.OptionsWhere?.Invoke(state));
+            var scope = Filter.All(ScopeOf(context, navigation.Target), field.OptionsWhere?.Invoke(state));
             foreach (var chunk in added.Chunk(200))
             {
                 var found = await session.CountAsync(
@@ -665,6 +664,11 @@ public sealed partial class PanelEngine
             {
                 state.Write(parent.Navigation.TargetKey[index], values[index]);
             }
+        }
+
+        if (isNew && Panel.Tenants is { } tenants && tenants.OwnKey(entity) is { } owner)
+        {
+            state.Write(owner.Name, ValueCodec.ReadKey(tenants.Entity, context.TenantKey ?? throw KalvatoException.Forbidden())![0]);
         }
 
         foreach (var hook in resource.BeforeSave)

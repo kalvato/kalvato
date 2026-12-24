@@ -72,6 +72,20 @@ Every list can be saved as CSV or Excel, with the columns, filters and order on 
 
 Large files are handled in the background, and you can keep working. Close either one with a rule: `r.Policy(Ability.Export, "Managers")`. Finished files older than a day are deleted when the next import or export starts.
 
+### More panels and tenants
+
+Call `AddKalvatoPanel("portal", ...)` and `MapKalvato("/portal", "portal")` to add another panel, for example one for customers.
+
+When several companies share one database, one line keeps them apart:
+
+```csharp
+panel.UseTenants<Company>(
+    ctx => c => c.Members.Any(m => m.UserId == ctx.UserId),
+    t => t.Share<Country>());
+```
+
+Kalvato follows the foreign keys to find the company of each record. Lists, forms, choices, totals, imports and files then only hold records of the open company, and new records belong to it. The company is part of the address, and every request checks that the user belongs to it. If a table has no clear owner, the app does not start until you say what it is. Filters and actions that you write in C# yourself can still reach other records, so use `ctx.TenantKey` there.
+
 ### What Kalvato stores
 
 Saved views, messages and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.

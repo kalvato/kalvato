@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using Kalvato.Engine;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -71,7 +72,18 @@ internal sealed class PanelNotifier(PanelRegistry registry, IServiceScopeFactory
 }
 
 /// <summary>Marks every endpoint that belongs to a panel.</summary>
-internal sealed record PanelMetadata(string Path);
+internal sealed record PanelMetadata(string Path)
+{
+    /// <summary>The tenant in the address of a request.</summary>
+    public static string? Tenant(HttpContext http) => http.GetRouteValue("tenant")?.ToString();
+
+    /// <summary>The address of the panel below the path base, with the tenant and a slash at the end.</summary>
+    public static string Address(HttpContext http)
+    {
+        var path = http.GetEndpoint()?.Metadata.GetMetadata<PanelMetadata>()?.Path;
+        return Tenant(http) is { } tenant ? $"{path}/~{Uri.EscapeDataString(tenant)}/" : path + "/";
+    }
+}
 
 /// <summary>Checks policies with the authorization service of the host app.</summary>
 internal sealed class PolicyEvaluator(IAuthorizationService authorization) : IPolicyEvaluator

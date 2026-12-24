@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 
 const pages = [
   '', '-/dashboards/catalog', 'orders', 'orders/new', 'orders/20', 'orders/20/edit',
-  'products', 'products/new', 'products/00000029-0000-0000-0000-000000000001/edit', 'customers',
+  'products', 'products/new', 'products/00000029-0000-0000-0000-000000000001/edit', 'customers', '../portal',
 ]
 
 for (const path of pages) {

@@ -103,3 +103,22 @@ test('a list goes to a file and comes back changed', async ({ page }) => {
   await page.getByRole('searchbox').fill(`Imported ${stamp}`)
   await expect(page.getByRole('row')).toHaveCount(2)
 })
+
+test('a second panel keeps customers apart', async ({ page }) => {
+  await page.goto('../portal')
+  await expect(page).toHaveURL(/\/portal\/~\d+\/$/)
+  await page.getByRole('link', { name: 'Orders' }).first().click()
+  const first = await page.getByRole('row').nth(1).textContent()
+  await expect(page.getByRole('row').nth(1)).toBeVisible()
+
+  await page.getByRole('button', { name: /^Customer:/ }).click()
+  await page.getByRole('list', { name: 'Customer' }).getByRole('link').last().click()
+  await page.getByRole('link', { name: 'Orders' }).first().click()
+  await expect(page.getByRole('row').nth(1)).toBeVisible()
+  expect(await page.getByRole('row').nth(1).textContent()).not.toBe(first)
+
+  // The form does not ask whose order it is.
+  await page.getByRole('button', { name: 'New order' }).click()
+  await expect(page.getByLabel('Notes')).toBeVisible()
+  await expect(page.getByText('Customer', { exact: true })).toHaveCount(0)
+})

@@ -148,12 +148,45 @@ public sealed class ApiTests(Databases databases)
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/admin/api/jobs/{Guid.NewGuid()}/file", stop)).StatusCode);
     }
 
-    private static async Task<JsonElement> WaitAsync(HttpClient client, JsonElement job)
+    [Fact]
+    public async Task Address_names_the_tenant_and_every_request_checks_it()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Kalvato", "1");
+        var stop = TestContext.Current.CancellationToken;
+
+        // Without a tenant, the page leads to one and the API stays closed.
+        var start = await client.GetAsync("/portal/orders?page=2", stop);
+        Assert.Matches("^/portal/~[12]/orders\\?page=2$", start.Headers.Location!.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/portal/api/meta", stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/portal/api/resources/orders/list", new { }, stop)).StatusCode);
+
+        Assert.Contains("<base href=\"/portal/~2/\"", await client.GetStringAsync("/portal/~2/orders", stop));
+        var meta = await client.GetFromJsonAsync<JsonElement>("/portal/~2/api/meta", stop);
+        Assert.Equal("2", meta.GetProperty("tenant").GetProperty("key").GetString());
+        Assert.True(meta.GetProperty("hasOtherTenants").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/portal/~2/api/resources/orders/list", new { }, stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/portal/~3/api/resources/orders/list", new { }, stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/portal/~3/api/meta", stop)).StatusCode);
+
+        // Work in the background stays in the tenant.
+        using var db = app.Services.CreateScope();
+        var orders = db.ServiceProvider.GetRequiredService<ShopDb>().Orders;
+        var response = await client.PostAsJsonAsync("/portal/~2/api/resources/orders/export", new { format = "csv", columns = new[] { "Number" } }, stop);
+        var job = await WaitAsync(client, await response.Content.ReadFromJsonAsync<JsonElement>(stop), "/portal/~2/api/jobs/");
+        Assert.Equal(("done", await orders.CountAsync(o => o.CustomerId == 2, stop)), (job.GetProperty("state").GetString(), job.GetProperty("done").GetInt32()));
+
+        // The first panel does not know tenants.
+        Assert.False((await client.GetFromJsonAsync<JsonElement>("/admin/api/meta", stop)).TryGetProperty("tenant", out _));
+    }
+
+    private static async Task<JsonElement> WaitAsync(HttpClient client, JsonElement job, string jobs = "/admin/api/jobs/")
     {
         for (var tries = 0; job.GetProperty("state").GetString() is "waiting" or "running" && tries < 100; tries++)
         {
             await Task.Delay(100, TestContext.Current.CancellationToken);
-            job = await client.GetFromJsonAsync<JsonElement>("/admin/api/jobs/" + job.GetProperty("id").GetString(), TestContext.Current.CancellationToken);
+            job = await client.GetFromJsonAsync<JsonElement>(jobs + job.GetProperty("id").GetString(), TestContext.Current.CancellationToken);
         }
 
         return job;
@@ -194,8 +227,11 @@ public sealed class ApiTests(Databases databases)
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<Files.IFileStore>(new Files.LocalFileStore(Path.Combine(Path.GetTempPath(), "kalvato-test-files")));
         builder.Services.AddKalvato(panel => panel.AddEntityFramework<ShopDb>().AddResource<Orders>().AddResource<Products>());
+        builder.Services.AddKalvatoPanel("portal", panel => panel.AddEntityFramework<ShopDb>().AddResource<Orders>()
+            .UseTenants<Customer>(_ => c => c.Id <= 2, t => t.Share<Product>().Share<Category>().Share<Tag>()));
         var app = builder.Build();
         app.MapKalvato();
+        app.MapKalvato("/portal", "portal");
         await app.StartAsync(TestContext.Current.CancellationToken);
         return app;
     }

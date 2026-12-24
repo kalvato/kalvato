@@ -42,6 +42,11 @@ public sealed partial class PanelEngine(Panel panel)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(resource);
+        if (HasTenants && (context.TenantKey is null || IsTenantItself(resource, ability)))
+        {
+            return false;
+        }
+
         foreach (var (limited, rule) in resource.Rules)
         {
             if ((limited is null || limited == ability) && !await context.DecideAsync(rule, () => rule(context)))
@@ -187,7 +192,7 @@ public sealed partial class PanelEngine(Panel panel)
         }
 
         // A picked record that was deleted since then still needs its name.
-        var filter = Filter.All(target is null ? null : Scope(context, target, keys is null ? Trash.Hide : Trash.Both), where);
+        var filter = Filter.All(ScopeOf(context, entity, keys is null ? Trash.Hide : Trash.Both), where);
         if (keys is not null)
         {
             var wanted = keys.Select(key => ValueCodec.ReadKey(entity, key)).OfType<IReadOnlyList<object>>().Select(key => KeyFilter(entity, key)).ToList();
@@ -223,7 +228,7 @@ public sealed partial class PanelEngine(Panel panel)
 
     /// <summary>The conditions that hide records from this user, wherever they are read.</summary>
     internal Filter? Scope(KalvatoContext context, ResourceDefinition resource, Trash trash = Trash.Hide) =>
-        Filter.All(TrashFilter(resource, trash), RuleScope(context, resource));
+        Filter.All(TrashFilter(resource, trash), Panel.Tenants?.Filter(resource.Entity, context.TenantKey), RuleScope(context, resource));
 
     private static Filter? RuleScope(KalvatoContext context, ResourceDefinition resource) => Filter.All(
     [

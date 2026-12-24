@@ -1,8 +1,10 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using Kalvato.Dashboards;
 using Kalvato.Data;
 using Kalvato.Resources;
 using Kalvato.Storage;
+using Kalvato.Tenants;
 
 namespace Kalvato;
 
@@ -50,6 +52,8 @@ public class PanelBuilder
 
     internal MenuBuilder MenuItems { get; } = new();
 
+    internal TenantOptions? TenantOptions { get; private set; }
+
     internal Func<EntityModel, bool>? AllTables { get; private set; }
 
     /// <summary>Adds a dashboard. The first one is also the first page of the panel.</summary>
@@ -57,6 +61,23 @@ public class PanelBuilder
     public PanelBuilder AddDashboard<TDashboard>() where TDashboard : Dashboard, new()
     {
         Dashboards.Add(new TDashboard());
+        return this;
+    }
+
+    /// <summary>
+    /// Keeps the records of tenants apart, for example of companies that share one database. A user works in one tenant at a time.
+    /// Every list, form, choice, total and file only holds records of that tenant, and new records belong to it.
+    /// </summary>
+    /// <typeparam name="TTenant">The entity that stands for a tenant.</typeparam>
+    /// <param name="members">Which tenants a user may work in.</param>
+    /// <param name="configure">Further settings, such as tables that all tenants share.</param>
+    /// <example><c>panel.UseTenants&lt;Company&gt;(ctx => c => c.Members.Any(m => m.UserId == ctx.UserId))</c></example>
+    public PanelBuilder UseTenants<TTenant>(Func<KalvatoContext, Expression<Func<TTenant, bool>>> members, Action<TenantOptions<TTenant>>? configure = null) where TTenant : class
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        var options = new TenantOptions<TTenant>(members);
+        configure?.Invoke(options);
+        TenantOptions = options;
         return this;
     }
 
@@ -190,6 +211,9 @@ public sealed class Panel
     /// <summary>The dashboards in menu order.</summary>
     public IReadOnlyList<DashboardDefinition> Dashboards { get; private set; } = [];
 
+    /// <summary>How records belong to tenants. Null when they do not.</summary>
+    internal TenantModel? Tenants { get; private set; }
+
     /// <summary>Finds a resource by the name in its address.</summary>
     public ResourceDefinition? Find(string name) => Resources.FirstOrDefault(resource => resource.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
@@ -261,6 +285,15 @@ public sealed class Panel
             panel.AddRestrictions(definition);
         }
 
+        if (options.TenantOptions is { } tenants)
+        {
+            panel.Tenants = TenantModel.Build(tenants, models, definitions);
+            foreach (var definition in definitions.SelectMany(definition => definition.Relations.Select(relation => relation.Related).Prepend(definition)))
+            {
+                panel.Tenants.Check(definition);
+            }
+        }
+
         panel.AddDashboards();
         return panel;
     }
@@ -282,8 +315,7 @@ public sealed class Panel
         foreach (var (provider, model) in models)
         {
             var entity = resource.SourceTable is { } table ? FindTable(model, table)
-                : model.Find(resource.EntityType)
-                ?? (provider is IQuerySource ? ClassMap.FindTable(model, resource.EntityType) : null);
+                : FindEntity(provider, model, resource.EntityType);
             if (entity is not null)
             {
                 if (resource.EntityType != typeof(Row))
@@ -300,7 +332,11 @@ public sealed class Panel
             (models.Count == 0 ? "The panel has no database. Call AddEntityFramework or AddSql." : $"Check that {resource.EntityType.Name} is in your DbContext, or override SourceTable."));
     }
 
-    private static EntityModel? FindTable(DataModel model, string text)
+    /// <summary>Finds the table of a class.</summary>
+    internal static EntityModel? FindEntity(IDataProvider provider, DataModel model, Type type) =>
+        model.Find(type) ?? (provider is IQuerySource ? ClassMap.FindTable(model, type) : null);
+
+    internal static EntityModel? FindTable(DataModel model, string text)
     {
         var dot = text.IndexOf('.', StringComparison.Ordinal);
         return (dot < 0 ? null : model.Entities.FirstOrDefault(entity => entity.IsTable(text[..dot], text[(dot + 1)..])))

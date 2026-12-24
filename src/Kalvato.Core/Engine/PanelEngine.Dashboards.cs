@@ -263,6 +263,11 @@ public sealed partial class PanelEngine
             throw KalvatoException.Forbidden();
         }
 
+        if (Panel.Tenants is { } tenants && groups.Select(group => group.Path).Append(measure.Path).OfType<string>().Any(path => tenants.Leaks(resource.Entity, path)))
+        {
+            throw new KalvatoConfigurationException($"A widget on {resource.PluralLabel} mixes the records of every {tenants.Label.ToLowerInvariant()}. Start it from the records of the tenant instead.");
+        }
+
         var query = new EntityQuery(resource.Entity) { Filter = Filter.All(Scope(context, resource), condition) };
         return await RunAsync(context, resource, false, session => session.AggregateAsync(query, groups, [measure], context.CancellationToken));
     }

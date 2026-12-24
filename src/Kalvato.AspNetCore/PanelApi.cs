@@ -36,6 +36,9 @@ internal static class PanelApi
             user = request.Context.UserName,
             logo = request.Engine.Panel.Options.LogoUrl,
             darkLogo = request.Engine.Panel.Options.DarkLogoUrl,
+            tenant = request.Tenant,
+            tenantLabel = request.Engine.Panel.Tenants?.Label,
+            hasOtherTenants = request.Tenant is not null && (await request.Engine.TenantsAsync(request.Context)).Count > 1,
             compact = request.Engine.Panel.Options.Compact,
             menu = await request.Engine.MenuAsync(request.Context),
             userMenu = await request.Engine.UserMenuAsync(request.Context),
@@ -48,6 +51,8 @@ internal static class PanelApi
             resources = (await request.Engine.ResourcesAsync(request.Context)).Where(resource => resource.InMenu)
                 .Select(resource => new { resource.Name, Label = resource.PluralLabel, resource.Icon, resource.Group }),
         });
+
+        Map(api, "GET", "/tenants", panel, async request => await request.Engine.TenantsAsync(request.Context, request.Http.Request.Query["search"]));
 
         Map(api, "POST", "/markdown", panel, async request =>
             new { html = request.Http.RequestServices.GetRequiredService<Files.IHtmlCleaner>().FromMarkdown((await request.ReadAsync<MarkdownRequest>()).Text ?? "") });
@@ -151,6 +156,18 @@ internal static class PanelApi
         }
     }
 
+    /// <summary>The tenant whose panel opens when the address does not name one.</summary>
+    public static async Task<string?> FirstTenantAsync(HttpContext http, string panel)
+    {
+        var engine = await http.RequestServices.GetRequiredService<PanelRegistry>().GetAsync(panel, http.RequestAborted);
+        return (await engine.TenantsAsync(new KalvatoContext(http.User, http.RequestServices, http.RequestAborted))).FirstOrDefault()?.Key;
+    }
+
+    /// <summary>Checks on every request that the user still belongs to the tenant in the address.</summary>
+    private static async Task<TenantResult> EnterAsync(HttpContext http, PanelEngine engine, KalvatoContext context) =>
+        PanelMetadata.Tenant(http) is { } key ? await engine.EnterAsync(context, key)
+        : throw new KalvatoException(FailureReason.Forbidden, $"You do not belong to any {engine.Panel.Tenants!.Label.ToLowerInvariant()} yet.");
+
     private static void MapResource(RouteGroupBuilder api, string method, string pattern, string panel, ViewHandler handler) =>
         MapView(api, method, "/resources/{resource}" + pattern, panel, handler);
 
@@ -171,7 +188,9 @@ internal static class PanelApi
         try
         {
             var engine = await http.RequestServices.GetRequiredService<PanelRegistry>().GetAsync(panel, http.RequestAborted);
-            var result = await handler(new PanelRequest(http, engine, new KalvatoContext(http.User, http.RequestServices, http.RequestAborted)));
+            var context = new KalvatoContext(http.User, http.RequestServices, http.RequestAborted);
+            var tenant = engine.HasTenants ? await EnterAsync(http, engine, context) : null;
+            var result = await handler(new PanelRequest(http, engine, context) { Tenant = tenant });
             return result as IResult ?? (result is null ? Results.NoContent() : Results.Json(result, Json));
         }
         catch (KalvatoException error)
@@ -203,6 +222,9 @@ internal static class PanelApi
 /// <summary>One request to the API of a panel.</summary>
 internal sealed record PanelRequest(HttpContext Http, PanelEngine Engine, KalvatoContext Context)
 {
+    /// <summary>The tenant in the address, after the check that the user belongs to it.</summary>
+    public TenantResult? Tenant { get; init; }
+
     public string Route(string name) => OptionalRoute(name) ?? throw new BadHttpRequestException(name);
 
     public string? OptionalRoute(string name) => Http.GetRouteValue(name)?.ToString();

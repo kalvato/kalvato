@@ -244,6 +244,11 @@ public sealed partial class PanelEngine
 
     private async Task<bool> IsAllowedAsync(ResourceView view, FieldDefinition field, KalvatoContext context)
     {
+        if (IsTenantField(view.Resource.Entity, field))
+        {
+            return false;
+        }
+
         if (field.Navigation is { } navigation)
         {
             // The parent record is already known, so its own field adds nothing.

@@ -462,7 +462,7 @@ public sealed partial class PanelEngine
         foreach (var filter in filters)
         {
             var rows = await RunAsync(context, target ?? view.Resource, false, session => session.ListAsync(
-                new EntityQuery(entity) { Select = entity.Key, Filter = Filter.All(filter, target is null ? null : Scope(context, target)), Take = 2 }, context.CancellationToken));
+                new EntityQuery(entity) { Select = entity.Key, Filter = Filter.All(filter, ScopeOf(context, entity)), Take = 2 }, context.CancellationToken));
             if (rows.Count > 1)
             {
                 return ($"Several records are called '{text}'. Use the key instead.", null);

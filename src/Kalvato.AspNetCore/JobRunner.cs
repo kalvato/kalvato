@@ -60,7 +60,7 @@ internal sealed class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> 
         }
 
         var job = await engine.Jobs.AddAsync(http.RequestServices, new Job { Title = title, UserId = request.Context.UserId ?? "" }, http.RequestAborted);
-        var item = new Item(engine, job, request.Context, Copy(http), link ?? $"{http.Request.PathBase}{http.GetEndpoint()?.Metadata.GetMetadata<PanelMetadata>()?.Path}/api/jobs/{job.Id}/file", work);
+        var item = new Item(engine, job, request.Context, Copy(http), link ?? $"{http.Request.PathBase.ToUriComponent()}{PanelMetadata.Address(http)}api/jobs/{job.Id}/file", work);
         await _items.Writer.WriteAsync(item, http.RequestAborted);
         await Task.WhenAny(item.Ended.Task, Task.Delay(1500, http.RequestAborted));
         return await engine.Jobs.FindAsync(http.RequestServices, job.Id, job.UserId, http.RequestAborted) ?? job;
