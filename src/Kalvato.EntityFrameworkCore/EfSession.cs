@@ -18,7 +18,11 @@ internal sealed class EfSession(DbContext context) : IDataSession
 
     public DbTransaction? Transaction => context.Database.CurrentTransaction?.GetDbTransaction();
 
-    public async Task<IReadOnlyList<object?[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<object?[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken) => await Rows(query).ToListAsync(cancellationToken);
+
+    public IAsyncEnumerable<object?[]> StreamAsync(EntityQuery query, CancellationToken cancellationToken) => Rows(query).AsAsyncEnumerable();
+
+    private IQueryable<object?[]> Rows(EntityQuery query)
     {
         var source = Source(query);
         var ordered = false;
@@ -42,8 +46,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
 
         var select = EfExpressions.Lambda(query.Entity, row => Expression.NewArrayInit(
             typeof(object), query.Select.Select(path => EfExpressions.Box(EfExpressions.Path(row, DataPath.Resolve(query.Entity, path))))));
-        return await ((IQueryable<object?[]>)Call(source, nameof(Queryable.Select), [query.Entity.ClrType!, typeof(object[])], Expression.Quote(select)))
-            .ToListAsync(cancellationToken);
+        return (IQueryable<object?[]>)Call(source, nameof(Queryable.Select), [query.Entity.ClrType!, typeof(object[])], Expression.Quote(select));
     }
 
     public async Task<int> CountAsync(EntityQuery query, int limit, CancellationToken cancellationToken)

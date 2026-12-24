@@ -1,5 +1,5 @@
 import { CircleCheck, CircleX, Info, TriangleAlert, X } from 'lucide-react'
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import type { Tone } from '../api'
 import { t } from '../lib/text'
 
@@ -23,13 +23,15 @@ export function toast(text: string, tone: Tone = 'success') {
 
 const icons = { success: CircleCheck, danger: CircleX, warning: TriangleAlert, info: Info, neutral: Info, primary: Info }
 
-export function Toasts() {
+export function Toasts({ children }: { children?: ReactNode }) {
   const list = useSyncExternalStore((listener) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
   }, () => toasts)
   return (
-    <div role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-end gap-2">
+    <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-end gap-2">
+      {children}
+      <div role="status" className="flex flex-col items-end gap-2">
       {list.map(({ id, text, tone }) => {
         const Current = icons[tone]
         return (
@@ -42,6 +44,7 @@ export function Toasts() {
           </div>
         )
       })}
+      </div>
     </div>
   )
 }

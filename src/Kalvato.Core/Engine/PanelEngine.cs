@@ -52,6 +52,7 @@ public sealed partial class PanelEngine(Panel panel)
 
         // Whoever cannot open a resource cannot do anything else with it.
         return (ability == Ability.View || await CanAsync(context, resource, Ability.View))
+            && (ability != Ability.Import || await CanAsync(context, resource, Ability.Create))
             && (resource.Primary is null || await CanAsync(context, resource.Primary, ability));
     }
 
@@ -580,6 +581,19 @@ public sealed partial class PanelEngine(Panel panel)
             (DisplayKind.KeyValue, string text) => Forms.FieldCodec.ReadObject(text),
             _ => ValueCodec.ToJson(value),
         };
+
+        /// <summary>The values of the columns as they are, for a file.</summary>
+        public object?[] Raw(object?[] row)
+        {
+            var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < row.Length; index++)
+            {
+                values[Paths[index]] = row[index];
+            }
+
+            var data = new RecordData(values);
+            return [.. _columns.Select(column => column.Path is null ? column.Compute!(data) : values[column.Path.Text])];
+        }
 
         public RecordResult Read(object?[] row)
         {

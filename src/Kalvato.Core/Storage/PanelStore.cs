@@ -62,6 +62,24 @@ internal static class StoreTables
         );
         create index ix_notification on kalvato.notification (user_id, created_at);
         """,
+        """
+        create table kalvato.job (
+            id {uuid} not null primary key,
+            panel {string:100} not null,
+            user_id {string:450} not null,
+            title {string:300} not null,
+            state {string:20} not null,
+            done {int} not null,
+            total {int} null,
+            failed {int} not null,
+            message {text} null,
+            file_name {string:400} null,
+            problems_name {string:400} null,
+            created_at {time} not null,
+            updated_at {time} not null
+        );
+        create index ix_job on kalvato.job (updated_at);
+        """,
     ];
 
     public static string Write(string step, bool sqlServer)
@@ -78,6 +96,7 @@ internal static class StoreTables
             ("bool", true) => "bit",
             ("time", false) => "timestamptz",
             ("time", true) => "datetime2(3)",
+            ("int", _) => "int",
             ("long", _) => "bigint",
             _ => throw new InvalidOperationException(match.Value),
         });

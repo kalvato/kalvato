@@ -43,6 +43,9 @@ public sealed class LocalFileStore(string folder) : IFileStore
 {
     private readonly string _root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
 
+    /// <summary>The full path of the folder.</summary>
+    public string Folder => Path.GetFullPath(folder);
+
     /// <inheritdoc />
     public async Task SaveAsync(string name, Stream content, string contentType, CancellationToken cancellationToken)
     {

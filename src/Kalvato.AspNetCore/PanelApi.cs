@@ -70,6 +70,10 @@ internal static class PanelApi
             return await request.Engine.InboxAsync(request.Context);
         });
 
+        Map(api, "GET", "/jobs/{id:guid}", panel, TransferApi.JobAsync);
+        Map(api, "DELETE", "/jobs/{id:guid}", panel, TransferApi.StopAsync);
+        Map(api, "GET", "/jobs/{id:guid}/file", panel, TransferApi.FileAsync);
+
         MapResource(api, "GET", "/views", panel, async (request, view) => await request.Engine.ViewsAsync(request.Context, view.Resource));
         MapResource(api, "POST", "/views", panel, async (request, view) =>
             await request.Engine.SaveViewAsync(request.Context, view.Resource, await request.ReadAsync<SaveViewRequest>()));
@@ -103,6 +107,9 @@ internal static class PanelApi
                     await request.Engine.ChangeAsync(request.Context, view, ability, await request.ReadAsync<BulkRequest>()));
             }
 
+            MapView(api, "POST", prefix + "/export", panel, TransferApi.ExportAsync);
+            MapView(api, "POST", prefix + "/import/plan", panel, TransferApi.PlanAsync);
+            MapView(api, "POST", prefix + "/import", panel, TransferApi.ImportAsync);
             MapView(api, "POST", prefix + "/actions/{action}", panel, async (request, view) =>
                 await request.Engine.RunActionAsync(request.Context, view, request.Route("action"), await request.ReadAsync<BulkRequest>()));
             MapView(api, "POST", prefix + "/attach", panel, async (request, view) =>

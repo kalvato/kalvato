@@ -118,6 +118,47 @@ public sealed class ApiTests(Databases databases)
         Assert.True(without is null || !html.Contains(without, StringComparison.OrdinalIgnoreCase), html);
     }
 
+    [Fact]
+    public async Task Files_go_out_and_come_back_in_the_background()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Kalvato", "1");
+        var stop = TestContext.Current.CancellationToken;
+
+        var export = await WaitAsync(client, await PostAsync(client, "resources/products/export", new { format = "excel", columns = new[] { "Name", "Sku" } }));
+        var file = await client.GetAsync($"/admin/api/jobs/{export.GetProperty("id").GetString()}/file", stop);
+        Assert.Equal("done", export.GetProperty("state").GetString());
+        Assert.Equal("PK"u8.ToArray(), (await file.Content.ReadAsByteArrayAsync(stop))[..2]);
+        Assert.Contains(".xlsx", file.Content.Headers.ContentDisposition!.ToString());
+
+        var id = Guid.NewGuid().ToString("N")[..8];
+        var content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes($"Name,Sku,Price,Stock,Category\nGood,{id},5,1,3\nBad,{id}-2,x,1,3\n"));
+        var uploaded = await client.PostAsync("/admin/api/resources/products/import/plan", content, stop);
+        var plan = await uploaded.Content.ReadFromJsonAsync<JsonElement>(stop);
+        Assert.Equal(2, plan.GetProperty("plan").GetProperty("rows").GetInt32());
+        var body = new { file = plan.GetProperty("file").GetString(), mapping = plan.GetProperty("plan").GetProperty("mapping") };
+        var import = await WaitAsync(client, await PostAsync(client, "resources/products/import", body));
+        Assert.Equal((1, 1), (import.GetProperty("done").GetInt32(), import.GetProperty("failed").GetInt32()));
+        Assert.Contains("Enter a number.", await client.GetStringAsync($"/admin/api/jobs/{import.GetProperty("id").GetString()}/file?problems", stop));
+
+        // The upload is used up, and a name that was not signed is refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/admin/api/resources/products/import", body, stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/admin/api/resources/products/import", new { file = "../x", body.mapping }, stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/admin/api/jobs/{Guid.NewGuid()}/file", stop)).StatusCode);
+    }
+
+    private static async Task<JsonElement> WaitAsync(HttpClient client, JsonElement job)
+    {
+        for (var tries = 0; job.GetProperty("state").GetString() is "waiting" or "running" && tries < 100; tries++)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            job = await client.GetFromJsonAsync<JsonElement>("/admin/api/jobs/" + job.GetProperty("id").GetString(), TestContext.Current.CancellationToken);
+        }
+
+        return job;
+    }
+
     private static Task<HttpResponseMessage> UploadAsync(HttpClient client, string name, byte[] content)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/admin/api/resources/products/uploads?field=Photo") { Content = new ByteArrayContent(content) };

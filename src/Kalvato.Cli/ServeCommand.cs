@@ -64,13 +64,30 @@ internal static class ServeCommand
             panel.Storage.Enabled = false;
             database.AddTo(panel, readOnly: !canWrite).AddAllTables();
         });
+
+        // Exports can hold private data. They go to a folder that only this user can open, and it is removed at the end.
+        var files = Directory.CreateTempSubdirectory("kalvato-").FullName;
+        builder.Services.AddSingleton<Files.IFileStore>(new Files.LocalFileStore(files));
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
         var app = builder.Build();
+        app.Lifetime.ApplicationStopped.Register(() => Remove(files));
         app.UseHostFiltering();
         app.MapGet("/", () => Results.Redirect("/admin"));
         app.MapKalvato("/admin").AllowAnonymous();
         return app;
+    }
+
+    private static void Remove(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"This folder could not be removed: {folder}");
+        }
     }
 
     private static int FindPort(string? text)

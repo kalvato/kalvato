@@ -253,3 +253,27 @@ export type DateUnit = 'day' | 'month' | 'year'
 export type NumberData = { value?: Value; previous?: Value; points?: number[] }
 export type ChartData = { labels: string[]; unit?: DateUnit; hasOther?: boolean; series: { name?: string; values: number[] }[] }
 export type TableData = { columns: Column[]; rows: RecordData[] }
+
+/** Work that goes on in the background. */
+export type Job = {
+  id: string
+  title: string
+  state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
+  done: number
+  total?: number
+  failed: number
+  message?: string
+  fileName?: string
+  /** The rows that could not be saved. */
+  problemsName?: string
+}
+export type ImportPlan = {
+  headers: string[]
+  sample: string[][]
+  rows: number
+  fields: { name: string; label: string; required: boolean; linked: boolean }[]
+  /** Positions of columns by field name. */
+  mapping: Record<string, number>
+  matchBy: string[]
+  dates: 'yearFirst' | 'dayFirst' | 'monthFirst'
+}

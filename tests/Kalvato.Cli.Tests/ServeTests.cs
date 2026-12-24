@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Kalvato.Cli.Tests;
 
@@ -40,6 +41,30 @@ public sealed class ServeTests(Databases databases)
     }
 
     [Fact]
+    public async Task Exported_files_are_gone_when_the_tool_stops()
+    {
+        string folder;
+        await using (var app = await Running.StartAsync(new Database(databases.Connection(true), null, []), canWrite: false))
+        {
+            var response = await app.PostAsync("resources/customers/export", new { format = "csv" });
+            var job = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+            for (var tries = 0; job.GetProperty("state").GetString() is "waiting" or "running" && tries < 100; tries++)
+            {
+                await Task.Delay(100, Token);
+                job = await app.Client.GetFromJsonAsync<JsonElement>("admin/api/jobs/" + job.GetProperty("id").GetString(), Token);
+            }
+
+            var file = await app.Client.GetStringAsync($"admin/api/jobs/{job.GetProperty("id").GetString()}/file", Token);
+            Assert.Equal(3, file.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length);
+            Assert.DoesNotContain("password", file, StringComparison.OrdinalIgnoreCase);
+            folder = app.Folder;
+            Assert.NotEmpty(Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+        }
+
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
     public async Task Refuses_a_name_that_only_points_to_this_computer()
     {
         await using var app = await Running.StartAsync(new Database(databases.Connection(true), null, []), canWrite: false);
@@ -56,6 +81,9 @@ public sealed class ServeTests(Databases databases)
             (_app, Client) = (app, new HttpClient { BaseAddress = new($"http://localhost:{port}/") });
 
         public HttpClient Client { get; }
+
+        /// <summary>Where the tool keeps files while it runs.</summary>
+        public string Folder => ((Files.LocalFileStore)_app.Services.GetRequiredService<Files.IFileStore>()).Folder;
 
         public static async Task<Running> StartAsync(Database database, bool canWrite)
         {
@@ -78,6 +106,7 @@ public sealed class ServeTests(Databases databases)
         public async ValueTask DisposeAsync()
         {
             Client.Dispose();
+            await _app.StopAsync(CancellationToken.None);
             await _app.DisposeAsync();
         }
     }

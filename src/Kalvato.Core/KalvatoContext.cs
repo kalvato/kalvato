@@ -55,6 +55,9 @@ public sealed class KalvatoContext(ClaimsPrincipal user, IServiceProvider servic
     /// <summary>The tenant that the user works in, as text.</summary>
     public string? TenantKey { get; internal set; }
 
+    /// <summary>The same user in another scope, for work that goes on after the request.</summary>
+    internal KalvatoContext In(IServiceProvider scope, CancellationToken stop) => new(User, scope, stop) { Origin = Origin, TenantKey = TenantKey };
+
     /// <summary>Returns a service of the host app.</summary>
     /// <typeparam name="T">The service type.</typeparam>
     public T Get<T>() where T : notnull =>

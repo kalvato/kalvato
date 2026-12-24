@@ -31,6 +31,8 @@ public static class KalvatoServiceCollectionExtensions
         services.AddAuthorization();
         services.TryAddSingleton<PanelRegistry>();
         services.TryAddSingleton<IKalvatoNotifier, PanelNotifier>();
+        services.TryAddSingleton<JobRunner>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, JobRunner>(provider => provider.GetRequiredService<JobRunner>()));
         services.TryAddScoped<IPolicyEvaluator, PolicyEvaluator>();
         services.AddDataProtection();
         services.TryAddSingleton<IUploadSigner, UploadSigner>();

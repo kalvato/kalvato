@@ -79,3 +79,27 @@ test('leaving a form with rich text causes no error', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('a list goes to a file and comes back changed', async ({ page }) => {
+  await page.goto('categories')
+  const menu = page.getByRole('button', { name: 'Import and export' })
+  const waiting = page.waitForEvent('download')
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Export to CSV' }).click()
+  const download = await waiting
+  expect(download.suggestedFilename()).toMatch(/^categories-.*\.csv$/)
+
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Import from CSV' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'new.csv', mimeType: 'text/csv', buffer: Buffer.from(`Title;Parent\nImported ${stamp};\nWrong ${stamp};Nowhere\n`) })
+  await expect(dialog.getByText('Pick a column for: Name.')).toBeVisible()
+  await dialog.getByLabel('Column for Name').selectOption({ label: 'Title' })
+  await dialog.getByRole('button', { name: 'Import 2 rows' }).click()
+  await expect(page.getByText(/1 saved, 1 not saved/)).toBeVisible()
+  const problems = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download these rows' }).click()
+  expect((await problems).suggestedFilename()).toBe('categories-not-saved.csv')
+  await page.getByRole('searchbox').fill(`Imported ${stamp}`)
+  await expect(page.getByRole('row')).toHaveCount(2)
+})

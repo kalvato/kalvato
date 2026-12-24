@@ -10,6 +10,7 @@ import { ListPage } from './list/ListPage'
 import { usePage } from './plugins'
 import { EditPage, NewPage, SinglePage } from './record/Pages'
 import { RecordPage } from './record/RecordPage'
+import { Jobs } from './lib/jobs'
 import { Inbox } from './shell/Inbox'
 import { Navigation, PageTabs } from './shell/Navigation'
 import { UserMenu } from './shell/UserMenu'
@@ -88,7 +89,7 @@ function Shell({ meta }: { meta: Meta }) {
           <Guard key={path}><Suspense fallback={<Loading />}><Page key={parts.slice(0, parts[0] === '-' ? 3 : 1).join('/')} meta={meta} parts={parts} /></Suspense></Guard>
         </div>
       </main>
-      <Toasts />
+      <Toasts><Jobs /></Toasts>
     </div>
   )
 }

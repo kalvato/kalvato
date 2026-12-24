@@ -176,6 +176,8 @@ public sealed partial class PanelEngine
         Ability.Update => !resource.Entity.IsReadOnly || resource.Writer?.Update is not null,
         Ability.Delete => !resource.Entity.IsReadOnly || resource.Writer?.Delete is not null,
         Ability.Restore or Ability.ForceDelete => !resource.Entity.IsReadOnly && resource.SoftDelete is not null,
+        Ability.Export => !resource.IsSingle,
+        Ability.Import => CanImport(resource),
         _ => false,
     };
 

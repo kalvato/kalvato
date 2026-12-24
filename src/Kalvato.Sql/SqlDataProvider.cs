@@ -124,10 +124,21 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
 
     public DbTransaction? Transaction => transaction;
 
-    public Task<IReadOnlyList<object?[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<object?[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken)
+    {
+        var rows = new List<object?[]>();
+        await foreach (var row in StreamAsync(query, cancellationToken))
+        {
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    public IAsyncEnumerable<object?[]> StreamAsync(EntityQuery query, CancellationToken cancellationToken)
     {
         var writer = new SqlWriter(_dialect);
-        return QueryAsync(writer.List(query), writer.Values, [.. query.Select.Select(path => DataPath.Resolve(query.Entity, path).Type)], cancellationToken);
+        return ReadAsync(writer.List(query), writer.Values, [.. query.Select.Select(path => DataPath.Resolve(query.Entity, path).Type)], cancellationToken);
     }
 
     public async Task<int> CountAsync(EntityQuery query, int limit, CancellationToken cancellationToken)
@@ -215,9 +226,20 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
 
     private async Task<IReadOnlyList<object?[]>> QueryAsync(string sql, IReadOnlyList<object?> values, Type[] types, CancellationToken cancellationToken)
     {
+        var rows = new List<object?[]>();
+        await foreach (var row in ReadAsync(sql, values, types, cancellationToken))
+        {
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    private async IAsyncEnumerable<object?[]> ReadAsync(
+        string sql, IReadOnlyList<object?> values, Type[] types, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         await using var command = Dialect.Command(connection, transaction, sql, values);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        var rows = new List<object?[]>();
         while (await reader.ReadAsync(cancellationToken))
         {
             var row = new object?[types.Length];
@@ -226,9 +248,7 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
                 row[index] = SqlValues.FromDatabase(reader.GetValue(index), types[index]);
             }
 
-            rows.Add(row);
+            yield return row;
         }
-
-        return rows;
     }
 }

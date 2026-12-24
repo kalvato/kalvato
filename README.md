@@ -66,9 +66,15 @@ public sealed class SalesDashboard : Dashboard
 
 Add it with `panel.AddDashboard<SalesDashboard>()`. Every number follows the rules of its resource, so two people can see different totals. A widget disappears for whoever may not see its values.
 
+### Import and export
+
+Every list can be saved as CSV or Excel, with the columns, filters and order on the screen, or only the picked records. A CSV file can be imported: match its columns to fields, choose whether existing records may change, and start. Each row goes through the same checks as the form. Rows that fail come back in a file that says what is wrong with each one.
+
+Large files are handled in the background, and you can keep working. Close either one with a rule: `r.Policy(Ability.Export, "Managers")`. Finished files older than a day are deleted when the next import or export starts.
+
 ### What Kalvato stores
 
-Saved views and messages live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+Saved views, messages and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
 
 ## A panel without a project
 

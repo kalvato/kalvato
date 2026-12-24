@@ -1,12 +1,13 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, Link2, Plus, Search, Trash2, X } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ActionMenu, type MenuEntry } from '../actions/Menu'
 import { actionsFor, refresh, standard, useActions, type Selection } from '../actions/useActions'
-import { request, type Column, type ListData, type RecordData, type Schema } from '../api'
+import { request, type Column, type Job, type ListData, type RecordData, type Schema } from '../api'
 import { formatNumber, formatValue, isNumeric } from '../lib/format'
 import { FormDialog } from '../form/RecordForm'
 import { editPath, isPlainClick, Link, navigate, recordPath } from '../lib/router'
+import { follow } from '../lib/jobs'
 import { useStored } from '../lib/store'
 import { cx, t } from '../lib/text'
 import { Cell, FileSource } from '../ui/Cell'
@@ -18,6 +19,8 @@ import { canEditInline, InlineEdit } from './InlineEdit'
 import { Slot } from '../plugins'
 import { Views } from './Views'
 import { isFiltered, toRequest, type ListState } from './state'
+
+const ImportDialog = lazy(() => import('./ImportDialog'))
 
 /** A list with search, filters, sorting, grouping, totals and pages. */
 export function List({ schema, source, state, change, heading, opens }: {
@@ -40,6 +43,7 @@ export function List({ schema, source, state, change, heading, opens }: {
   const client = useQueryClient()
   const [picked, setPicked] = useState<{ keys: string[]; all: boolean }>(nothing)
   const [form, setForm] = useState<{ id?: string; copyOf?: string; title: string }>()
+  const [isImporting, setIsImporting] = useState(false)
   const [isAttaching, setIsAttaching] = useState(false)
   const { page: _, pageSize: __, sort: ___, groupBy: ____, ...scope } = toRequest(state, schema)
   const scopeText = JSON.stringify(scope)
@@ -64,6 +68,22 @@ export function List({ schema, source, state, change, heading, opens }: {
     ...(record.abilities.includes('update') ? [{ label: t('Edit'), icon: 'pencil', run: () => (isPanel ? setForm({ id: record.key, title: t('Edit {name}', { name: record.title }) }) : navigate(editPath(schema.name, record.key))) }] : []),
     ...(schema.duplicate && can('create') && !state.trashed ? [{ label: t('Duplicate'), icon: 'copy', run: () => add(record.key) }] : []),
     ...actionsFor(schema, record, 'row').map((action) => ({ label: action.label, icon: action.icon, danger: action.tone === 'danger', run: () => actions.run(action, { keys: [record.key], count: 1 }) })),
+  ]
+  const save = async (format: 'csv' | 'excel', keys?: string[]) => {
+    try {
+      follow(await request<Job>('POST', `${source}/export`, {
+        format, keys, list: toRequest(state, schema), columns: columns.map((column) => column.name), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }))
+    } catch (problem) {
+      toast((problem as Error).message, 'danger')
+    }
+  }
+  const files: MenuEntry[] = [
+    ...(can('import') && !state.trashed ? [{ label: t('Import from CSV'), icon: 'file-up', run: () => setIsImporting(true) }] : []),
+    ...(can('export') ? [
+      { label: t('Export to CSV'), icon: 'file-down', run: () => void save('csv') },
+      { label: t('Export to Excel'), icon: 'file-spreadsheet', run: () => void save('excel') },
+    ] : []),
   ]
   const buttons = !state.trashed && (
     <>
@@ -118,6 +138,7 @@ export function List({ schema, source, state, change, heading, opens }: {
               </fieldset>
             )}
           </Popover>
+          <ActionMenu label={t('Import and export')} entries={files} />
         </div>
       </div>
       {state.trashed && <p className="text-muted">{t('These records are deleted. You can restore them.')}</p>}
@@ -131,6 +152,16 @@ export function List({ schema, source, state, change, heading, opens }: {
             {bulk.map((action) => (
               <Button key={action.name} onClick={() => actions.run(action, selection)} className={action.tone === 'danger' ? 'text-danger' : ''}>{action.icon && <Icon name={action.icon} />}{action.label}</Button>
             ))}
+            {can('export') && (
+              <ActionMenu
+                label={t('Export')}
+                button={<><Icon name="file-down" />{t('Export')}</>}
+                entries={[
+                  { label: 'CSV', icon: 'file-down', run: () => void save('csv', picked.all ? undefined : picked.keys) },
+                  { label: 'Excel', icon: 'file-spreadsheet', run: () => void save('excel', picked.all ? undefined : picked.keys) },
+                ]}
+              />
+            )}
             <Button look="quiet" onClick={() => setPicked(nothing)}>{t('Clear')}</Button>
           </div>
         </div>
@@ -146,13 +177,14 @@ export function List({ schema, source, state, change, heading, opens }: {
             </div>
           ) : (
             <div className={cx('transition-opacity', isPlaceholderData && 'opacity-60')}>
-              <Table schema={schema} columns={columns} data={data} state={state} change={change} opens={opens} source={source} menuFor={menuFor} picked={bulk.length ? picked : undefined} setPicked={setPicked} />
+              <Table schema={schema} columns={columns} data={data} state={state} change={change} opens={opens} source={source} menuFor={menuFor} picked={bulk.length || can('export') ? picked : undefined} setPicked={setPicked} />
             </div>
           )}
         {data && data.rows.length > 0 && <Pager data={data} state={state} size={state.pageSize ?? schema.pageSize} change={change} />}
       </div>
       </FileSource>
       {actions.dialog}
+      {isImporting && <Suspense><ImportDialog schema={schema} source={source} onClose={() => setIsImporting(false)} /></Suspense>}
       {isAttaching && <AttachDialog source={source} label={schema.pluralLabel} onClose={() => setIsAttaching(false)} />}
       {form && (
         <FormDialog

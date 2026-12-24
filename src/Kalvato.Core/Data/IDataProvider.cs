@@ -28,6 +28,9 @@ public interface IDataSession
     /// <summary>Returns rows. Each row holds the selected values in the order they were asked for.</summary>
     Task<IReadOnlyList<object?[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken);
 
+    /// <summary>Returns the same rows as <see cref="ListAsync"/> one by one, so that a large table does not have to fit in memory.</summary>
+    IAsyncEnumerable<object?[]> StreamAsync(EntityQuery query, CancellationToken cancellationToken);
+
     /// <summary>Counts rows, but stops at the limit because counting a large table is slow.</summary>
     Task<int> CountAsync(EntityQuery query, int limit, CancellationToken cancellationToken);
 
