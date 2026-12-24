@@ -55,6 +55,12 @@ public sealed class KalvatoContext(ClaimsPrincipal user, IServiceProvider servic
     /// <summary>A name to show for the user.</summary>
     public string? UserName => User.Identity?.Name ?? User.FindFirst("name")?.Value ?? User.FindFirst(ClaimTypes.Email)?.Value ?? UserId;
 
+    /// <summary>The name of the person who uses the panel as this user, or null when the user is there in person.</summary>
+    public string? Actor => Kalvato.Actor.NameOf(User);
+
+    /// <summary>The name for the history. It names both people when one acts as the other.</summary>
+    internal string? RecordedName => Actor is { } actor ? Languages.Text.Get("{actor} as {name}", ("actor", actor), ("name", UserName)) : UserName;
+
     /// <summary>The tenant that the user works in, as text.</summary>
     public string? TenantKey { get; internal set; }
 

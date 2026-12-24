@@ -34,17 +34,17 @@ internal sealed partial class IdentityPages<TUser>
         if (options.AllowPasswordReset)
         {
             Get(group, "/forgot-password", visit => Task.FromResult(ForgotPage(visit))).AllowAnonymous();
-            Post(group, "/forgot-password", visit => Task.FromResult(Forgot(visit)), visit => ForgotPage(visit, Expired)).AllowAnonymous();
+            Post(group, "/forgot-password", visit => Task.FromResult(Forgot(visit)), visit => Task.FromResult(ForgotPage(visit, Expired))).AllowAnonymous();
             Get(group, "/reset-password", ResetPageAsync).AllowAnonymous();
-            Post(group, "/reset-password", ResetAsync, visit => ForgotPage(visit, Expired)).AllowAnonymous();
+            Post(group, "/reset-password", ResetAsync, visit => Task.FromResult(ForgotPage(visit, Expired))).AllowAnonymous();
         }
 
         if (options.AllowSignUp)
         {
             Get(group, "/sign-up", visit => Task.FromResult(visit.Http.User.Identity?.IsAuthenticated == true ? Go(visit) : SignUpPage(visit))).AllowAnonymous();
-            Post(group, "/sign-up", visit => Task.FromResult(SignUp(visit)), visit => SignUpPage(visit, Expired)).AllowAnonymous();
+            Post(group, "/sign-up", visit => Task.FromResult(SignUp(visit)), visit => Task.FromResult(SignUpPage(visit, Expired))).AllowAnonymous();
             Get(group, "/new-account", NewAccountPageAsync).AllowAnonymous();
-            Post(group, "/new-account", CreateAccountAsync, visit => SignUpPage(visit, Expired)).AllowAnonymous();
+            Post(group, "/new-account", CreateAccountAsync, visit => Task.FromResult(SignUpPage(visit, Expired))).AllowAnonymous();
         }
     }
 
@@ -78,7 +78,7 @@ internal sealed partial class IdentityPages<TUser>
             return ForgotPage(visit, NoEmail);
         }
 
-        var root = SiteRoot(visit.Http);
+        var root = options.Root(visit.Http);
         InBackground(visit.Http, async (services, users, sender) =>
         {
             if (await users.FindByEmailAsync(email) is not { } user || await users.GetEmailAsync(user) is not { Length: > 0 } address
@@ -163,7 +163,7 @@ internal sealed partial class IdentityPages<TUser>
             return SignUpPage(visit, NoEmail);
         }
 
-        var root = SiteRoot(visit.Http);
+        var root = options.Root(visit.Http);
         InBackground(visit.Http, async (services, users, sender) =>
         {
             if (await FindAsync(users, email) is null && MayGo(_signUps, users.NormalizeEmail(email)!))
@@ -247,10 +247,6 @@ internal sealed partial class IdentityPages<TUser>
     private static bool IsEmail(string email) => email.Length is > 0 and <= 256 && !email.Any(char.IsControl) && new EmailAddressAttribute().IsValid(email);
 
     private static string Problems(IdentityResult result) => string.Join(" ", result.Errors.Select(error => Text.Get(error.Description)));
-
-    /// <summary>A visitor can write any host name into a request, so links in messages take theirs from the settings.</summary>
-    private string SiteRoot(HttpContext http) =>
-        (options.SiteUrl?.TrimEnd('/') ?? $"{http.Request.Scheme}://{http.Request.Host.ToUriComponent()}{http.Request.PathBase.ToUriComponent()}") + options.Path;
 
     private static bool MayGo(ConcurrentDictionary<string, DateTimeOffset> sent, string key)
     {

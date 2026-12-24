@@ -224,6 +224,12 @@ internal static class Defaults
             resource.ViewLayout.Children.Add(new LayoutNode { Kind = LayoutKind.Field, Field = path });
             resource.Entries.Add(resource.Table.Columns.Find(column => column.Name == path) ?? Column(resource, DataPath.Resolve(entity, path)));
         }
+
+        foreach (var column in resource.Table.Columns.Where(column => column.Path is null))
+        {
+            resource.ViewLayout.Children.Add(new LayoutNode { Kind = LayoutKind.Field, Field = column.Name });
+            resource.Entries.Add(column);
+        }
     }
 
     private static void AddColumns(ResourceDefinition resource)

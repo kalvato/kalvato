@@ -395,7 +395,7 @@ public sealed partial class PanelEngine
                  await session.CountAsync(query with { Select = [], Sort = [], Take = null }, CountLimit + 1, context.CancellationToken)));
             return new(
                 question with { Measure = AggregateFunction.Count, Of = null, GroupBy = null, SplitBy = null, Unit = null, Sort = sort is { Count: > 0 } ? sort : null, Limit = limit },
-                new TableResult(await ColumnsAsync(context, resource, columns), [.. rows.Select(reader.Read)]),
+                new TableResult(await ColumnsAsync(context, resource, columns), await reader.ReadAsync(rows)),
                 null, null, new(Math.Min(count, CountLimit), count <= CountLimit));
         }
     }

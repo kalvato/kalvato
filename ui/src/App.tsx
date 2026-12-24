@@ -83,6 +83,7 @@ function Shell({ meta }: { meta: Meta }) {
       <a href="#content" onClick={(event) => { event.preventDefault(); main.current?.focus() }} className="fixed start-2 top-2 z-50 -translate-y-20 rounded-lg bg-solid px-4 py-2 text-white focus:translate-y-0">
         {t('Skip to content')}
       </a>
+      {meta.account?.actBack && <Acting name={meta.user} address={meta.account.actBack} />}
       <div className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2 lg:hidden">
         <Button look="quiet" square aria-label={t('Menu')} aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen(true)}><MenuIcon aria-hidden className="size-5" /></Button>
         <span className="font-heading font-semibold">{meta.name}</span>
@@ -121,6 +122,22 @@ function Shell({ meta }: { meta: Meta }) {
       {isFinding && <Suspense><Finder meta={meta} onClose={() => setIsFinding(false)} /></Suspense>}
       <Toasts><Jobs /></Toasts>
     </div>
+  )
+}
+
+/** Stays in view, so that nobody forgets whose account this is. */
+function Acting({ name, address }: { name?: string; address: string }) {
+  const [isBusy, setIsBusy] = useState(false)
+  const stop = async () => {
+    setIsBusy(true)
+    await fetch(address, { method: 'POST', headers: { 'X-Kalvato': '1' } })
+    location.assign(document.baseURI)
+  }
+  return (
+    <aside aria-label={t('Acting as another user')} className="fixed start-1/2 bottom-3 z-40 flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-accent bg-surface py-1.5 ps-4 pe-1.5 shadow-lg rtl:translate-x-1/2">
+      <span className="min-w-0">{t('You are acting as {name}.', { name: `\u2068${name}\u2069` })}</span>
+      <Button disabled={isBusy} onClick={() => void stop()}>{t('Stop')}</Button>
+    </aside>
   )
 }
 

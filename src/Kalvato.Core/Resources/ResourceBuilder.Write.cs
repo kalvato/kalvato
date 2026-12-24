@@ -220,10 +220,10 @@ public sealed class ViewBuilder<T> where T : class
     /// <summary>Shows a value. A column of the list with the same path is used as the starting point.</summary>
     public ViewBuilder<T> Entry(Expression<Func<T, object?>> path, Action<ColumnBuilder<T>>? configure = null) => Entry(DataPath.FromExpression(path), configure);
 
-    /// <summary>Shows a value by path.</summary>
+    /// <summary>Shows a value by path, or a calculated column of the list by name.</summary>
     public ViewBuilder<T> Entry(string path, Action<ColumnBuilder<T>>? configure = null)
     {
-        var column = Defaults.Column(_resource, DataPath.Resolve(_resource.Entity, path));
+        var column = _resource.Table.Columns.Find(column => column.Path is null && column.Name == path) ?? Defaults.Column(_resource, DataPath.Resolve(_resource.Entity, path));
         configure?.Invoke(new(_resource, column));
         _resource.Entries.Add(column);
         _parent.Children.Add(new LayoutNode { Kind = LayoutKind.Field, Field = column.Name });

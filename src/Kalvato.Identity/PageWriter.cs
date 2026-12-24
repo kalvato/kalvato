@@ -32,6 +32,9 @@ internal sealed class PageWriter
 
     private readonly StringBuilder _html = new();
 
+    /// <summary>True when a form leads to a sign-in service. Browsers check the address after the redirect too.</summary>
+    public bool LeadsAway { get; set; }
+
     /// <summary>Adds text that is safe already.</summary>
     public PageWriter Raw(string html)
     {
@@ -69,7 +72,7 @@ internal sealed class PageWriter
         var panel = http.RequestServices.GetRequiredService<PanelRegistry>().Options(options.Panel);
         var headers = http.Response.Headers;
         headers.CacheControl = "no-store";
-        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; font-src 'self'; form-action 'self'" + (LeadsAway ? " https:" : "") + "; base-uri 'none'; frame-ancestors 'none'";
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "same-origin";
 

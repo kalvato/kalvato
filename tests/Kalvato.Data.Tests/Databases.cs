@@ -50,6 +50,11 @@ public sealed class Databases : IAsyncLifetime
                 : options.UseSqlServer(connection.ConnectionString, sql => sql.UseCompatibilityLevel(130)));
             services.AddScoped<DbConnection>(_ => isPostgres ? new NpgsqlConnection(connection.ConnectionString) : new SqlConnection(connection.ConnectionString));
             services.AddSingleton<IPolicyEvaluator, RolePolicies>();
+            services.AddSingleton<InScope>(provider => async work =>
+            {
+                await using var inner = provider.CreateAsyncScope();
+                await work(inner.ServiceProvider);
+            });
             _services[isPostgres] = services.BuildServiceProvider();
 
             await using var scope = _services[isPostgres].CreateAsyncScope();

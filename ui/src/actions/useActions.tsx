@@ -120,7 +120,7 @@ function report(action: Action, { changed, skipped, result }: BulkResult) {
   }
   if (skipped) toast(t('{count} records were left out, because you cannot do this with them.', { count: skipped }), 'warning')
   if (result?.open) {
-    if (/^https?:/.test(result.open)) location.assign(result.open)
+    if (/^(https?:|\/)/.test(result.open)) location.assign(result.open)
     else navigate(result.open)
   }
 }

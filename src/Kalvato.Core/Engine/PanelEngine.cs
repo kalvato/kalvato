@@ -145,7 +145,7 @@ public sealed partial class PanelEngine(Panel panel)
         return await RunAsync(context, resource, false, async session =>
         {
             var rows = await session.ListAsync(query, context.CancellationToken);
-            var records = rows.Take(size).Select(reader.Read).ToList();
+            var records = await reader.ReadAsync(rows.Take(size));
             var hasMore = rows.Count > size;
             if (way is { Kind: ListViewKind.Tree, Path: { } above } && records.Count > 0)
             {
@@ -178,7 +178,7 @@ public sealed partial class PanelEngine(Panel panel)
         var columns = await VisibleAsync(context, resource, resource.Entries);
         var reader = await ReaderAsync(context, resource, columns);
         var row = await FindAsync(context, view, key, reader.Paths, await CanSeeTrashAsync(context, resource) ? Trash.Both : Trash.Hide);
-        return reader.Read(row);
+        return (await reader.ReadAsync([row]))[0];
     }
 
     /// <summary>Returns records to pick from, for a filter or a form field.</summary>
@@ -702,20 +702,26 @@ public sealed partial class PanelEngine(Panel panel)
             : text.Contains('@', StringComparison.Ordinal) && !text.Contains(':', StringComparison.Ordinal) ? "mailto:" + text
             : text;
 
-        /// <summary>The values of the columns as they are, for a file.</summary>
-        public object?[] Raw(object?[] row)
-        {
-            var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-            for (var index = 0; index < row.Length; index++)
-            {
-                values[Paths[index]] = row[index];
-            }
+        /// <summary>True when some column is filled by code of the host app for several rows at once.</summary>
+        public bool Loads => _columns.Any(column => column.Load is not null);
 
-            var data = new RecordData(values);
-            return [.. _columns.Select(column => column.Path is null ? column.Compute!(data) : values[column.Path.Text])];
+        /// <summary>The values of the columns as they are, for a file.</summary>
+        public async Task<List<object?[]>> RawAsync(KalvatoContext context, IReadOnlyList<object?[]> rows)
+        {
+            var data = rows.Select(Data).ToList();
+            var loaded = await LoadAsync(context, data);
+            return [.. data.Select((row, index) => _columns.Select(column =>
+                loaded.TryGetValue(column, out var found) ? found[index] : column.Path is null ? column.Compute!(row) : row.Values[column.Path.Text]).ToArray())];
         }
 
-        public RecordResult Read(object?[] row)
+        public async Task<List<RecordResult>> ReadAsync(IEnumerable<object?[]> rows)
+        {
+            var data = rows.Select(Data).ToList();
+            var loaded = await LoadAsync(_context, data);
+            return [.. data.Select((row, index) => Read(row, column => loaded.TryGetValue(column, out var found) ? found[index] : column.Compute!(row)))];
+        }
+
+        private RecordData Data(object?[] row)
         {
             var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < row.Length; index++)
@@ -723,14 +729,32 @@ public sealed partial class PanelEngine(Panel panel)
                 values[Paths[index]] = row[index];
             }
 
-            var data = new RecordData(values);
+            return new(values);
+        }
+
+        private async Task<Dictionary<ColumnDefinition, IReadOnlyList<object?>>> LoadAsync(KalvatoContext context, IReadOnlyList<RecordData> rows)
+        {
+            var loaded = new Dictionary<ColumnDefinition, IReadOnlyList<object?>>();
+            foreach (var column in rows.Count == 0 ? [] : _columns.Where(column => column.Load is not null))
+            {
+                var found = await column.Load!(context, rows);
+                loaded[column] = found.Count == rows.Count ? found
+                    : throw new KalvatoConfigurationException($"The column '{column.Name}' got {rows.Count} rows and returned {found.Count} values. It must return one value for each row.");
+            }
+
+            return loaded;
+        }
+
+        private RecordResult Read(RecordData data, Func<ColumnDefinition, object?> compute)
+        {
+            var values = data.Values;
             var key = _resource.Entity.Key.Select(name => values[name]).ToList();
             var shown = new Dictionary<string, object?>();
             Dictionary<string, string>? links = null;
             Dictionary<string, string>? related = null;
             foreach (var column in _columns)
             {
-                shown[column.Name] = Show(column, column.Path is null ? column.Compute!(data) : values[column.Path.Text]);
+                shown[column.Name] = Show(column, column.Path is null ? compute(column) : values[column.Path.Text]);
                 if (column.DescriptionPath is { } description)
                 {
                     shown[description] = ValueCodec.ToJson(values[description]);

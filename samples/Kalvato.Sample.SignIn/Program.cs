@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using Kalvato;
-using Kalvato.Resources;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +20,11 @@ builder.Services.AddKalvatoIdentity<IdentityUser>(options =>
     options.AllowPasswordReset = true;
     options.AllowSignUp = builder.Configuration.GetValue<bool>("AllowSignUp");
     options.SiteUrl = builder.Configuration["SiteUrl"];
+    options.AllowActingAs = true;
 });
+
+// Whoever has this role invites people, gives them roles and locks accounts.
+builder.Services.AddAuthorizationBuilder().AddPolicy("ManageUsers", policy => policy.RequireRole("Owner"));
 
 // A real app sends emails here. This sample only shows them at /emails.
 builder.Services.AddSingleton<Inbox>();
@@ -29,7 +32,7 @@ builder.Services.AddSingleton<IEmailSender<IdentityUser>>(services => services.G
 builder.Services.AddKalvato(panel =>
 {
     panel.BrandName = "Northwind Accounts";
-    panel.AddEntityFramework<AccountsDb>().AddResource<UserResource>();
+    panel.AddEntityFramework<AccountsDb>().AddUsers<IdentityUser, IdentityRole>("ManageUsers");
     panel.AddLanguages();
 });
 
@@ -42,6 +45,14 @@ await using (var scope = app.Services.CreateAsyncScope())
     if (await users.FindByEmailAsync(email) is null)
     {
         await users.CreateAsync(new IdentityUser(email) { Email = email }, password);
+    }
+
+    var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+    if (await users.FindByEmailAsync(email) is { } demo && !await roles.RoleExistsAsync("Owner"))
+    {
+        await roles.CreateAsync(new IdentityRole("Owner"));
+        await roles.CreateAsync(new IdentityRole("Editor"));
+        await users.AddToRoleAsync(demo, "Owner");
     }
 }
 
@@ -80,18 +91,5 @@ public class Inbox : IEmailSender<IdentityUser>
         }
 
         return Task.CompletedTask;
-    }
-}
-
-public class UserResource : Resource<IdentityUser>
-{
-    public override void Configure(ResourceBuilder<IdentityUser> r)
-    {
-        r.Label("User").Icon("users").Title(u => u.UserName);
-        r.Table(t => t
-            .Column(u => u.UserName).Searchable().Sortable()
-            .Column(u => u.Email)
-            .Column(u => u.TwoFactorEnabled).Label("Two-step sign-in"));
-        r.ReadOnly();
     }
 }

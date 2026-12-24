@@ -225,7 +225,7 @@ public sealed partial class PanelEngine
         var reader = await ReaderAsync(context, resource, columns);
         query = query with { Select = reader.Paths, Take = widget.Limit, Filter = Filter.All(query.Filter, condition, Within(resource.Entity, widget.DatePath, period)) };
         var rows = await RunAsync(context, resource, false, session => session.ListAsync(query, context.CancellationToken));
-        return new TableResult(await ColumnsAsync(context, resource, columns), [.. rows.Select(reader.Read)]);
+        return new TableResult(await ColumnsAsync(context, resource, columns), await reader.ReadAsync(rows));
     }
 
     private async Task<NumberResult> NumberAsync(KalvatoContext context, ResourceDefinition resource, WidgetDefinition widget, Filter? condition, (DateOnly From, DateOnly To)? period)

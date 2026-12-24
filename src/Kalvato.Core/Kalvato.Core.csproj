@@ -20,5 +20,6 @@
     <InternalsVisibleTo Include="Kalvato.Cli.Tests" />
     <InternalsVisibleTo Include="Kalvato.Core.Tests" />
     <InternalsVisibleTo Include="Kalvato.Data.Tests" />
+    <InternalsVisibleTo Include="Kalvato.AspNetCore.Tests" />
   </ItemGroup>
 </Project>

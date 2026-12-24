@@ -36,6 +36,7 @@ namespace Microsoft.Extensions.DependencyInjection
             }
 
             services.AddAntiforgery();
+            services.AddHttpContextAccessor();
             services.TryAddSingleton(options);
             services.TryAddSingleton<IPanelAccount, PanelAccount>();
 
@@ -47,15 +48,16 @@ namespace Microsoft.Extensions.DependencyInjection
             return services;
         }
 
-        /// <summary>ASP.NET Core Identity makes the user again from time to time and forgets how they signed in. This keeps it.</summary>
+        /// <summary>ASP.NET Core Identity makes the user again from time to time and forgets how they signed in and who acts as them. This keeps it.</summary>
         private static void KeepSecondStep(SecurityStampValidatorOptions options)
         {
             var next = options.OnRefreshingPrincipal;
             options.OnRefreshingPrincipal = async context =>
             {
-                if (context.NewPrincipal?.Identity is System.Security.Claims.ClaimsIdentity identity && !identity.HasClaim(claim => claim.Type == "amr"))
+                if (context.NewPrincipal?.Identity is System.Security.Claims.ClaimsIdentity identity && context.CurrentPrincipal is { } current)
                 {
-                    identity.AddClaims(context.CurrentPrincipal?.FindAll("amr").Select(claim => claim.Clone()) ?? []);
+                    var hasMethod = identity.HasClaim(claim => claim.Type == "amr");
+                    identity.AddClaims(current.Claims.Where(claim => Actor.IsActorClaim(claim) || (claim.Type == "amr" && !hasMethod)).Select(claim => claim.Clone()).ToList());
                 }
 
                 if (next is not null)
@@ -145,6 +147,13 @@ namespace Kalvato.Identity
                 return Results.Challenge();
             }
 
+            if (Actor.IsOver(http.User))
+            {
+                return CookieSetup.IsPanelRequest(http.Request)
+                    ? Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: Kalvato.Languages.Text.Get("Your time as this user is over. Load the page again."))
+                    : Results.LocalRedirect(Links(http).Address);
+            }
+
             if (!options.RequireTwoFactor || options.HasTwoFactor(http.User))
             {
                 return null;
@@ -158,7 +167,7 @@ namespace Kalvato.Identity
         public AccountLinks Links(HttpContext http)
         {
             var path = http.Request.PathBase.ToUriComponent() + options.Path;
-            return new(path, path + "/sign-out");
+            return new(path, path + "/sign-out", Actor.Of(http.User) is null ? null : path + "/act-back");
         }
     }
 

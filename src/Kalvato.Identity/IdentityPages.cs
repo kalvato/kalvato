@@ -33,12 +33,12 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
     public void Map(RouteGroupBuilder group)
     {
         group.MapGet("/assets/{file}", (HttpContext http, string file) => EmbeddedUi.GetAsset(http, file)).AllowAnonymous();
-        Get(group, "/sign-in", visit => Task.FromResult(visit.Http.User.Identity?.IsAuthenticated == true ? Go(visit) : SignInPage(visit))).AllowAnonymous();
-        Post(group, "/sign-in", SignInAsync, visit => SignInPage(visit, Expired)).AllowAnonymous();
+        Get(group, "/sign-in", async visit => visit.Http.User.Identity?.IsAuthenticated == true ? Go(visit) : await SignInPageAsync(visit)).AllowAnonymous();
+        Post(group, "/sign-in", SignInAsync, visit => SignInPageAsync(visit, Expired)).AllowAnonymous();
         Get(group, "/code", visit => SecondStepAsync(visit, isRecovery: false)).AllowAnonymous();
-        Post(group, "/code", visit => CheckSecondStepAsync(visit, isRecovery: false), visit => CodePage(visit, false, Expired)).AllowAnonymous();
+        Post(group, "/code", visit => CheckSecondStepAsync(visit, isRecovery: false), visit => Task.FromResult(CodePage(visit, false, Expired))).AllowAnonymous();
         Get(group, "/recovery", visit => SecondStepAsync(visit, isRecovery: true)).AllowAnonymous();
-        Post(group, "/recovery", visit => CheckSecondStepAsync(visit, isRecovery: true), visit => CodePage(visit, true, Expired)).AllowAnonymous();
+        Post(group, "/recovery", visit => CheckSecondStepAsync(visit, isRecovery: true), visit => Task.FromResult(CodePage(visit, true, Expired))).AllowAnonymous();
         Get(group, "/denied", visit => Task.FromResult(DeniedPage(visit))).AllowAnonymous();
 
         Get(group, "/", visit => WithUserAsync(visit, user => AccountPageAsync(visit, user))).RequireAuthorization();
@@ -48,11 +48,12 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
         PostUser(group, "/password", ChangePasswordAsync);
         group.MapPost("/sign-out", (Delegate)SignOutAsync).AllowAnonymous();
         MapLinks(group);
+        MapExternal(group);
     }
 
     // Sign-in
 
-    private IResult SignInPage(Visit visit, string? problem = null, string? name = null)
+    private async Task<IResult> SignInPageAsync(Visit visit, string? problem = null, string? name = null)
     {
         var done = visit.Http.Request.Query["done"].ToString() switch
         {
@@ -67,7 +68,7 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
             .Input("password", "Password", "type=\"password\" autocomplete=\"current-password\" maxlength=\"256\" dir=\"ltr\"" + (name is null ? "" : " autofocus"))
             .Raw("<label class=\"check\"><input type=\"checkbox\" name=\"stay\" value=\"1\">").Raw(PageWriter.Encode(Text.Get("Stay signed in on this device"))).Raw("</label>")
             .Submit("Sign in");
-        AddLinks(page, visit);
+        AddLinks(await AddServicesAsync(page, visit), visit);
         return page.Page(visit.Http, options, "Sign in", problem is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
 
@@ -79,13 +80,13 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
         {
             // An unknown name takes as long as a wrong password.
             visit.Users.PasswordHasher.HashPassword((TUser)RuntimeHelpers.GetUninitializedObject(typeof(TUser)), "Kalvato");
-            return SignInPage(visit, Refused, name);
+            return await SignInPageAsync(visit, Refused, name);
         }
 
         var result = await visit.SignIn.PasswordSignInAsync(user, password, stay, lockoutOnFailure: true);
         return result.Succeeded ? Go(visit)
             : result.RequiresTwoFactor ? Results.LocalRedirect(visit.Address("/code") + visit.Query(stay))
-            : SignInPage(visit, Refused, name);
+            : await SignInPageAsync(visit, Refused, name);
     }
 
     private static async Task<TUser?> FindAsync(UserManager<TUser> users, string name) =>
@@ -101,7 +102,7 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
     {
         if (await visit.SignIn.GetTwoFactorAuthenticationUserAsync() is null)
         {
-            return SignInPage(visit, Expired);
+            return await SignInPageAsync(visit, Expired);
         }
 
         var code = Plain(visit.Field("code"));
@@ -109,7 +110,7 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
             ? await visit.SignIn.TwoFactorRecoveryCodeSignInAsync(visit.Field("code").Trim())
             : await visit.SignIn.TwoFactorAuthenticatorSignInAsync(code, visit.Field("stay") == "1", rememberClient: false);
         return result.Succeeded ? Go(visit)
-            : result.IsLockedOut ? SignInPage(visit, Refused)
+            : result.IsLockedOut ? await SignInPageAsync(visit, Refused)
             : CodePage(visit, isRecovery, isRecovery ? "This recovery code is not right, or it was used before." : WrongCode);
     }
 
@@ -193,6 +194,11 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
                 .Input("password", "Current password", "type=\"password\" autocomplete=\"current-password\" maxlength=\"256\" dir=\"ltr\"")
                 .Input("new", "New password", "type=\"password\" autocomplete=\"new-password\" maxlength=\"256\" dir=\"ltr\"")
                 .Submit("Change password", isPlain: true).Raw("</section>");
+        }
+
+        if (!isMissing)
+        {
+            await AddConnectionsAsync(page, visit, user, hasPassword);
         }
 
         page.Raw("<section>");
@@ -347,17 +353,23 @@ internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions option
 
     private RouteHandlerBuilder Get(RouteGroupBuilder group, string path, Handler handler) => group.MapGet(path, (Delegate)(async (HttpContext http) => await handler(Open(http, null))));
 
-    private RouteHandlerBuilder Post(RouteGroupBuilder group, string path, Handler handler, Func<Visit, IResult> expired) => group.MapPost(path, (Delegate)(async (HttpContext http) =>
+    private RouteHandlerBuilder Post(RouteGroupBuilder group, string path, Handler handler, Handler expired) => group.MapPost(path, (Delegate)(async (HttpContext http) =>
     {
         var visit = Open(http, http.Request.HasFormContentType ? await http.Request.ReadFormAsync(http.RequestAborted) : FormCollection.Empty);
-        return await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http) ? await handler(visit) : expired(visit);
+        return await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http) ? await handler(visit) : await expired(visit);
     }));
 
     private void PostUser(RouteGroupBuilder group, string path, Func<Visit, TUser, Task<IResult>> handler) =>
-        Post(group, path, visit => WithUserAsync(visit, user => handler(visit, user)), visit => Results.LocalRedirect(visit.Address("/"))).RequireAuthorization();
+        Post(group, path, visit => WithUserAsync(visit, user => handler(visit, user)), visit => Task.FromResult(Results.LocalRedirect(visit.Address("/")))).RequireAuthorization();
 
-    private static async Task<IResult> WithUserAsync(Visit visit, Func<TUser, Task<IResult>> handler)
+    private async Task<IResult> WithUserAsync(Visit visit, Func<TUser, Task<IResult>> handler)
     {
+        // Whoever acts as somebody else must not get a lasting way into that account.
+        if (Actor.Of(visit.Http.User) is not null)
+        {
+            return ActingPage(visit);
+        }
+
         if (await visit.Users.GetUserAsync(visit.Http.User) is { } user)
         {
             return await handler(user);

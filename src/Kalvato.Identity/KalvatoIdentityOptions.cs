@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 
 namespace Kalvato.Identity;
 
@@ -24,6 +25,19 @@ public sealed class KalvatoIdentityOptions
     /// </summary>
     public bool AllowSignUp { get; set; }
 
+    /// <summary>
+    /// The sign-in services whose email addresses you trust, by scheme name, for example "Google". A person who comes from one of them gets into the account
+    /// with the same confirmed address, or a new account when AllowSignUp is on. Name a service only if it checks that an address belongs to the person.
+    /// Without this, people connect the service on the page of their account first.
+    /// </summary>
+    public ICollection<string> TrustEmailFrom { get; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// True to let the people who manage users open the panel as another user, to see what that user sees. A bar shows it all the time,
+    /// the history names both people, and it ends after an hour. Nobody can act as a person who manages users too. The button is on the pages of AddUsers.
+    /// </summary>
+    public bool AllowActingAs { get; set; }
+
     /// <summary>The address of the site for links in emails, for example "https://admin.example.com". In Development it is taken from the request.</summary>
     public string? SiteUrl { get; set; }
 
@@ -32,4 +46,8 @@ public sealed class KalvatoIdentityOptions
 
     /// <summary>Where people go after they sign in without coming from another page. By default this is the first panel.</summary>
     public string? Home { get; set; }
+
+    /// <summary>A visitor can write any host name into a request, so links in messages take theirs from the settings.</summary>
+    internal string Root(HttpContext http) =>
+        (SiteUrl?.TrimEnd('/') ?? $"{http.Request.Scheme}://{http.Request.Host.ToUriComponent()}{http.Request.PathBase.ToUriComponent()}") + Path;
 }

@@ -132,22 +132,49 @@ public sealed partial class PanelEngine
             var count = 0;
             await using ITableWriter writer = request.Format == ExportFormat.Excel ? new ExcelWriter(output, Text.Get(view.Relation?.Label ?? resource.PluralLabel), columns.Count) : new CsvWriter(output);
             writer.Write([.. columns.Select(column => Text.Get(column.Label))]);
+            var (waiting, most) = (new List<object?[]>(), reader.Loads ? 100 : 1);
+
             await foreach (var row in session.StreamAsync(query, context.CancellationToken).WithCancellation(context.CancellationToken))
             {
-                var values = reader.Raw(row);
-                for (var index = 0; index < values.Length; index++)
+                waiting.Add(row);
+                if (waiting.Count == most)
                 {
-                    values[index] = Plain(columns[index], values[index], zone);
-                }
-
-                writer.Write(values);
-                if (++count % 500 == 0 && progress is not null)
-                {
-                    await progress(count);
+                    await WriteAsync();
                 }
             }
 
+            await WriteAsync();
             return count;
+
+            async Task WriteAsync()
+            {
+                List<object?[]> ready = [];
+                if (reader.Loads && context.Services.GetService(typeof(InScope)) is InScope scopes)
+                {
+                    // The connection of this scope is busy with the rows, so code that loads more values gets its own.
+                    await scopes(async services => ready = await reader.RawAsync(context.In(services, context.CancellationToken), waiting));
+                }
+                else
+                {
+                    ready = await reader.RawAsync(context, waiting);
+                }
+
+                foreach (var values in ready)
+                {
+                    for (var index = 0; index < values.Length; index++)
+                    {
+                        values[index] = Plain(columns[index], values[index], zone);
+                    }
+
+                    writer.Write(values);
+                    if (++count % 500 == 0 && progress is not null)
+                    {
+                        await progress(count);
+                    }
+                }
+
+                waiting.Clear();
+            }
         });
     }
 

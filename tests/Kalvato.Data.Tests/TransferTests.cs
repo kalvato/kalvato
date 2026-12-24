@@ -70,6 +70,36 @@ public class TransferTests(Databases databases)
     }
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task Values_from_other_code_are_loaded_for_many_rows_at_once(Source source)
+    {
+        var sizes = new List<int>();
+        await using var session = await Session.OpenAsync(databases, source, panel => panel.AddResource(new LoadedOrders(sizes)));
+        var list = await session.ListAsync("orders", new ListRequest { PageSize = 25 });
+        Assert.All(list.Rows, row => Assert.Equal("Order " + row.Key, row.Values["Looked up"]));
+        Assert.Equal([list.Rows.Count], sizes);
+        var one = await session.Engine.GetAsync(session.Context, await session.ViewAsync("orders"), list.Rows[0].Key);
+        Assert.Equal("Order " + one.Key, one.Values["Looked up"]);
+
+        // The file has more rows than one step, and the code uses the same database while the rows are still coming.
+        sizes.Clear();
+        var lines = await ExportAsync(session, "orders", new() { Columns = ["Id", "Looked up"] });
+        Assert.All(lines.Skip(1), line => Assert.Equal("Order " + line.Split(',')[0], line.Split(',')[1]));
+        Assert.Equal(lines.Count - 1, sizes.Sum());
+        Assert.True(sizes.Count > 1 && sizes.Max() == 100);
+    }
+
+    private sealed class LoadedOrders(List<int> sizes) : Resource<Order>
+    {
+        public override void Configure(ResourceBuilder<Order> r) => r.Table(t => t.Column(o => o.Id).Loaded("Looked up", async (context, rows) =>
+        {
+            sizes.Add(rows.Count);
+            var keys = rows.Select(row => row.Get<int>("Id")).ToList();
+            var found = await context.Get<ShopDb>().Orders.IgnoreQueryFilters().Where(o => keys.Contains(o.Id)).Select(o => o.Id).ToListAsync(context.CancellationToken);
+            return [.. keys.Select(key => found.Contains(key) ? "Order " + key : null)];
+        }, o => o.Id));
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task Import_saves_good_rows_and_explains_the_others(Source source)
     {
         await using var session = await OpenAsync(source);

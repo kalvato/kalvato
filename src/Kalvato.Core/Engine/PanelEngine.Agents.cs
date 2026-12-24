@@ -159,7 +159,7 @@ public sealed partial class PanelEngine
         Store.RunAsync(context.Services, false, async session => Convert.ToInt64(await session.ScalarAsync(
             "insert into kalvato.agent_call (panel, tenant, user_id, user_name, token_name, tool, resource, record_key, details, state, created_at) "
                 + (session.IsSqlServer ? "output inserted.id " : "") + "values (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, 'started', @p9)" + (session.IsSqlServer ? "" : " returning id"),
-            Panel.Name, context.TenantKey, context.UserId, Short(context.UserName, 300), token, tool, Short(resource, 200), Short(key, 450), Short(details, 2000), UtcNow(context.Services)), CultureInfo.InvariantCulture), context.CancellationToken);
+            Panel.Name, context.TenantKey, context.UserId, Short(context.RecordedName, 300), token, tool, Short(resource, 200), Short(key, 450), Short(details, 2000), UtcNow(context.Services)), CultureInfo.InvariantCulture), context.CancellationToken);
 
     /// <summary>Adds how a call ended.</summary>
     internal Task EndCallAsync(KalvatoContext context, long id, string? key, string? problem) =>
@@ -179,6 +179,12 @@ public sealed partial class PanelEngine
         if (context.Origin != Origin.Panel)
         {
             throw KalvatoException.Forbidden("Only a person can do this in the panel.");
+        }
+
+        // A token would still open the account of the other user when acting has ended.
+        if (context.Actor is not null)
+        {
+            throw KalvatoException.Forbidden("Only the user can do this, not somebody who acts as the user.");
         }
     }
 }

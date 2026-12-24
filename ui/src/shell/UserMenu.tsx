@@ -65,9 +65,9 @@ export function UserMenu({ meta }: { meta: Meta }) {
               </select>
             </label>
           )}
-          {(meta.hasAgents || meta.userMenu.length > 0) && (
+          {((meta.hasAgents && !meta.account?.actBack) || meta.userMenu.length > 0) && (
             <ul className="mt-1.5 border-t border-line pt-1.5">
-              {meta.hasAgents && <li><Link to="-/agents" onClick={close} className={itemClass}><Bot aria-hidden className="size-4 text-muted" />{t('Agents')}</Link></li>}
+              {meta.hasAgents && !meta.account?.actBack && <li><Link to="-/agents" onClick={close} className={itemClass}><Bot aria-hidden className="size-4 text-muted" />{t('Agents')}</Link></li>}
               {meta.userMenu.map((item) => {
                 const content = <><Icon name={item.icon ?? 'arrow-up-right'} className="text-muted" />{item.label}</>
                 return (
@@ -82,7 +82,7 @@ export function UserMenu({ meta }: { meta: Meta }) {
           )}
           {meta.account && (
             <ul className="mt-1.5 border-t border-line pt-1.5">
-              <li><a href={`${meta.account.address}?returnUrl=${encodeURIComponent(location.pathname)}`} className={itemClass}><KeyRound aria-hidden className="size-4 text-muted" />{t('Your account')}</a></li>
+              {!meta.account.actBack && <li><a href={`${meta.account.address}?returnUrl=${encodeURIComponent(location.pathname)}`} className={itemClass}><KeyRound aria-hidden className="size-4 text-muted" />{t('Your account')}</a></li>}
               <li><button type="button" onClick={() => void signOut(meta.account!.signOut)} className={itemClass}><LogOut aria-hidden className="size-4 text-muted" />{t('Sign out')}</button></li>
             </ul>
           )}

@@ -34,6 +34,11 @@ public static class KalvatoServiceCollectionExtensions
         services.TryAddSingleton<PanelRegistry>();
         services.TryAddSingleton<IPanelSource>(provider => provider.GetRequiredService<PanelRegistry>());
         services.TryAddSingleton<IKalvatoNotifier, PanelNotifier>();
+        services.TryAddSingleton<Kalvato.Engine.InScope>(provider => async work =>
+        {
+            await using var scope = provider.CreateAsyncScope();
+            await work(scope.ServiceProvider);
+        });
         services.TryAddSingleton<JobRunner>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, JobRunner>(provider => provider.GetRequiredService<JobRunner>()));
         services.TryAddScoped<IPolicyEvaluator, PolicyEvaluator>();

@@ -449,6 +449,9 @@ public sealed class ColumnDefinition
 
     internal Func<RecordData, object?>? Compute { get; init; }
 
+    /// <summary>Fills the column for all rows of a page at once.</summary>
+    internal Func<KalvatoContext, IReadOnlyList<RecordData>, Task<IReadOnlyList<object?>>>? Load { get; init; }
+
     internal IReadOnlyList<string> Needs { get; init; } = [];
 
     internal Func<RecordData, string?>? Link { get; set; }

@@ -39,6 +39,11 @@ for (const line of ['', '.Email'].flatMap((part) => read(`src/Kalvato.Identity/I
   if (!calls.some((call) => call.test(line))) continue
   for (const match of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/^[A-Z][A-Za-z ,.:?'{}-]+$/.test(match[1])) add(match[1])
 }
+// The pages for users and roles, and those for other sign-in services: every text with a capital, except messages for developers and the log.
+for (const line of ['UserPages', 'IdentityPages.External'].flatMap((name) => read(`src/Kalvato.Identity/${name}.cs`).split('\n'))) {
+  if (/ConfigurationException|Log\(|CreateLogger|LoggerMessage|^\s*\/\//.test(line)) continue
+  for (const match of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/^(?:[A-Z]|\{name\} )[A-Za-z ,.:?'{}-]*$/.test(match[1]) && !/Kalvato/.test(match[1])) add(match[1])
+}
 for (const text of ['Yes', 'No', 'None', 'Other']) add(text)
 
 const sorted = [...texts].sort((a, b) => a.localeCompare(b, 'en'))

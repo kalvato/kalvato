@@ -38,6 +38,27 @@ public class TableBuilder<T> where T : class
         return new(Resource, column);
     }
 
+    /// <summary>
+    /// Adds a column that your own code fills for all rows of a page at once, for example from another service. The database cannot sort or search it.
+    /// </summary>
+    /// <param name="name">A unique name for the column.</param>
+    /// <param name="load">Receives the rows, and returns one value for each of them in the same order.</param>
+    /// <param name="needs">The properties the code reads.</param>
+    public ColumnBuilder<T> Loaded(
+        string name, Func<KalvatoContext, IReadOnlyList<RecordData>, Task<IReadOnlyList<object?>>> load, params Expression<Func<T, object?>>[] needs)
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        var column = new ColumnDefinition(name, null)
+        {
+            Label = Names.Label(name),
+            Compute = _ => null,
+            Load = load,
+            Needs = [.. needs.Select(need => DataPath.Resolve(Resource.Entity, DataPath.FromExpression(need)).Text)],
+        };
+        Resource.Table.Columns.Add(column);
+        return new(Resource, column);
+    }
+
     /// <summary>Adds a filter. The control follows from the type.</summary>
     public TableBuilder<T> Filter(Expression<Func<T, object?>> path, string? label = null) => Filter(DataPath.FromExpression(path), label);
 

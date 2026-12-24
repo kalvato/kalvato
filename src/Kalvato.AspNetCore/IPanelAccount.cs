@@ -13,4 +13,7 @@ internal interface IPanelAccount
 }
 
 /// <summary>Where a user changes the password and signs out.</summary>
-internal sealed record AccountLinks(string Address, string SignOut);
+/// <param name="Address">The page of the account.</param>
+/// <param name="SignOut">Ends the sign-in.</param>
+/// <param name="ActBack">Ends acting as another user. Null when the user is there in person.</param>
+internal sealed record AccountLinks(string Address, string SignOut, string? ActBack = null);

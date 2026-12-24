@@ -1,5 +1,7 @@
 sealed class Kalvato.Identity.KalvatoIdentityOptions
   Func<ClaimsPrincipal, bool> HasTwoFactor { get; set; }
+  ICollection<string> TrustEmailFrom { get; }
+  bool AllowActingAs { get; set; }
   bool AllowPasswordReset { get; set; }
   bool AllowSignUp { get; set; }
   bool RequireTwoFactor { get; set; }
@@ -8,6 +10,12 @@ sealed class Kalvato.Identity.KalvatoIdentityOptions
   string Panel { get; set; }
   string Path { get; set; }
   string SiteUrl { get; set; }
+sealed class Kalvato.Identity.UserPagesOptions<TUser>
+  Action<ResourceBuilder<TUser>> More { get; set; }
+  new()
+  string Group { get; set; }
+static class Kalvato.UserPagesExtensions
+  static PanelBuilder AddUsers<TUser, TRole>(PanelBuilder panel, string policy, Action<UserPagesOptions<TUser>> configure = null)
 static class Microsoft.AspNetCore.Builder.KalvatoIdentityEndpointRouteBuilderExtensions
   static IEndpointConventionBuilder MapKalvatoIdentity(IEndpointRouteBuilder endpoints)
 static class Microsoft.Extensions.DependencyInjection.KalvatoIdentityServiceCollectionExtensions

@@ -223,7 +223,7 @@ internal sealed class RecordingSession(IDataSession inner, KalvatoContext contex
                 object?[] cells =
                 [
                     _change, panel.Name, context.TenantKey, row.Entity, row.Key, row.ParentEntity, row.ParentKey, row.Title, row.Kind.ToString(), context.Origin.ToString(),
-                    context.UserId, context.UserName is { Length: > 300 } name ? name[..300] : context.UserName, JsonSerializer.Serialize(row.Data, HistoryData.Json), row.IsComplete, _now,
+                    context.UserId, context.RecordedName is { Length: > 300 } name ? name[..300] : context.RecordedName, JsonSerializer.Serialize(row.Data, HistoryData.Json), row.IsComplete, _now,
                 ];
                 values.AddRange(cells);
                 return $"({string.Join(", ", Enumerable.Range(values.Count - cells.Length, cells.Length).Select(index => "@p" + index))})";
