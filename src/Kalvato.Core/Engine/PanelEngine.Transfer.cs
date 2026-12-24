@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.Languages;
 using Kalvato.Resources;
 using Kalvato.Transfer;
 
@@ -39,7 +40,7 @@ public sealed record ExportRequest
 }
 
 /// <summary>A field that a column of a file can fill.</summary>
-public sealed record ImportField(string Name, string Label, bool Required, bool Linked);
+public sealed record ImportField(string Name, [property: Translated] string Label, bool Required, bool Linked);
 
 /// <summary>What was found in an uploaded file, with a first guess of what goes where.</summary>
 public sealed record ImportPlan
@@ -129,8 +130,8 @@ public sealed partial class PanelEngine
         return await RunAsync(context, resource, false, async session =>
         {
             var count = 0;
-            await using ITableWriter writer = request.Format == ExportFormat.Excel ? new ExcelWriter(output, view.Relation?.Label ?? resource.PluralLabel, columns.Count) : new CsvWriter(output);
-            writer.Write([.. columns.Select(column => column.Label)]);
+            await using ITableWriter writer = request.Format == ExportFormat.Excel ? new ExcelWriter(output, Text.Get(view.Relation?.Label ?? resource.PluralLabel), columns.Count) : new CsvWriter(output);
+            writer.Write([.. columns.Select(column => Text.Get(column.Label))]);
             await foreach (var row in session.StreamAsync(query, context.CancellationToken).WithCancellation(context.CancellationToken))
             {
                 var values = reader.Raw(row);
@@ -161,7 +162,7 @@ public sealed partial class PanelEngine
         var columns = request.Columns is null
             ? [.. visible.Where(column => !column.IsHidden)]
             : request.Columns.Select(name => visible.FirstOrDefault(column => column.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                ?? throw KalvatoException.Invalid($"There is no column called '{name}'.")).Distinct().ToList();
+                ?? throw KalvatoException.Invalid(Text.Get("There is no column called '{name}'.", ("name", name)))).Distinct().ToList();
         if (columns.Count == 0)
         {
             throw KalvatoException.Invalid("Pick at least one column.");
@@ -216,7 +217,7 @@ public sealed partial class PanelEngine
 
             if (++count > ImportRows)
             {
-                throw KalvatoException.Invalid($"The file has more than {ImportRows} rows. Split it into smaller files.");
+                throw KalvatoException.Invalid(Text.Get("The file has more than {count} rows. Split it into smaller files.", ("count", ImportRows)));
             }
 
             if (sample.Count < 200)
@@ -234,7 +235,7 @@ public sealed partial class PanelEngine
         var mapping = new Dictionary<string, int>();
         foreach (var field in fields)
         {
-            string[] names = [field.Label, field.Name, .. field.Navigation is null ? Array.Empty<string>() : field.Navigation.LocalKey];
+            string[] names = [Text.Get(field.Label), field.Label, field.Name, .. field.Navigation is null ? Array.Empty<string>() : field.Navigation.LocalKey];
             var index = names.Select(name => headers.FindIndex(header => Simple(header) == Simple(name) || (field.Navigation is not null && header.StartsWith(field.Name + ".", StringComparison.OrdinalIgnoreCase))))
                 .FirstOrDefault(index => index >= 0 && !mapping.ContainsValue(index), -1);
             if (index >= 0)
@@ -280,7 +281,7 @@ public sealed partial class PanelEngine
         await RequireAsync(context, resource, Ability.Import);
         var allowed = await ImportFieldsAsync(context, view);
         var fields = request.Mapping.Select(item => (
-            Field: allowed.Find(field => field.Name.Equals(item.Key, StringComparison.OrdinalIgnoreCase)) ?? throw KalvatoException.Invalid($"The field '{item.Key}' cannot be imported."),
+            Field: allowed.Find(field => field.Name.Equals(item.Key, StringComparison.OrdinalIgnoreCase)) ?? throw KalvatoException.Invalid(Text.Get("The field '{name}' cannot be imported.", ("name", item.Key))),
             Index: item.Value)).ToList();
         if (fields.Count == 0)
         {
@@ -328,8 +329,8 @@ public sealed partial class PanelEngine
             }
             catch (KalvatoException error)
             {
-                problem = error.Errors is null ? error.Message
-                    : string.Join(" ", error.Errors.Select(item => $"{(resource.Form.Find(item.Key)?.Label is { } label ? label + ": " : "")}{string.Join(" ", item.Value)}"));
+                problem = error.Errors is null ? Text.Get(error.Message)
+                    : string.Join(" ", error.Errors.Select(item => $"{(resource.Form.Find(item.Key)?.Label is { } label ? Text.Get(label) + ": " : "")}{string.Join(" ", item.Value.Select(text => Text.Get(text)))}"));
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -394,7 +395,7 @@ public sealed partial class PanelEngine
 
             if (error is not null)
             {
-                problems.Add($"{field.Label}: {error}");
+                problems.Add($"{Text.Get(field.Label)}: {Text.Get(error)}");
             }
         }
 
@@ -408,12 +409,12 @@ public sealed partial class PanelEngine
         {
             if (!values.TryGetValue(by.Name, out var json))
             {
-                return $"{by.Label}: This value finds the existing record, so it cannot be empty.";
+                return Text.Get("{label}: This value finds the existing record, so it cannot be empty.", ("label", Text.Get(by.Label)));
             }
 
             if (FieldCodec.Read(by, json, out var value) is { } error)
             {
-                return $"{by.Label}: {error}";
+                return $"{Text.Get(by.Label)}: {Text.Get(error)}";
             }
 
             var entity = view.Resource.Entity;
@@ -428,7 +429,7 @@ public sealed partial class PanelEngine
                 context.CancellationToken));
             if (found.Count > 1)
             {
-                return $"{by.Label}: Several records have this value.";
+                return Text.Get("{label}: Several records have this value.", ("label", Text.Get(by.Label)));
             }
 
             key = found.Count == 1 ? ValueCodec.WriteKey(found[0]) : null;
@@ -465,7 +466,7 @@ public sealed partial class PanelEngine
                 new EntityQuery(entity) { Select = entity.Key, Filter = Filter.All(filter, ScopeOf(context, entity)), Take = 2 }, context.CancellationToken));
             if (rows.Count > 1)
             {
-                return ($"Several records are called '{text}'. Use the key instead.", null);
+                return (Text.Get("Several records are called '{text}'. Use the key instead.", ("text", text)), null);
             }
 
             if (rows.Count == 1)
@@ -474,7 +475,7 @@ public sealed partial class PanelEngine
             }
         }
 
-        return ($"There is no '{text}'.", null);
+        return (Text.Get("There is no '{text}'.", ("text", text)), null);
     }
 
     /// <summary>The fields that this user can fill from a file.</summary>
@@ -513,7 +514,7 @@ public sealed partial class PanelEngine
     private static object? Plain(ColumnDefinition column, object? value, TimeZoneInfo zone) => value switch
     {
         null => null,
-        _ when column.Choices is { } choices && ValueCodec.ToJson(value)?.ToString() is { } text => choices.FirstOrDefault(choice => ValueCodec.ToJson(choice.Value)?.ToString() == text)?.Label ?? text,
+        _ when column.Choices is { } choices && ValueCodec.ToJson(value)?.ToString() is { } text => choices.FirstOrDefault(choice => ValueCodec.ToJson(choice.Value)?.ToString() == text)?.Label is { } label ? Text.Get(label) : text,
         DateTime { Kind: DateTimeKind.Utc } utc => TimeZoneInfo.ConvertTimeFromUtc(utc, zone),
         DateTimeOffset moment => TimeZoneInfo.ConvertTime(moment, zone).DateTime,
         string html when column.Kind == DisplayKind.RichText => WebUtility.HtmlDecode(Tag().Replace(Break().Replace(html, "\n"), "")).Trim(),

@@ -156,9 +156,9 @@ function Range({ label, isDate, value, set }: { label: string; isDate: boolean; 
 }
 
 const operators: Record<Operator, string> = {
-  contains: 'contains', equal: 'is', notEqual: 'is not', startsWith: 'starts with', endsWith: 'ends with',
-  less: 'is less than', lessOrEqual: 'is at most', greater: 'is more than', greaterOrEqual: 'is at least',
-  in: 'is one of', isNull: 'is empty', isNotNull: 'is not empty',
+  contains: 'contains', equal: 'is', notEqual: 'is not', startsWith: 'starts with', endsWith: 'ends with', // texts
+  less: 'is less than', lessOrEqual: 'is at most', greater: 'is more than', greaterOrEqual: 'is at least', // texts
+  in: 'is one of', isNull: 'is empty', isNotNull: 'is not empty', // texts
 }
 
 function operatorsFor(column: Column): Operator[] {

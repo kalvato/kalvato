@@ -16,6 +16,12 @@ const densities = [
   { name: 'compact', label: 'Compact', Icon: Rows4 },
 ]
 
+/** The server writes the page in the new language, so the page loads again. */
+function speak(code: string) {
+  document.cookie = `kalvato-language=${code}; path=/; max-age=31536000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`
+  location.reload()
+}
+
 /** The name of the person, the look of the panel, and the links of the app. */
 export function UserMenu({ meta }: { meta: Meta }) {
   const [theme, setTheme] = useStored('theme', 'system')
@@ -39,6 +45,14 @@ export function UserMenu({ meta }: { meta: Meta }) {
         <div className="w-64 p-1.5">
           <Choices label={t('Theme')} value={theme} items={themes} onChange={setTheme} />
           <Choices label={t('Rows')} value={density} items={densities} onChange={setDensity} />
+          {meta.languages.length > 1 && (
+            <label className="flex items-center gap-2 px-2.5 py-1">
+              <span className="me-auto text-muted">{t('Language')}</span>
+              <select className="field w-32!" value={meta.language} onChange={(event) => speak(event.target.value)}>
+                {meta.languages.map((item) => <option key={item.code} value={item.code} lang={item.code}>{item.name}</option>)}
+              </select>
+            </label>
+          )}
           {meta.userMenu.length > 0 && (
             <ul className="mt-1.5 border-t border-line pt-1.5">
               {meta.userMenu.map((item) => {

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { refresh } from '../actions/useActions'
 import { request, type Field, type Schema, type Values } from '../api'
 import { addBlocker } from '../lib/router'
-import { t } from '../lib/text'
+import { inside, t } from '../lib/text'
 import { Layout } from '../ui/Layout'
 import { useNames } from '../ui/Picker'
 import { Button, Dialog, Failure, Loading } from '../ui/parts'
@@ -172,7 +172,7 @@ function CreateDialog({ resource, onClose, onDone }: { resource: string; onClose
   const { data } = useQuery({ queryKey: ['schema', resource], queryFn: ({ signal }) => request<Schema>('GET', source, undefined, signal) })
   return (
     <FormDialog
-      title={data ? t('New {name}', { name: data.label.toLowerCase() }) : ''}
+      title={data ? t('New {name}', { name: inside(data.label) }) : ''}
       target={{ source }}
       submit={t('Create')}
       onClose={onClose}

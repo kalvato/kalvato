@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Kalvato.Data;
+using Kalvato.Languages;
 
 namespace Kalvato.Sql;
 
@@ -195,7 +196,7 @@ internal sealed class SqlWriter(Dialect dialect)
 
         if (path.Type == typeof(Guid) || path.Type == typeof(bool))
         {
-            throw KalvatoException.Invalid($"'{path.Text}' cannot be compared by size.");
+            throw KalvatoException.Invalid(Text.Get("'{name}' cannot be compared by size.", ("name", path.Text)));
         }
 
         var symbol = condition.Operator switch

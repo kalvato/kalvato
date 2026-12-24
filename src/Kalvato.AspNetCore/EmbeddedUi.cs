@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
+using Kalvato.Languages;
 using Kalvato.Look;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
@@ -19,6 +21,8 @@ internal static class EmbeddedUi
     private const string ContentSecurityPolicy =
         "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; " +
         "font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+
+    private static readonly JsonSerializerOptions Words = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
 
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
@@ -38,17 +42,24 @@ internal static class EmbeddedUi
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "same-origin";
 
+        var language = PanelMetadata.Language(context, options);
+        if (options.Languages.Count > 1)
+        {
+            headers.Vary = "Cookie, Accept-Language";
+        }
+
         var address = context.Request.PathBase.ToUriComponent() + PanelMetadata.Address(context);
         return Results.Content(
-            Page.Replace(BasePlaceholder, HtmlEncoder.Default.Encode(address), StringComparison.Ordinal)
+            Page.Replace("<html lang=\"en\">", $"<html lang=\"{language.Code}\" dir=\"{(language.IsRightToLeft ? "rtl" : "ltr")}\">", StringComparison.Ordinal)
+                .Replace(BasePlaceholder, HtmlEncoder.Default.Encode(address), StringComparison.Ordinal)
                 .Replace("<title>Kalvato</title>", $"<title>{HtmlEncoder.Default.Encode(options.BrandName)}</title>", StringComparison.Ordinal)
-                .Replace("</head>", Head(context, address, options) + "</head>", StringComparison.Ordinal),
+                .Replace("</head>", Head(context, address, options, language) + "</head>", StringComparison.Ordinal),
             MediaTypeNames.Text.Html,
             Encoding.UTF8);
     }
 
     /// <summary>The brand color, the icon and the scripts of plugins.</summary>
-    private static string Head(HttpContext context, string address, PanelBuilder options)
+    private static string Head(HttpContext context, string address, PanelBuilder options, PanelLanguage language)
     {
         var html = new StringBuilder();
         if (options.BrandColor is { } color)
@@ -60,6 +71,12 @@ internal static class EmbeddedUi
         {
             // Browsers use the last icon that fits.
             html.Append("<link rel=\"icon\" href=\"").Append(HtmlEncoder.Default.Encode(icon)).Append("\">");
+        }
+
+        if (language.Words.Count > 0)
+        {
+            // This is data, which the browser does not run. The encoder writes "<" as an escape, so no text can end the element.
+            html.Append("<script type=\"application/json\" id=\"kalvato-words\">").Append(JsonSerializer.Serialize(language.Words, Words)).Append("</script>");
         }
 
         for (var index = 0; index < options.Scripts.Count; index++)

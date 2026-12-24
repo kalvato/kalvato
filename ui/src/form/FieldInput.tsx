@@ -386,7 +386,7 @@ function RepeaterInput({ field, value, onChange, errors, context, prefix }: {
   return (
     <div className="flex flex-col gap-3">
       {value.length > 0 && (isTable ? (
-        <div className="overflow-x-auto rounded-lg border border-line">
+        <div className="relative overflow-x-auto rounded-lg border border-line">
           <table className="w-full">
             <thead>
               <tr className="border-b border-line text-xs text-muted">

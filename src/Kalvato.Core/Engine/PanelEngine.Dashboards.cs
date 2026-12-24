@@ -1,16 +1,17 @@
 using System.Globalization;
 using Kalvato.Dashboards;
 using Kalvato.Data;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
 
 /// <summary>What the browser knows about a dashboard.</summary>
-public sealed record DashboardSchema(string Name, string Title, int? Days, int? RefreshSeconds, IReadOnlyList<WidgetSchema> Widgets);
+public sealed record DashboardSchema(string Name, [property: Translated] string Title, int? Days, int? RefreshSeconds, IReadOnlyList<WidgetSchema> Widgets);
 
 /// <summary>What the browser knows about a widget.</summary>
 public sealed record WidgetSchema(
-    string Name, string Title, WidgetKind Kind, string? Text, int Span, string? Currency, int? Decimals, string? Component, bool LowerIsBetter, bool HasPeriod, string? Resource);
+    string Name, [property: Translated] string Title, WidgetKind Kind, [property: Translated] string? Text, int Span, string? Currency, int? Decimals, string? Component, bool LowerIsBetter, bool HasPeriod, string? Resource);
 
 /// <summary>The period of a dashboard.</summary>
 /// <param name="From">The first day.</param>

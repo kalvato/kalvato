@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Kalvato.Dashboards;
 using Kalvato.Data;
+using Kalvato.Languages;
 using Kalvato.Resources;
 using Kalvato.Storage;
 using Kalvato.Tenants;
@@ -36,6 +37,9 @@ public class PanelBuilder
     /// <summary>True to show more rows on a page. Every user can still change this.</summary>
     public bool Compact { get; set; }
 
+    /// <summary>The language that people start with. Without it, the browser of each person decides.</summary>
+    public string? DefaultLanguage { get; set; }
+
     /// <summary>Where Kalvato keeps saved views, messages and other data of its own.</summary>
     public StorageOptions Storage { get; } = new();
 
@@ -47,6 +51,8 @@ public class PanelBuilder
     internal List<Dashboard> Dashboards { get; } = [];
 
     internal List<CustomPage> Pages { get; } = [];
+
+    internal List<PanelLanguage> Languages { get; } = [PanelLanguage.English];
 
     internal List<PanelScript> Scripts { get; } = [];
 
@@ -80,6 +86,43 @@ public class PanelBuilder
         TenantOptions = options;
         return this;
     }
+
+    /// <summary>Adds a language. People pick theirs in the menu below their name.</summary>
+    /// <param name="code">The language tag, for example "fa" or "pt-BR".</param>
+    /// <param name="name">The name of the language in that language.</param>
+    /// <param name="file">A JSON file with the English texts and their translations. It can hold your own labels too. Call this again to add more files to the same language.</param>
+    public PanelBuilder AddLanguage(string code, string name, string file) => AddLanguage(PanelLanguage.Read(Tag(code), name, file));
+
+    /// <summary>Adds a language. People pick theirs in the menu below their name.</summary>
+    /// <param name="code">The language tag, for example "fa" or "pt-BR".</param>
+    /// <param name="name">The name of the language in that language.</param>
+    /// <param name="words">The translations by English text. It can hold your own labels too.</param>
+    public PanelBuilder AddLanguage(string code, string name, IReadOnlyDictionary<string, string> words) => AddLanguage(new PanelLanguage(Tag(code), name, words));
+
+    private PanelBuilder AddLanguage(PanelLanguage language)
+    {
+        // The texts of the panel and the labels of the app can be in different files.
+        if (Languages.FindIndex(item => item.Code.Equals(language.Code, StringComparison.OrdinalIgnoreCase)) is var index and >= 0)
+        {
+            var words = new Dictionary<string, string>(Languages[index].Words);
+            foreach (var (text, translation) in language.Words)
+            {
+                words[text] = translation;
+            }
+
+            Languages[index] = new PanelLanguage(language.Code, language.Name, words);
+        }
+        else
+        {
+            Languages.Add(language);
+        }
+
+        return this;
+    }
+
+    // The tag becomes part of the page and of a cookie.
+    private static string Tag(string code) => code is { Length: > 1 and < 36 } && code.All(letter => char.IsAsciiLetterOrDigit(letter) || letter == '-')
+        ? code : throw new KalvatoConfigurationException($"'{code}' is not a language tag. Use one such as \"fa\" or \"pt-BR\".");
 
     /// <summary>Adds links and sets up groups of the menu.</summary>
     public PanelBuilder Menu(Action<MenuBuilder> configure)

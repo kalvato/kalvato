@@ -5,7 +5,7 @@ import { refresh } from '../actions/useActions'
 import { request, type ListData, type RecordData, type Schema, type Values } from '../api'
 import { RecordForm } from '../form/RecordForm'
 import { Link, navigate, recordPath, useRoute } from '../lib/router'
-import { t } from '../lib/text'
+import { inside, t } from '../lib/text'
 import { useTitle } from '../lib/title'
 import { listPath } from '../list/state'
 import { Failure, Loading } from '../ui/parts'
@@ -33,7 +33,7 @@ export function NewPage({ schema }: { schema: Schema }) {
   const { query } = useRoute()
   const [round, setRound] = useState(0)
   const source = `resources/${schema.name}`
-  const title = t('New {name}', { name: schema.label.toLowerCase() })
+  const title = t('New {name}', { name: inside(schema.label) })
   useTitle(title)
   const add = async (body: { values: Values }) => {
     const { key } = await request<{ key: string }>('POST', `${source}/records`, body)

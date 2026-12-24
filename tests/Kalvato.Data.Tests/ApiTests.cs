@@ -181,6 +181,61 @@ public sealed class ApiTests(Databases databases)
         Assert.False((await client.GetFromJsonAsync<JsonElement>("/admin/api/meta", stop)).TryGetProperty("tenant", out _));
     }
 
+    [Theory]
+    [InlineData(null, "en")]
+    [InlineData("fa-IR,en;q=0.5", "fa")]
+    [InlineData("de,fa;q=0.3,en;q=0.8", "en")]
+    [InlineData("en", "fa", "fa")]
+    [InlineData("fa", "fa", "xx")]
+    public async Task Page_opens_in_the_language_of_the_person(string? browser, string expected, string? picked = null)
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        if (browser is not null)
+        {
+            client.DefaultRequestHeaders.Add("Accept-Language", browser);
+        }
+
+        if (picked is not null)
+        {
+            client.DefaultRequestHeaders.Add("Cookie", $"kalvato-language={picked}");
+        }
+
+        var page = await client.GetStringAsync("/admin", TestContext.Current.CancellationToken);
+
+        Assert.Contains(expected == "fa" ? "<html lang=\"fa\" dir=\"rtl\">" : "<html lang=\"en\" dir=\"ltr\">", page);
+        Assert.Equal(expected == "fa", page.Contains("kalvato-words", StringComparison.Ordinal));
+        Assert.DoesNotContain("</script><b>", page);
+    }
+
+    [Fact]
+    public async Task Labels_and_messages_are_translated_but_data_is_not()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Kalvato", "1");
+        client.DefaultRequestHeaders.Add("Accept-Language", "fa");
+        var stop = TestContext.Current.CancellationToken;
+
+        var schema = await client.GetFromJsonAsync<JsonElement>("/admin/api/resources/orders", stop);
+        var status = schema.GetProperty("columns").EnumerateArray().Single(column => column.GetProperty("name").GetString() == "Status");
+        Assert.Equal(("سفارش‌ها", "وضعیت"), (schema.GetProperty("pluralLabel").GetString(), status.GetProperty("label").GetString()));
+        Assert.Contains(status.GetProperty("choices").EnumerateArray(), choice => choice.GetProperty("label").GetString() == "پرداخت شده" && choice.GetProperty("value").GetString() == "Paid");
+
+        var list = await PostAsync(client, "resources/orders/list", new { filters = new { Status = new[] { "Paid" } } });
+        Assert.All(list.GetProperty("rows").EnumerateArray(), row => Assert.Equal("Paid", row.GetProperty("values").GetProperty("Status").GetString()));
+
+        var wrong = await client.PostAsJsonAsync("/admin/api/resources/orders/list", new { filters = new { Nothing = 1 } }, stop);
+        Assert.Equal("فیلتر «nothing» نیست.", (await wrong.Content.ReadFromJsonAsync<JsonElement>(stop)).GetProperty("title").GetString());
+
+        // A file is written in the background, after the request has ended.
+        var export = await WaitAsync(client, await PostAsync(client, "resources/orders/export", new { format = "csv", columns = new[] { "Number", "Status" }, list = new { filters = new { Status = new[] { "Paid" } } } }));
+        Assert.Equal("خروجی سفارش‌ها", export.GetProperty("title").GetString());
+        var lines = (await client.GetStringAsync($"/admin/api/jobs/{export.GetProperty("id").GetString()}/file", stop)).TrimStart('\ufeff').Split('\n');
+        Assert.Equal("شماره,وضعیت", lines[0].TrimEnd('\r'));
+        Assert.EndsWith(",پرداخت شده", lines[1].TrimEnd('\r'));
+    }
+
     private static async Task<JsonElement> WaitAsync(HttpClient client, JsonElement job, string jobs = "/admin/api/jobs/")
     {
         for (var tries = 0; job.GetProperty("state").GetString() is "waiting" or "running" && tries < 100; tries++)
@@ -226,7 +281,17 @@ public sealed class ApiTests(Databases databases)
         builder.Services.AddDbContext<ShopDb>(options => options.UseNpgsql(connection));
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<Files.IFileStore>(new Files.LocalFileStore(Path.Combine(Path.GetTempPath(), "kalvato-test-files")));
-        builder.Services.AddKalvato(panel => panel.AddEntityFramework<ShopDb>().AddResource<Orders>().AddResource<Products>());
+        builder.Services.AddKalvato(panel => panel.AddEntityFramework<ShopDb>().AddResource<Orders>().AddResource<Products>()
+            .AddLanguage("fa", "فارسی", new Dictionary<string, string>
+            {
+                ["Orders"] = "سفارش‌ها",
+                ["Paid"] = "پرداخت شده",
+                ["Number"] = "شماره",
+                ["</script><b>"] = "</script><b>",
+                ["Export of {name}"] = "خروجی {name}",
+                ["There is no filter called '{name}'."] = "فیلتر «{name}» نیست.",
+            })
+            .AddLanguage("fa", "فارسی", new Dictionary<string, string> { ["Status"] = "وضعیت" }));
         builder.Services.AddKalvatoPanel("portal", panel => panel.AddEntityFramework<ShopDb>().AddResource<Orders>()
             .UseTenants<Customer>(_ => c => c.Id <= 2, t => t.Share<Product>().Share<Category>().Share<Tag>()));
         var app = builder.Build();

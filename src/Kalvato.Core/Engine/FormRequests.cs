@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
@@ -94,6 +95,7 @@ public sealed record FieldSchema
     public required string Name { get; init; }
 
     /// <summary>The label.</summary>
+    [Translated]
     public required string Label { get; init; }
 
     /// <summary>The control.</summary>
@@ -103,15 +105,19 @@ public sealed record FieldSchema
     public required string Type { get; init; }
 
     /// <summary>A short explanation.</summary>
+    [Translated]
     public string? Help { get; init; }
 
     /// <summary>Example text.</summary>
+    [Translated]
     public string? Placeholder { get; init; }
 
     /// <summary>Text before the value.</summary>
+    [Translated]
     public string? Prefix { get; init; }
 
     /// <summary>Text after the value.</summary>
+    [Translated]
     public string? Suffix { get; init; }
 
     /// <summary>The currency code.</summary>

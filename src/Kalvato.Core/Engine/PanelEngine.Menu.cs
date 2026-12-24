@@ -1,4 +1,5 @@
 using Kalvato.Data;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
@@ -9,7 +10,7 @@ namespace Kalvato.Engine;
 /// <param name="Icon">The name of a Lucide icon.</param>
 /// <param name="Group">The heading it belongs to.</param>
 /// <param name="PageGroup">The shared entry it belongs to.</param>
-public sealed record MenuItem(string Name, string Label, string? Icon, string? Group, string? PageGroup = null)
+public sealed record MenuItem(string Name, [property: Translated] string Label, string? Icon, [property: Translated] string? Group, [property: Translated] string? PageGroup = null)
 {
     /// <summary>True when the address is outside the panel.</summary>
     public bool IsExternal { get; init; }

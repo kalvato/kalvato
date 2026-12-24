@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Text.Json;
 using Kalvato.Data;
+using Kalvato.Languages;
 using Kalvato.Resources;
 using Kalvato.Storage;
 
@@ -313,10 +314,10 @@ public sealed partial class PanelEngine(Panel panel)
         foreach (var (name, value) in request.Filters ?? new Dictionary<string, JsonElement>())
         {
             var filter = resource.Table.Filters.Find(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                ?? throw KalvatoException.Invalid($"There is no filter called '{name}'.");
+                ?? throw KalvatoException.Invalid(Text.Get("There is no filter called '{name}'.", ("name", name)));
             if (!await CanUseAsync(context, resource, filter))
             {
-                throw KalvatoException.Invalid($"There is no filter called '{name}'.");
+                throw KalvatoException.Invalid(Text.Get("There is no filter called '{name}'.", ("name", name)));
             }
 
             filters.Add(Condition(context, filter, value));
@@ -333,7 +334,7 @@ public sealed partial class PanelEngine(Panel panel)
             var path = resource.Table.Groups.Find(item => item.Equals(group, StringComparison.OrdinalIgnoreCase));
             if (path is null || !await AllVisibleAsync(context, resource.Entity, [path]))
             {
-                throw KalvatoException.Invalid($"This list cannot be grouped by '{group}'.");
+                throw KalvatoException.Invalid(Text.Get("This list cannot be grouped by '{name}'.", ("name", group)));
             }
 
             sort.Add(new(path));
@@ -342,7 +343,7 @@ public sealed partial class PanelEngine(Panel panel)
         foreach (var item in request.Sort ?? [])
         {
             var column = columns.FirstOrDefault(column => column.IsSortable && column.Name.Equals(item.Path, StringComparison.OrdinalIgnoreCase))
-                ?? throw KalvatoException.Invalid($"This list cannot be sorted by '{item.Path}'.");
+                ?? throw KalvatoException.Invalid(Text.Get("This list cannot be sorted by '{name}'.", ("name", item.Path)));
             sort.Add(new(column.Path!.Text, item.Descending));
         }
 
@@ -387,7 +388,7 @@ public sealed partial class PanelEngine(Panel panel)
                 return Filter.Any(Items(value).Select(item =>
                 {
                     var key = ValueCodec.ReadKey(navigation.Target, item.ToString())
-                        ?? throw KalvatoException.Invalid($"'{item}' is not a valid value for {filter.Label}.");
+                        ?? throw KalvatoException.Invalid(Text.Get("'{value}' is not a valid value for {label}.", ("value", item), ("label", Text.Get(filter.Label))));
                     return navigation.HoldsForeignKey
                         ? Filter.All(navigation.LocalKey.Zip(key, (name, part) => Filter.Where(name, FilterOperator.Equal, part)))
                         : new FilterLinked(navigation.Name, KeyFilter(navigation.Target, key));
@@ -396,7 +397,7 @@ public sealed partial class PanelEngine(Panel panel)
             case FilterKind.DateRange or FilterKind.NumberRange:
                 if (value.ValueKind != JsonValueKind.Object)
                 {
-                    throw KalvatoException.Invalid($"{filter.Label} needs a start, an end or both.");
+                    throw KalvatoException.Invalid(Text.Get("{label} needs a start, an end or both.", ("label", Text.Get(filter.Label))));
                 }
 
                 var from = value.TryGetProperty("from", out var start) ? Read(filter, start) : null;
@@ -429,7 +430,7 @@ public sealed partial class PanelEngine(Panel panel)
 
         static object? Read(FilterDefinition filter, JsonElement value) => ValueCodec.TryRead(value, filter.Path!.Property!, out var result)
             ? result
-            : throw KalvatoException.Invalid($"'{value}' is not a valid value for {filter.Label}.");
+            : throw KalvatoException.Invalid(Text.Get("'{value}' is not a valid value for {label}.", ("value", value), ("label", Text.Get(filter.Label))));
     }
 
     private async Task<Filter?> ConditionAsync(
@@ -462,7 +463,7 @@ public sealed partial class PanelEngine(Panel panel)
             .FirstOrDefault(path => path is not null && path.Text.Equals(request.Path, StringComparison.OrdinalIgnoreCase));
         if (path is null || !await CanSeeAsync(context, resource.Entity, path))
         {
-            throw KalvatoException.Invalid($"This list cannot be filtered by '{request.Path}'.");
+            throw KalvatoException.Invalid(Text.Get("This list cannot be filtered by '{name}'.", ("name", request.Path)));
         }
 
         var isText = path.Type == typeof(string);
@@ -473,17 +474,17 @@ public sealed partial class PanelEngine(Panel panel)
 
         if (!isText && request.Operator is FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith)
         {
-            throw KalvatoException.Invalid($"'{path.Text}' is not text.");
+            throw KalvatoException.Invalid(Text.Get("'{name}' is not text.", ("name", path.Text)));
         }
 
         var property = path.Property ?? new PropertyModel { Name = path.Text, Type = typeof(int) };
         var values = request.Value is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().Take(1000).ToList() : [request.Value ?? default];
         var read = values.Select(value => ValueCodec.TryRead(value, property, out var result) && result is not null
             ? result
-            : throw KalvatoException.Invalid($"'{value}' is not a valid value for '{path.Text}'.")).ToList();
+            : throw KalvatoException.Invalid(Text.Get("'{value}' is not a valid value for '{name}'.", ("value", value), ("name", path.Text)))).ToList();
         return request.Operator == FilterOperator.In
             ? Filter.Where(path.Text, FilterOperator.In, read)
-            : Filter.Where(path.Text, request.Operator, read.Count == 1 ? read[0] : throw KalvatoException.Invalid($"'{path.Text}' needs one value."));
+            : Filter.Where(path.Text, request.Operator, read.Count == 1 ? read[0] : throw KalvatoException.Invalid(Text.Get("'{name}' needs one value.", ("name", path.Text))));
     }
 
     private static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>>> TotalsAsync(

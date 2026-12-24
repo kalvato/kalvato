@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kalvato.Forms;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Transfer;
@@ -58,7 +59,7 @@ internal sealed partial class CellReader(DateOrder order, bool decimalComma, Tim
             };
         }
 
-        if ((field.Choices ?? Choice.For(field.Property))?.FirstOrDefault(choice => choice.Label.Equals(text, StringComparison.CurrentCultureIgnoreCase)) is { } choice)
+        if ((field.Choices ?? Choice.For(field.Property))?.FirstOrDefault(choice => choice.Label.Equals(text, StringComparison.CurrentCultureIgnoreCase) || Text.Get(choice.Label).Equals(text, StringComparison.CurrentCultureIgnoreCase)) is { } choice)
         {
             return (null, JsonSerializer.SerializeToElement(Data.ValueCodec.ToJson(choice.Value)?.ToString()));
         }
@@ -77,7 +78,7 @@ internal sealed partial class CellReader(DateOrder order, bool decimalComma, Tim
             var isMoment = type == typeof(DateTimeOffset) || field.Property.IsUtc;
             return Date(text, isMoment) is { } date
                 ? (null, JsonSerializer.SerializeToElement(date))
-                : ($"Enter a date such as {order switch { DateOrder.DayFirst => "31/12/2026", DateOrder.MonthFirst => "12/31/2026", _ => "2026-12-31" }}.", default);
+                : (Text.Get("Enter a date such as {value}.", ("value", order switch { DateOrder.DayFirst => "31/12/2026", DateOrder.MonthFirst => "12/31/2026", _ => "2026-12-31" })), default);
         }
 
         return (null, JsonSerializer.SerializeToElement(text));

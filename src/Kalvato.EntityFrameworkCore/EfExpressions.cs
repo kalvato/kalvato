@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 using Kalvato.Data;
+using Kalvato.Languages;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kalvato.EntityFrameworkCore;
@@ -111,7 +112,7 @@ internal static class EfExpressions
         }
         else if (type == typeof(Guid) || type == typeof(bool))
         {
-            throw KalvatoException.Invalid($"'{path.Text}' cannot be compared by size.");
+            throw KalvatoException.Invalid(Text.Get("'{name}' cannot be compared by size.", ("name", path.Text)));
         }
 
         return condition.Operator switch

@@ -1,3 +1,5 @@
+import { t } from './lib/text'
+
 /** Addresses resolve against <base>, which the server sets to the panel path. */
 export const address = (path: string) => new URL(path, document.baseURI).href
 
@@ -25,7 +27,7 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path
     })
   } catch (error) {
     if (signal?.aborted) throw error
-    throw new ApiError('Could not reach the server. Check your connection.', 0)
+    throw new ApiError(t('Could not reach the server. Check your connection.'), 0)
   }
   if (response.status === 401) {
     // The session ended. Loading the page again lets the host app show its sign-in page.
@@ -34,7 +36,7 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path
   const isJson = response.headers.get('Content-Type')?.includes('json')
   const data = isJson ? await response.json() : undefined
   if (!response.ok || (!isJson && response.status !== 204)) {
-    throw new ApiError(data?.title ?? `The server answered with status ${response.status}.`, response.status, data?.errors, data?.details)
+    throw new ApiError(data?.title ?? t('The server answered with status {status}.', { status: response.status }), response.status, data?.errors, data?.details)
   }
   return data as T
 }
@@ -221,6 +223,8 @@ export type Meta = {
   tenant?: Tenant
   tenantLabel?: string
   hasOtherTenants: boolean
+  language: string
+  languages: { code: string; name: string }[]
   compact: boolean
   menu: MenuItem[]
   userMenu: MenuItem[]

@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Kalvato.Actions;
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
@@ -355,7 +356,7 @@ public sealed partial class PanelEngine
 
         if (wanted > BulkLimit)
         {
-            throw KalvatoException.Invalid($"This would change more than {BulkLimit} records. Use a filter to select fewer.");
+            throw KalvatoException.Invalid(Text.Get("This would change more than {count} records. Use a filter to select fewer.", ("count", BulkLimit)));
         }
 
         var rows = await session.ListAsync(
@@ -494,8 +495,8 @@ public sealed partial class PanelEngine
         if (field.Kind == FieldKind.Repeater)
         {
             var count = (value as IReadOnlyList<RepeaterItem>)?.Count ?? 0;
-            return count < Math.Max(field.MinItems, field.IsRequired ? 1 : 0) ? $"Add at least {Math.Max(field.MinItems, 1)}."
-                : count > field.MaxItems ? $"There can be at most {field.MaxItems}." : await RunChecksAsync();
+            return count < Math.Max(field.MinItems, field.IsRequired ? 1 : 0) ? Text.Get("Add at least {count}.", ("count", Math.Max(field.MinItems, 1)))
+                : count > field.MaxItems ? Text.Get("There can be at most {count}.", ("count", field.MaxItems)) : await RunChecksAsync();
         }
 
         if (isEmpty || !hasChanged)
@@ -505,7 +506,7 @@ public sealed partial class PanelEngine
 
         if (value is string text && field.MaxLength is { } length && text.Length > length)
         {
-            return $"Use at most {length} characters.";
+            return Text.Get("Use at most {count} characters.", ("count", length));
         }
 
         if (value is IConvertible and not string and not bool and not DateTime and not Enum)
@@ -514,12 +515,12 @@ public sealed partial class PanelEngine
                 : Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture);
             if (number < field.Min)
             {
-                return $"Enter {field.Min} or more.";
+                return Text.Get("Enter {count} or more.", ("count", field.Min));
             }
 
             if (number > field.Max)
             {
-                return $"Enter {field.Max} or less.";
+                return Text.Get("Enter {count} or less.", ("count", field.Max));
             }
         }
 

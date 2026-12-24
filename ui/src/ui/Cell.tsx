@@ -37,7 +37,7 @@ function Content({ column, record, full }: { column: Column; record: RecordData;
   const text = formatValue(value, column)
   const link = record.links?.[column.name]
   const related = column.linksTo && record.related?.[column.name]
-  if (link) return <a href={link} target={/^https?:/.test(link) ? '_blank' : undefined} rel="noreferrer" className={linkClass}>{text}</a>
+  if (link) return <a href={link} target={/^https?:/.test(link) ? '_blank' : undefined} rel="noreferrer" className={linkClass}><bdi>{text}</bdi></a>
   if (related) return <Link to={recordPath(column.linksTo!, related)} className={linkClass}>{text}</Link>
 
   switch (column.kind) {
@@ -105,8 +105,8 @@ function Content({ column, record, full }: { column: Column; record: RecordData;
         : <code className="block max-w-xs truncate text-xs">{text}</code>
     default:
       return full
-        ? <span className="wrap-anywhere whitespace-pre-line">{text}</span>
-        : <span className="line-clamp-2 max-w-md" title={text.length > 60 ? text : undefined}>{text}</span>
+        ? <span className="wrap-anywhere whitespace-pre-line"><bdi>{text}</bdi></span>
+        : <span className="line-clamp-2 max-w-md" title={text.length > 60 ? text : undefined}><bdi>{text}</bdi></span>
   }
 }
 

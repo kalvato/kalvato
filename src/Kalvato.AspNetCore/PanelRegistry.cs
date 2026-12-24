@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Kalvato.Engine;
+using Kalvato.Languages;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -74,8 +75,30 @@ internal sealed class PanelNotifier(PanelRegistry registry, IServiceScopeFactory
 /// <summary>Marks every endpoint that belongs to a panel.</summary>
 internal sealed record PanelMetadata(string Path)
 {
+    public const string LanguageCookie = "kalvato-language";
+
     /// <summary>The tenant in the address of a request.</summary>
     public static string? Tenant(HttpContext http) => http.GetRouteValue("tenant")?.ToString();
+
+    /// <summary>The language that the person picked, then the one of the browser. A language that the panel does not have is skipped.</summary>
+    public static PanelLanguage Language(HttpContext http, PanelBuilder options)
+    {
+        if (options.Languages.Count == 1)
+        {
+            return options.Languages[0];
+        }
+
+        var wanted = new List<string?> { http.Request.Cookies[LanguageCookie], options.DefaultLanguage };
+        if (options.DefaultLanguage is null)
+        {
+            wanted.AddRange(http.Request.GetTypedHeaders().AcceptLanguage.OrderByDescending(item => item.Quality ?? 1).Select(item => item.Value.Value));
+        }
+
+        return wanted.OfType<string>().Select(code =>
+                options.Languages.Find(language => language.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
+                ?? options.Languages.Find(language => language.Code.Split('-')[0].Equals(code.Split('-')[0], StringComparison.OrdinalIgnoreCase)))
+            .OfType<PanelLanguage>().FirstOrDefault() ?? options.Languages[0];
+    }
 
     /// <summary>The address of the panel below the path base, with the tenant and a slash at the end.</summary>
     public static string Address(HttpContext http)

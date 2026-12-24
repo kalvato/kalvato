@@ -1,5 +1,6 @@
 using Kalvato.Engine;
 using Kalvato.Files;
+using Kalvato.Languages;
 using Kalvato.Transfer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -21,7 +22,7 @@ internal static class TransferApi
         await request.Engine.CheckExportAsync(request.Context, view, wanted);
         var label = view.Relation?.Label ?? view.Resource.PluralLabel;
         var name = $"{Resources.Names.Slug(label)}-{DateTime.UtcNow:yyyy-MM-dd}{(wanted.Format == ExportFormat.Excel ? ".xlsx" : ".csv")}";
-        return await Runner(request).StartAsync(request, $"Export of {label.ToLowerInvariant()}", async run =>
+        return await Runner(request).StartAsync(request, Text.Get("Export of {name}", ("name", Text.Inside(label))), async run =>
         {
             await using var file = run.CreateFile();
             var count = await request.Engine.ExportAsync(run.Context, await ReopenAsync(request, run), wanted, file, done =>
@@ -64,7 +65,7 @@ internal static class TransferApi
         var label = view.Relation?.Label ?? view.Resource.PluralLabel;
         var log = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Kalvato");
         var page = $"{http.Request.PathBase.ToUriComponent()}{PanelMetadata.Address(http)}{view.Resource.Name}";
-        return await Runner(request).StartAsync(request, $"Import of {label.ToLowerInvariant()}", async run =>
+        return await Runner(request).StartAsync(request, Text.Get("Import of {name}", ("name", Text.Inside(label))), async run =>
         {
             run.Job = run.Job with { Total = plan.Rows };
             await using var problems = run.CreateFile();
@@ -143,7 +144,7 @@ internal static class TransferApi
             content.Write(buffer, 0, read);
             if (content.Length > PanelEngine.ImportBytes)
             {
-                throw new KalvatoException(FailureReason.Invalid, $"The file is larger than {PanelEngine.ImportBytes / 1024 / 1024} MB.");
+                throw new KalvatoException(FailureReason.Invalid, Text.Get("The file is larger than {count} MB.", ("count", PanelEngine.ImportBytes / 1024 / 1024)));
             }
         }
 

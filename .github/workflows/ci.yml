@@ -51,6 +51,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          npm run texts -- --check
       - run: dotnet build -c Release
       - run: dotnet test -c Release --no-build
       - name: Browser tests

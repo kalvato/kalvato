@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Kalvato.Engine;
+using Kalvato.Languages;
 using Kalvato.Resources;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -20,7 +22,18 @@ internal static class PanelApi
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         MaxDepth = 32,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { Translate } },
     };
+
+    /// <summary>Labels of the setup leave the server in the language of the user.</summary>
+    private static void Translate(JsonTypeInfo type)
+    {
+        foreach (var property in type.Properties.Where(property => property.Get is not null && property.AttributeProvider?.IsDefined(typeof(TranslatedAttribute), true) == true))
+        {
+            var get = property.Get!;
+            property.Get = item => get(item) is string text ? Text.Get(text) : null;
+        }
+    }
 
     private delegate Task<object?> Handler(PanelRequest request);
 
@@ -37,7 +50,9 @@ internal static class PanelApi
             logo = request.Engine.Panel.Options.LogoUrl,
             darkLogo = request.Engine.Panel.Options.DarkLogoUrl,
             tenant = request.Tenant,
-            tenantLabel = request.Engine.Panel.Tenants?.Label,
+            tenantLabel = request.Engine.Panel.Tenants is { } tenants ? Text.Get(tenants.Label) : null,
+            language = Text.Language.Code,
+            languages = request.Engine.Panel.Options.Languages.Select(language => new { language.Code, language.Name }),
             hasOtherTenants = request.Tenant is not null && (await request.Engine.TenantsAsync(request.Context)).Count > 1,
             compact = request.Engine.Panel.Options.Compact,
             menu = await request.Engine.MenuAsync(request.Context),
@@ -49,7 +64,7 @@ internal static class PanelApi
             keepsData = await KeepsDataAsync(request),
             canShareViews = await request.Engine.CanShareViewsAsync(request.Context),
             resources = (await request.Engine.ResourcesAsync(request.Context)).Where(resource => resource.InMenu)
-                .Select(resource => new { resource.Name, Label = resource.PluralLabel, resource.Icon, resource.Group }),
+                .Select(resource => new { resource.Name, Label = Text.Get(resource.PluralLabel), resource.Icon, resource.Group }),
         });
 
         Map(api, "GET", "/tenants", panel, async request => await request.Engine.TenantsAsync(request.Context, request.Http.Request.Query["search"]));
@@ -64,7 +79,7 @@ internal static class PanelApi
         Map(api, "GET", "/pages/{name}", panel, async request =>
         {
             var (page, data) = await request.Engine.PageAsync(request.Context, request.Route("name"));
-            return new { page.Title, page.Component, data };
+            return new { Title = Text.Get(page.Title), page.Component, data };
         });
 
         Map(api, "GET", "/inbox", panel, async request => await request.Engine.InboxAsync(request.Context));
@@ -166,7 +181,7 @@ internal static class PanelApi
     /// <summary>Checks on every request that the user still belongs to the tenant in the address.</summary>
     private static async Task<TenantResult> EnterAsync(HttpContext http, PanelEngine engine, KalvatoContext context) =>
         PanelMetadata.Tenant(http) is { } key ? await engine.EnterAsync(context, key)
-        : throw new KalvatoException(FailureReason.Forbidden, $"You do not belong to any {engine.Panel.Tenants!.Label.ToLowerInvariant()} yet.");
+        : throw new KalvatoException(FailureReason.Forbidden, Text.Get("You do not belong to any {name} yet.", ("name", Text.Inside(engine.Panel.Tenants!.Label))));
 
     private static void MapResource(RouteGroupBuilder api, string method, string pattern, string panel, ViewHandler handler) =>
         MapView(api, method, "/resources/{resource}" + pattern, panel, handler);
@@ -187,11 +202,15 @@ internal static class PanelApi
 
         try
         {
-            var engine = await http.RequestServices.GetRequiredService<PanelRegistry>().GetAsync(panel, http.RequestAborted);
+            var registry = http.RequestServices.GetRequiredService<PanelRegistry>();
+            Text.Language = PanelMetadata.Language(http, registry.Options(panel));
+            var engine = await registry.GetAsync(panel, http.RequestAborted);
             var context = new KalvatoContext(http.User, http.RequestServices, http.RequestAborted);
             var tenant = engine.HasTenants ? await EnterAsync(http, engine, context) : null;
             var result = await handler(new PanelRequest(http, engine, context) { Tenant = tenant });
-            return result as IResult ?? (result is null ? Results.NoContent() : Results.Json(result, Json));
+
+            // The language belongs to this method, so the labels are written before it ends.
+            return result as IResult ?? (result is null ? Results.NoContent() : Results.Bytes(JsonSerializer.SerializeToUtf8Bytes(result, Json), "application/json; charset=utf-8"));
         }
         catch (KalvatoException error)
         {
@@ -203,12 +222,12 @@ internal static class PanelApi
                     FailureReason.Conflict => StatusCodes.Status409Conflict,
                     _ => error.Errors is null ? StatusCodes.Status400BadRequest : StatusCodes.Status422UnprocessableEntity,
                 },
-                title: error.Message,
-                extensions: new Dictionary<string, object?> { ["errors"] = error.Errors, ["details"] = error.Details });
+                title: Text.Get(error.Message),
+                extensions: new Dictionary<string, object?> { ["errors"] = error.Errors?.ToDictionary(item => item.Key, item => item.Value.Select(text => Text.Get(text))), ["details"] = error.Details });
         }
         catch (Exception error) when (error is JsonException or BadHttpRequestException)
         {
-            return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "The request could not be read.");
+            return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: Text.Get("The request could not be read."));
         }
     });
 

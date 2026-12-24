@@ -151,7 +151,7 @@ function TableWidget({ data: { columns, rows }, widget }: { data: TableData; wid
   const isNumber = (kind: string) => kind === 'number' || kind === 'money'
   return (
     <FileSource value={`resources/${widget.resource}`}>
-      <div className="mt-2 overflow-x-auto" tabIndex={0} role="region" aria-label={widget.title}>
+      <div className="relative mt-2 overflow-x-auto" tabIndex={0} role="region" aria-label={widget.title}>
         <table className="w-full">
           <thead>
             <tr className="border-b border-line text-muted">

@@ -1,4 +1,5 @@
 using Kalvato.Data;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
@@ -42,7 +43,7 @@ public sealed partial class PanelEngine
             ? await FindTenantsAsync(context, KeyFilter(tenants.Entity, values), 1) : [];
         if (found.Count == 0)
         {
-            throw KalvatoException.NotFound($"This {Panel.Tenants?.Label.ToLowerInvariant() ?? "page"} does not exist or you do not belong to it.");
+            throw KalvatoException.NotFound(Text.Get("This {name} does not exist or you do not belong to it.", ("name", Text.Inside(Panel.Tenants?.Label ?? "Page"))));
         }
 
         context.TenantKey = found[0].Key;

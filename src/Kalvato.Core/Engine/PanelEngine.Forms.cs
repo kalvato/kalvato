@@ -2,6 +2,7 @@ using System.Text.Json;
 using Kalvato.Actions;
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
@@ -309,7 +310,7 @@ public sealed partial class PanelEngine
             var field = form.Find(name);
             if (field is null || !(IsInput(view, state) || await IsAllowedAsync(view, field, state.Context)))
             {
-                throw KalvatoException.Invalid($"This form has no field called '{name}'.");
+                throw KalvatoException.Invalid(Text.Get("This form has no field called '{name}'.", ("name", name)));
             }
 
             string? error;

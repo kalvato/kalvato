@@ -122,3 +122,16 @@ test('a second panel keeps customers apart', async ({ page }) => {
   await expect(page.getByLabel('Notes')).toBeVisible()
   await expect(page.getByText('Customer', { exact: true })).toHaveCount(0)
 })
+
+test('a person picks a language', async ({ page }) => {
+  await page.goto('orders')
+  await page.getByRole('button', { name: 'Demo user' }).click()
+  await page.getByLabel('Language').selectOption('فارسی')
+  await expect(page.getByRole('heading', { level: 1, name: 'سفارش‌ها' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+
+  // The menu of a row opens inside the page, and messages of the server are translated too.
+  await page.getByRole('button', { name: 'سفارش جدید' }).click()
+  await page.getByRole('button', { name: 'ایجاد', exact: true }).click()
+  await expect(page.getByText('این بخش باید پر شود.').first()).toBeVisible()
+})

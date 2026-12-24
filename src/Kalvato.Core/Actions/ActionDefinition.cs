@@ -1,5 +1,6 @@
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Actions;
@@ -58,6 +59,7 @@ public sealed class ActionDefinition
 public sealed record ActionResult
 {
     /// <summary>A message for the user.</summary>
+    [Translated]
     public string? Message { get; init; }
 
     /// <summary>The color of the message.</summary>

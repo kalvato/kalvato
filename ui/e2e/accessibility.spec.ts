@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const pages = [
   '', '-/dashboards/catalog', 'orders', 'orders/new', 'orders/20', 'orders/20/edit',
@@ -11,10 +11,30 @@ for (const path of pages) {
     await page.goto(path)
     await page.getByRole('heading', { level: 1 }).waitFor()
     await page.waitForLoadState('networkidle')
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-      const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-      expect.soft(violations.map((item) => `${item.id}: ${item.nodes.slice(0, 3).map((node) => node.html.slice(0, 160)).join('\n')}`), colorScheme).toEqual([])
-    }
+    await check(page)
   })
+}
+
+for (const path of ['', 'orders', 'orders/20', 'products/new']) {
+  test(`/${path} follows WCAG 2.1 AA from right to left`, async ({ page, context }) => {
+    await context.addCookies([{ name: 'kalvato-language', value: 'fa', url: new URL(test.info().project.use.baseURL!).origin }])
+    await page.goto(path)
+    await page.getByRole('heading', { level: 1 }).waitFor()
+    await page.waitForLoadState('networkidle')
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    await check(page)
+  })
+}
+
+async function check(page: Page) {
+  // Nothing may stick out, also not on a phone.
+  for (const width of [390, 1360]) {
+    await page.setViewportSize({ width, height: 860 })
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${width}`).toBeLessThanOrEqual(0)
+  }
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+    expect.soft(violations.map((item) => `${item.id}: ${item.nodes.slice(0, 3).map((node) => node.html.slice(0, 160)).join('\n')}`), colorScheme).toEqual([])
+  }
 }

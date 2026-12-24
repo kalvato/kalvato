@@ -86,6 +86,18 @@ panel.UseTenants<Company>(
 
 Kalvato follows the foreign keys to find the company of each record. Lists, forms, choices, totals, imports and files then only hold records of the open company, and new records belong to it. The company is part of the address, and every request checks that the user belongs to it. If a table has no clear owner, the app does not start until you say what it is. Filters and actions that you write in C# yourself can still reach other records, so use `ctx.TenantKey` there.
 
+### Languages
+
+The panel speaks English. Add other languages with a JSON file that holds the English texts and their translations:
+
+```csharp
+panel.AddLanguage("fa", "فارسی", "Languages/fa.json");
+```
+
+[translations](translations) has a Persian file, and `en.json` with every text to start your own from. The same file, or a second one, can translate your own labels, messages and choices: use the text from your code as the key. In your own code, `Text.Get("Shipped to {city}", ("city", city))` does the same.
+
+The browser of each person decides which language they see first, and they can change it in the menu below their name. Set `panel.DefaultLanguage` to start everyone in one language. Dates and numbers follow the language, and languages such as Persian, Arabic and Hebrew turn the whole layout around.
+
 ### What Kalvato stores
 
 Saved views, messages and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.

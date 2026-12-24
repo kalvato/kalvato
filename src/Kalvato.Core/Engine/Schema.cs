@@ -1,6 +1,7 @@
 using Kalvato.Actions;
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
@@ -12,9 +13,11 @@ public sealed record ResourceSchema
     public required string Name { get; init; }
 
     /// <summary>The label of one record.</summary>
+    [Translated]
     public required string Label { get; init; }
 
     /// <summary>The label of the list.</summary>
+    [Translated]
     public required string PluralLabel { get; init; }
 
     /// <summary>The name of a Lucide icon.</summary>
@@ -39,6 +42,7 @@ public sealed record ResourceSchema
     public required int PageSize { get; init; }
 
     /// <summary>Text for an empty list.</summary>
+    [Translated]
     public string? EmptyText { get; init; }
 
     /// <summary>The values on the page of a record.</summary>
@@ -71,17 +75,17 @@ public sealed record ResourceSchema
 
 /// <summary>Describes a column to the browser.</summary>
 public sealed record ColumnSchema(
-    string Name, string Label, DisplayKind Kind, string Type, bool Sortable, bool Searchable, bool Hidden,
+    string Name, [property: Translated] string Label, DisplayKind Kind, string Type, bool Sortable, bool Searchable, bool Hidden,
     string? Currency, int? Decimals, string? Description, IReadOnlyList<Choice>? Choices, string? LinksTo, bool Computed, bool Editable, string? Component);
 
 /// <summary>Describes an action to the browser.</summary>
-public sealed record ActionSchema(string Name, string Label, string? Icon, Tone Tone, IReadOnlyList<ActionPlace> Places, string? Confirm, bool HasForm);
+public sealed record ActionSchema(string Name, [property: Translated] string Label, string? Icon, Tone Tone, IReadOnlyList<ActionPlace> Places, [property: Translated] string? Confirm, bool HasForm);
 
 /// <summary>Describes a filter to the browser.</summary>
-public sealed record FilterSchema(string Name, string Label, FilterKind Kind, string? Type, IReadOnlyList<Choice>? Choices, string? OptionsFrom);
+public sealed record FilterSchema(string Name, [property: Translated] string Label, FilterKind Kind, string? Type, IReadOnlyList<Choice>? Choices, string? OptionsFrom);
 
 /// <summary>Describes a list of linked records to the browser.</summary>
-public sealed record RelationSchema(string Name, string Label, string? Resource, string Kind);
+public sealed record RelationSchema(string Name, [property: Translated] string Label, string? Resource, string Kind);
 
 public sealed partial class PanelEngine
 {

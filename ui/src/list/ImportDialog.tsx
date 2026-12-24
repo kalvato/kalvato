@@ -5,7 +5,7 @@ import { refresh } from '../actions/useActions'
 import { request, type ImportPlan, type Job, type Schema } from '../api'
 import { formatNumber } from '../lib/format'
 import { follow } from '../lib/jobs'
-import { cx, t } from '../lib/text'
+import { cx, inside, t } from '../lib/text'
 import { Button, Dialog, Select } from '../ui/parts'
 
 /** Uploads a file, asks which column goes where, and starts the import. */
@@ -46,7 +46,7 @@ export default function ImportDialog({ schema, source, onClose }: { schema: Sche
     follow(job, () => void refresh(client))
   })
 
-  const title = t('Import {name}', { name: schema.pluralLabel.toLowerCase() })
+  const title = t('Import {name}', { name: inside(schema.pluralLabel) })
   if (!upload) {
     return (
       <Dialog title={title} onClose={onClose} footer={<Button look="quiet" onClick={onClose}>{t('Cancel')}</Button>}>

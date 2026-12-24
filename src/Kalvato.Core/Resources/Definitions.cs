@@ -1,6 +1,7 @@
 using Kalvato.Actions;
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.Languages;
 
 namespace Kalvato.Resources;
 
@@ -73,7 +74,7 @@ public sealed class ChoiceAttribute : Attribute
 /// <param name="Label">The text to show.</param>
 /// <param name="Tone">The color.</param>
 /// <param name="Icon">The name of a Lucide icon.</param>
-public sealed record Choice(object Value, string Label, Tone Tone = Tone.Neutral, string? Icon = null)
+public sealed record Choice(object Value, [property: Translated] string Label, Tone Tone = Tone.Neutral, string? Icon = null)
 {
     /// <summary>Returns the values of an enum type.</summary>
     public static IReadOnlyList<Choice> FromEnum(Type type)

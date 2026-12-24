@@ -1,5 +1,6 @@
 using Kalvato.Engine;
 using Kalvato.Files;
+using Kalvato.Languages;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,17 +18,17 @@ internal static class FileApi
         var query = http.Request.Query;
         var target = await request.Engine.UploadFieldAsync(request.Context, view, new FormRequest
         {
-            Key = Text("key"),
-            Action = Text("action"),
-            Nested = Text("nested"),
-            Field = Text("field"),
+            Key = Value("key"),
+            Action = Value("action"),
+            Nested = Value("nested"),
+            Field = Value("field"),
         });
 
         var name = Path.GetFileName(Uri.UnescapeDataString(http.Request.Headers["X-File-Name"].ToString()).Replace('\\', '/'));
         var extension = Path.GetExtension(name).ToLowerInvariant();
         if (!target.Extensions.Contains(extension))
         {
-            throw new KalvatoException(FailureReason.Invalid, $"This kind of file is not allowed. Use one of these: {string.Join(", ", target.Extensions)}.");
+            throw new KalvatoException(FailureReason.Invalid, Text.Get("This kind of file is not allowed. Use one of these: {names}.", ("names", string.Join(", ", target.Extensions))));
         }
 
         var limit = target.Field.MaxBytes;
@@ -44,7 +45,7 @@ internal static class FileApi
             content.Write(buffer, 0, read);
             if (content.Length > limit)
             {
-                throw new KalvatoException(FailureReason.Invalid, $"The file is larger than {limit / 1024 / 1024} MB.");
+                throw new KalvatoException(FailureReason.Invalid, Text.Get("The file is larger than {count} MB.", ("count", limit / 1024 / 1024)));
             }
         }
 
@@ -55,7 +56,7 @@ internal static class FileApi
 
         if (!FileTypes.Fits(extension, content.GetBuffer()[..(int)Math.Min(content.Length, 4096)]))
         {
-            throw new KalvatoException(FailureReason.Invalid, $"The content of this file does not match {extension}.");
+            throw new KalvatoException(FailureReason.Invalid, Text.Get("The content of this file does not match {name}.", ("name", extension)));
         }
 
         // The random part keeps names unique and impossible to guess. The rest keeps them readable.
@@ -66,7 +67,7 @@ internal static class FileApi
         await Store(http).SaveAsync(stored, content, FileTypes.ContentType(stored), http.RequestAborted);
         return new { value = "upload:" + http.RequestServices.GetRequiredService<IUploadSigner>().Sign(stored, target.Purpose), name, size = content.Length };
 
-        string? Text(string key) => query[key].ToString() is { Length: > 0 } text ? text : null;
+        string? Value(string key) => query[key].ToString() is { Length: > 0 } text ? text : null;
     }
 
     /// <summary>Sends the file of a record. Whoever may see the value may see the file.</summary>

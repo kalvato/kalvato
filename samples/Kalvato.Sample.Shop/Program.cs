@@ -57,6 +57,9 @@ app.Run();
 
 void Connect(PanelBuilder panel)
 {
+    // The first file holds the texts of Kalvato, the second one the labels of this shop.
+    panel.AddLanguage("fa", "فارسی", "Languages/kalvato.fa.json");
+    panel.AddLanguage("fa", "فارسی", "Languages/shop.fa.json");
     if (builder.Configuration["Provider"] == "Sql")
     {
         // The same panel without EF Core: Kalvato reads the tables from the database itself.

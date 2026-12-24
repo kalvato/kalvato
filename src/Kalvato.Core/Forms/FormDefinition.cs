@@ -1,4 +1,5 @@
 using Kalvato.Data;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Forms;
@@ -241,9 +242,11 @@ public sealed class LayoutNode
     public string? Field { get; init; }
 
     /// <summary>The title.</summary>
+    [Translated]
     public string? Title { get; init; }
 
     /// <summary>A line of explanation, or the text of a callout.</summary>
+    [Translated]
     public string? Text { get; init; }
 
     /// <summary>The name of a Lucide icon.</summary>

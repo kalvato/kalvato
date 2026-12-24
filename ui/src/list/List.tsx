@@ -9,7 +9,7 @@ import { FormDialog } from '../form/RecordForm'
 import { editPath, isPlainClick, Link, navigate, recordPath } from '../lib/router'
 import { follow } from '../lib/jobs'
 import { useStored } from '../lib/store'
-import { cx, t } from '../lib/text'
+import { cx, inside, t } from '../lib/text'
 import { Cell, FileSource } from '../ui/Cell'
 import { Picker } from '../ui/Picker'
 import { Button, Dialog, Failure, Icon, Loading, Popover, Select, useDelayed } from '../ui/parts'
@@ -60,7 +60,7 @@ export function List({ schema, source, state, change, heading, opens }: {
       : [...(schema.attach ? [standard.detach] : []), ...(can('delete') ? [schema.keepsDeleted ? standard.trash : standard.delete] : [])]),
   ]
   const selection: Selection = picked.all ? { all: toRequest(state, schema), count: data?.total.value ?? 0 } : { keys: picked.keys, count: picked.keys.length }
-  const title = t('New {name}', { name: schema.label.toLowerCase() })
+  const title = t('New {name}', { name: inside(schema.label) })
   // A linked record has no page of its own here, so its form opens beside the list.
   const isPanel = schema.editInPanel || !opens
   const add = (copyOf?: string) => (isPanel ? setForm({ title, copyOf }) : navigate(`${schema.name}/new${copyOf ? `?copy=${encodeURIComponent(copyOf)}` : ''}`))
@@ -226,7 +226,7 @@ function AttachDialog({ source, label, onClose }: { source: string; label: strin
   }
   return (
     <Dialog
-      title={t('Attach {name}', { name: label.toLowerCase() })}
+      title={t('Attach {name}', { name: inside(label) })}
       onClose={onClose}
       footer={<><Button look="quiet" onClick={onClose}>{t('Cancel')}</Button><Button look="primary" busy={busy} disabled={!keys.length} onClick={() => void attach()}>{t('Attach')}</Button></>}
     >
@@ -326,7 +326,7 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full border-collapse text-start">
         <thead>
           <tr className="border-b border-line">
@@ -410,7 +410,7 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
   )
 }
 
-const totals = { count: 'Count', sum: 'Sum', average: 'Average', min: 'Lowest', max: 'Highest' }
+const totals = { count: 'Count', sum: 'Sum', average: 'Average', min: 'Lowest', max: 'Highest' } // texts
 
 function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
   record: RecordData
@@ -461,7 +461,7 @@ function Pager({ data, state, size, change }: { data: ListData; state: ListState
         })}
       </p>
       <Select label={t('Rows on a page')} className="ms-auto" value={String(size)} onChange={(value) => change({ pageSize: Number(value) })}>
-        {[...new Set([10, 25, 50, 100, size])].sort((a, b) => a - b).map((item) => <option key={item} value={item}>{t('{count} rows', { count: item })}</option>)}
+        {[...new Set([10, 25, 50, 100, size])].sort((a, b) => a - b).map((item) => <option key={item} value={item}>{t('{count} rows', { count: formatNumber(item) })}</option>)}
       </Select>
       <nav aria-label={t('Pages')} className="flex gap-1">
         <Button square aria-label={t('Previous page')} disabled={state.page === 1} onClick={() => change({ page: state.page - 1 })}><ChevronLeft aria-hidden className="size-4 rtl:rotate-180" /></Button>

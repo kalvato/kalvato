@@ -18,11 +18,11 @@ const built = (name: string, label: string, icon: string, confirm: string | unde
 
 /** What every list can do, next to the actions written in C#. */
 export const standard = {
-  delete: built('delete', 'Delete', 'trash-2', 'This cannot be undone.'),
-  trash: built('delete', 'Delete', 'trash-2', 'You can restore it later from the deleted records.'),
-  restore: built('restore', 'Restore', 'undo-2', undefined, 'neutral'),
-  forceDelete: built('forceDelete', 'Delete forever', 'trash-2', 'This cannot be undone.'),
-  detach: built('detach', 'Detach', 'unlink', 'The record itself stays. Only the link to it is removed.'),
+  delete: built('delete', 'Delete', 'trash-2', 'This cannot be undone.'), // texts
+  trash: built('delete', 'Delete', 'trash-2', 'You can restore it later from the deleted records.'), // texts
+  restore: built('restore', 'Restore', 'undo-2', undefined, 'neutral'), // texts
+  forceDelete: built('forceDelete', 'Delete forever', 'trash-2', 'This cannot be undone.'), // texts
+  detach: built('detach', 'Detach', 'unlink', 'The record itself stays. Only the link to it is removed.'), // texts
 }
 const standards = new Set<Action>(Object.values(standard))
 

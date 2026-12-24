@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Kalvato.Engine;
 using Kalvato.Files;
+using Kalvato.Languages;
 using Kalvato.Transfer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,7 +61,7 @@ internal sealed class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> 
         }
 
         var job = await engine.Jobs.AddAsync(http.RequestServices, new Job { Title = title, UserId = request.Context.UserId ?? "" }, http.RequestAborted);
-        var item = new Item(engine, job, request.Context, Copy(http), link ?? $"{http.Request.PathBase.ToUriComponent()}{PanelMetadata.Address(http)}api/jobs/{job.Id}/file", work);
+        var item = new Item(engine, job, request.Context, Copy(http), link ?? $"{http.Request.PathBase.ToUriComponent()}{PanelMetadata.Address(http)}api/jobs/{job.Id}/file", work, Text.Language);
         await _items.Writer.WriteAsync(item, http.RequestAborted);
         await Task.WhenAny(item.Ended.Task, Task.Delay(1500, http.RequestAborted));
         return await engine.Jobs.FindAsync(http.RequestServices, job.Id, job.UserId, http.RequestAborted) ?? job;
@@ -76,6 +77,7 @@ internal sealed class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> 
 
     private async Task RunAsync(Item item, CancellationToken stopping)
     {
+        Text.Language = item.Language;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         await using var scope = scopes.CreateAsyncScope();
 
@@ -103,7 +105,7 @@ internal sealed class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> 
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
-            run.Job = run.Job with { State = JobState.Failed, Message = "The app stopped while this was running. Rows that were already saved are kept." };
+            run.Job = run.Job with { State = JobState.Failed, Message = Text.Get("The app stopped while this was running. Rows that were already saved are kept.") };
         }
         catch (Exception error)
         {
@@ -112,7 +114,7 @@ internal sealed class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> 
                 logger.LogError(error, "The job '{Title}' failed.", item.Job.Title);
             }
 
-            run.Job = run.Job with { State = JobState.Failed, Message = error is KalvatoException ? error.Message : "Something went wrong. The log of the app has the details." };
+            run.Job = run.Job with { State = JobState.Failed, Message = Text.Get(error is KalvatoException ? error.Message : "Something went wrong. The log of the app has the details.") };
         }
         finally
         {
@@ -132,10 +134,10 @@ internal sealed class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> 
             var isKept = await item.Engine.Jobs.UpdateAsync(scope.ServiceProvider, job, limit.Token);
             if (isKept && job.State is JobState.Done or JobState.Failed && PanelEngine.UtcNow(scope.ServiceProvider) - job.CreatedAt > Short && item.Engine.KeepsData(item.Context))
             {
-                var text = job.Message ?? (job.Failed > 0 ? $"{job.Done} saved, {job.Failed} not saved." : $"{job.Done} records.");
+                var text = job.Message ?? (job.Failed > 0 ? Text.Get("{count} saved, {failed} not saved.", ("count", job.Done), ("failed", job.Failed)) : Text.Get("{count} records.", ("count", job.Done)));
                 await item.Engine.NotifyAsync(
                     scope.ServiceProvider, item.Context.UserId!,
-                    new($"{job.Title}: {(job.State == JobState.Done ? "finished" : "stopped")}", text, job.State == JobState.Failed ? Resources.Tone.Danger : job.Failed > 0 ? Resources.Tone.Warning : Resources.Tone.Success, job.State == JobState.Done ? item.Link : null),
+                    new(Text.Get(job.State == JobState.Done ? "{name}: finished" : "{name}: stopped", ("name", job.Title)), text, job.State == JobState.Failed ? Resources.Tone.Danger : job.Failed > 0 ? Resources.Tone.Warning : Resources.Tone.Success, job.State == JobState.Done ? item.Link : null),
                     limit.Token);
             }
         }
@@ -208,7 +210,7 @@ internal sealed class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> 
         return copy;
     }
 
-    private sealed record Item(PanelEngine Engine, Job Job, KalvatoContext Context, DefaultHttpContext Http, string Link, Func<JobRun, Task> Work)
+    private sealed record Item(PanelEngine Engine, Job Job, KalvatoContext Context, DefaultHttpContext Http, string Link, Func<JobRun, Task> Work, PanelLanguage Language)
     {
         public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

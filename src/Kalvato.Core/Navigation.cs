@@ -1,3 +1,4 @@
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato;
@@ -35,6 +36,7 @@ public sealed class MenuGroup
     internal MenuGroup(string name) => Name = name;
 
     /// <summary>The heading. Resources name it in their Menu or PageGroup call.</summary>
+    [Translated]
     public string Name { get; }
 
     /// <summary>The name of a Lucide icon.</summary>

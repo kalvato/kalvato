@@ -6,6 +6,8 @@
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <Content Update="Languages/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../translations/fa.json" Link="Languages/kalvato.fa.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Kalvato/Kalvato.csproj" />
   </ItemGroup>
 </Project>
