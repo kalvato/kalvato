@@ -615,6 +615,11 @@ public sealed partial class PanelEngine(Panel panel)
                 paths.AddRange(column.DescriptionPath is null ? [] : [column.DescriptionPath]);
             }
 
+            if (showsTitle)
+            {
+                paths.AddRange(resource.Table.RowNeeds);
+            }
+
             paths.AddRange(abilities.SelectMany(ability => ability.Condition?.Paths ?? []));
             Paths = [.. paths.Distinct(StringComparer.Ordinal)];
         }
@@ -633,10 +638,50 @@ public sealed partial class PanelEngine(Panel panel)
         private object? Show(ColumnDefinition column, object? value) => (column.Kind, value) switch
         {
             (DisplayKind.RichText or DisplayKind.Markdown, string text) => Html(_context, text, column.Kind == DisplayKind.Markdown),
-            (DisplayKind.Tags, string text) => Forms.FieldCodec.ReadTags(text),
+            (DisplayKind.Blocks, string text) => Blocks(column, text),
+            (DisplayKind.Tags or DisplayKind.Images or DisplayKind.Files, string text) => Forms.FieldCodec.ReadTags(text),
             (DisplayKind.KeyValue, string text) => Forms.FieldCodec.ReadObject(text),
             _ => ValueCodec.ToJson(value),
         };
+
+        /// <summary>The blocks with their labels, so that the browser can show them without knowing the form.</summary>
+        private object Blocks(ColumnDefinition column, string text) =>
+            Forms.FieldCodec.ReadBlocks(text).Select(item => (Item: item, Block: column.Blocks.FirstOrDefault(block => block.Name == BlockName(item))))
+                .Where(pair => pair.Block is not null).Select(pair => new
+                {
+                    label = Languages.Text.Get(pair.Block!.Label),
+                    icon = pair.Block.Icon,
+                    fields = pair.Block.Form.Fields.Where(field => field.Kind != Forms.FieldKind.Hidden && pair.Item!["values"]?[field.Name] is not null).Select(field => new
+                    {
+                        name = field.Name,
+                        label = Languages.Text.Get(field.Label),
+                        kind = field.Kind switch
+                        {
+                            Forms.FieldKind.RichText => "richText",
+                            Forms.FieldKind.Markdown => "markdown",
+                            Forms.FieldKind.Image => "image",
+                            Forms.FieldKind.Images => "images",
+                            Forms.FieldKind.File => "file",
+                            Forms.FieldKind.Files => "files",
+                            Forms.FieldKind.Color => "color",
+                            Forms.FieldKind.Date => "date",
+                            Forms.FieldKind.DateTime => "dateTime",
+                            Forms.FieldKind.Rating => "rating",
+                            _ => field.HoldsTexts ? "tags" : TypeName(field.Property!.Type) == "boolean" ? "boolean" : Defaults.IsNumber(field.Property.Type) ? "number" : "text",
+                        },
+                        type = TypeName(field.Property!.Type),
+                        max = field.Max,
+                        choices = field.Choices?.Select(choice => new { value = ValueCodec.ToJson(choice.Value), label = Languages.Text.Get(choice.Label), tone = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(choice.Tone.ToString()), icon = choice.Icon }),
+                        value = field.Kind == Forms.FieldKind.Markdown ? Html(_context, pair.Item!["values"]![field.Name]!.ToString(), true) : (object?)pair.Item!["values"]![field.Name],
+                    }).ToList(),
+                }).ToList();
+
+        /// <summary>An address, email address or phone number leads somewhere without any code.</summary>
+        private static string? Address(ColumnDefinition column, object? value) =>
+            column.Kind != DisplayKind.Link || value is not string { Length: > 0 } text ? null
+            : column.IsPhone ? "tel:" + string.Concat(text.Where(letter => char.IsAsciiDigit(letter) || letter == '+'))
+            : text.Contains('@', StringComparison.Ordinal) && !text.Contains(':', StringComparison.Ordinal) ? "mailto:" + text
+            : text;
 
         /// <summary>The values of the columns as they are, for a file.</summary>
         public object?[] Raw(object?[] row)
@@ -677,7 +722,7 @@ public sealed partial class PanelEngine(Panel panel)
                     (related ??= [])[column.Name] = ValueCodec.WriteKey(foreignKey.Select(name => values[name]));
                 }
 
-                if (column.Link?.Invoke(data) is { } link && IsSafe(link))
+                if ((column.Link is null ? Address(column, column.Path is null ? null : values[column.Path.Text]) : column.Link(data)) is { } link && IsSafe(link))
                 {
                     (links ??= [])[column.Name] = link;
                 }
@@ -692,6 +737,7 @@ public sealed partial class PanelEngine(Panel panel)
                 [.. _abilities.Where(ability => ability.Condition?.Matches(path => data[path]) ?? true).Select(ability => ability.Name)])
             {
                 Group = _group is null ? null : ValueCodec.ToJson(values[_group]),
+                Tone = _showsTitle ? _resource.Table.RowTone?.Invoke(data) : null,
             };
         }
     }

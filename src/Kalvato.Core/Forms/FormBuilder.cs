@@ -33,7 +33,9 @@ public class FormBuilder<T> where T : class
     /// <typeparam name="TItem">The linked entity.</typeparam>
     /// <param name="path">A one-to-many link.</param>
     /// <param name="configure">Sets up the form of each linked record.</param>
-    public FieldBuilder<T> Repeater<TItem>(Expression<Func<T, IEnumerable<TItem>?>> path, Action<FormBuilder<TItem>> configure) where TItem : class
+    /// <param name="orderBy">A whole number that keeps the order. With it, the user can move the records up and down.</param>
+    public FieldBuilder<T> Repeater<TItem>(
+        Expression<Func<T, IEnumerable<TItem>?>> path, Action<FormBuilder<TItem>> configure, Expression<Func<TItem, object?>>? orderBy = null) where TItem : class
     {
         ArgumentNullException.ThrowIfNull(configure);
         var field = Field(DataPath.FromExpression(path));
@@ -45,9 +47,50 @@ public class FormBuilder<T> where T : class
         var items = new FormDefinition(navigation.Target, typeof(TItem));
         items.Layout.Columns = 4;
         configure(new FormBuilder<TItem>(items, items.Layout));
+        if (orderBy is not null)
+        {
+            field.Definition.OrderPath = Order(navigation.Target, DataPath.FromExpression(orderBy));
+        }
+
         (field.Definition.Kind, field.Definition.Items, field.Definition.Span) = (FieldKind.Repeater, items, 0);
         return field;
     }
+
+    /// <summary>Adds two dates that belong together. The second one cannot be before the first.</summary>
+    /// <param name="from">The first day or moment.</param>
+    /// <param name="to">The last day or moment.</param>
+    /// <param name="label">The title above both fields.</param>
+    public FormBuilder<T> DateRange(Expression<Func<T, object?>> from, Expression<Func<T, object?>> to, string label)
+    {
+        var (start, end) = (DataPath.FromExpression(from), DataPath.FromExpression(to));
+        return Fieldset(label, set => set
+            .Field(from).Label("From")
+            .Field(to).Label("To").Check(form => form[start] is IComparable first && form[end] is { } last && first.GetType() == last.GetType() && first.CompareTo(last) > 0
+                ? "The end cannot be before the start." : null));
+    }
+
+    /// <summary>Puts a thin border and a small title around fields that belong together.</summary>
+    /// <param name="title">The title.</param>
+    /// <param name="configure">Adds the fields.</param>
+    /// <param name="columns">How many columns the fields are placed in.</param>
+    public FormBuilder<T> Fieldset(string title, Action<FormBuilder<T>> configure, int columns = 2) =>
+        Add(new() { Kind = LayoutKind.Fieldset, Title = title, Columns = columns }, configure);
+
+    /// <summary>Places a narrow part beside a wide one. On a small screen, the narrow part comes last.</summary>
+    /// <param name="main">Adds the fields of the wide part.</param>
+    /// <param name="side">Adds the fields of the narrow part.</param>
+    public FormBuilder<T> Split(Action<FormBuilder<T>> main, Action<FormBuilder<T>> side)
+    {
+        ArgumentNullException.ThrowIfNull(main);
+        ArgumentNullException.ThrowIfNull(side);
+        return Add(new() { Kind = LayoutKind.Split }, split => split.Grid(2, main).Grid(1, side));
+    }
+
+    /// <summary>Shows plain text between the fields.</summary>
+    public FormBuilder<T> Text(string text) => Add(new() { Kind = LayoutKind.Text, Text = text }, null);
+
+    /// <summary>Draws a line between two parts.</summary>
+    public FormBuilder<T> Divider() => Add(new() { Kind = LayoutKind.Divider }, null);
 
     /// <summary>Groups fields in a titled box.</summary>
     /// <param name="title">The title.</param>
@@ -78,6 +121,10 @@ public class FormBuilder<T> where T : class
         Parent.Columns = Math.Clamp(columns, 1, 4);
         return this;
     }
+
+    private static string Order(EntityModel entity, string name) =>
+        entity.FindProperty(name) is { IsReadOnly: false } property && Defaults.IsWholeNumber(property.Type) ? property.Name
+            : throw new KalvatoConfigurationException($"The order of a list is kept in a whole number, and '{name}' of {entity.Name} is not one.");
 
     private FormBuilder<T> AddParts(LayoutKind kind, Action<PartsBuilder<T>> configure)
     {
@@ -116,6 +163,41 @@ public sealed class PartsBuilder<T> where T : class
         var part = new LayoutNode { Kind = _node.Kind == LayoutKind.Tabs ? LayoutKind.Tab : LayoutKind.Step, Title = title, Icon = icon, Columns = columns };
         _node.Children.Add(part);
         configure(new FormBuilder<T>(_form, part));
+        return this;
+    }
+}
+
+/// <summary>Adds the kinds of blocks that a page can be put together from.</summary>
+public sealed class BlocksBuilder
+{
+    internal List<BlockDefinition> Blocks { get; } = [];
+
+    /// <summary>Adds a kind of block.</summary>
+    /// <typeparam name="TBlock">A class with the values of the block.</typeparam>
+    /// <param name="label">The label.</param>
+    /// <param name="icon">The name of a Lucide icon.</param>
+    /// <param name="configure">Sets up the fields. Leave out to use every property of the class.</param>
+    public BlocksBuilder Add<TBlock>(string label, string? icon = null, Action<FormBuilder<TBlock>>? configure = null) where TBlock : class
+    {
+        var form = new FormDefinition(FormDefaults.Describe(typeof(TBlock)), typeof(TBlock));
+        configure?.Invoke(new FormBuilder<TBlock>(form, form.Layout));
+        if (form.Fields.Count == 0)
+        {
+            FormDefaults.Fill(form);
+        }
+
+        if (form.Fields.Find(field => field.Kind is FieldKind.Password or FieldKind.Blocks) is { } wrong)
+        {
+            throw new KalvatoConfigurationException($"A block cannot hold a password or other blocks, so '{wrong.Name}' does not fit in '{label}'.");
+        }
+
+        var name = Names.Slug(label);
+        if (Blocks.Exists(block => block.Name == name))
+        {
+            throw new KalvatoConfigurationException($"There are two blocks called '{label}'.");
+        }
+
+        Blocks.Add(new(name, label, icon, form));
         return this;
     }
 }
@@ -203,6 +285,95 @@ public sealed class FieldBuilder<T> : FormBuilder<T> where T : class
 
     /// <summary>Sets the longest text.</summary>
     public FieldBuilder<T> MaxLength(int length) => Set(field => field.MaxLength = length);
+
+    /// <summary>Sets the shortest text.</summary>
+    public FieldBuilder<T> MinLength(int length) => Set(field => field.MinLength = length);
+
+    /// <summary>Sets the distance between two numbers, for example 0.5.</summary>
+    public FieldBuilder<T> Step(decimal step) => Set(field => field.Step = step > 0 ? step : throw new ArgumentOutOfRangeException(nameof(step)));
+
+    /// <summary>Gives the text a fixed shape while the user types.</summary>
+    /// <param name="mask">9 is a digit, a is a letter and * is either. Everything else is filled in by itself, for example "(999) 999-9999".</param>
+    public FieldBuilder<T> Mask(string mask) => Set(field => field.Mask = mask);
+
+    /// <summary>Offers texts while the user types. Any other text is fine too.</summary>
+    public FieldBuilder<T> Suggestions(params string[] texts) => Set(field => field.Suggestions = texts);
+
+    /// <summary>Adds a button that copies the value.</summary>
+    public FieldBuilder<T> Copyable() => Set(field => field.IsCopyable = true);
+
+    /// <summary>Opens the form with the cursor in this field.</summary>
+    public FieldBuilder<T> Focus() => Set(field => field.HasFocus = true);
+
+    /// <summary>Lets the user pick several of the choices. The property holds a list of texts, or one text with commas or JSON.</summary>
+    public FieldBuilder<T> Multiple() => Set(field => field.IsMultiple = true);
+
+    /// <summary>
+    /// A password or key. The stored value is never sent to the browser, and an empty field keeps it. Give a function that turns the text into what is stored.
+    /// </summary>
+    /// <param name="protect">Makes the stored text, for example a hash.</param>
+    /// <example><c>.Field(u => u.PasswordHash).Label("Password").Password(text => hasher.Hash(text))</c></example>
+    public FieldBuilder<T> Password(Func<string, string> protect)
+    {
+        ArgumentNullException.ThrowIfNull(protect);
+        Definition.Protect = protect;
+        return Kind(FieldKind.Password);
+    }
+
+    /// <summary>An email address.</summary>
+    public FieldBuilder<T> Email() => Kind(FieldKind.Email);
+
+    /// <summary>The address of a website.</summary>
+    public FieldBuilder<T> Url() => Kind(FieldKind.Url);
+
+    /// <summary>A phone number.</summary>
+    public FieldBuilder<T> Phone() => Kind(FieldKind.Phone);
+
+    /// <summary>A number that is picked by dragging.</summary>
+    public FieldBuilder<T> Slider(decimal min = 0, decimal max = 100, decimal step = 1)
+    {
+        Range(min, max).Step(step);
+        return Kind(FieldKind.Slider);
+    }
+
+    /// <summary>A number of stars.</summary>
+    public FieldBuilder<T> Rating(int max = 5)
+    {
+        Range(Definition.IsRequired ? 1 : 0, Math.Clamp(max, 2, 10));
+        return Kind(FieldKind.Rating);
+    }
+
+    /// <summary>A month of a year. A date gets the first day, and a text looks like "2026-12".</summary>
+    public FieldBuilder<T> Month() => Kind(FieldKind.Month);
+
+    /// <summary>Several choices that are all visible, for a many-to-many link or a list of texts.</summary>
+    public FieldBuilder<T> CheckboxList(params Choice[] choices)
+    {
+        Definition.Choices = choices.Length > 0 ? choices : Definition.Choices;
+        return Kind(FieldKind.CheckboxList, 0);
+    }
+
+    /// <summary>Uploads several files, in the order the user wants. The property holds a list of names, or one text.</summary>
+    /// <param name="maxMegabytes">The largest size of one file.</param>
+    /// <param name="folder">The folder in the file store.</param>
+    /// <param name="extensions">The allowed extensions, for example ".pdf".</param>
+    public FieldBuilder<T> Files(int maxMegabytes = 10, string? folder = null, params string[] extensions) => Upload(FieldKind.Files, maxMegabytes, folder, extensions).FullWidth();
+
+    /// <summary>Uploads several pictures, in the order the user wants. The property holds a list of names, or one text.</summary>
+    /// <param name="maxMegabytes">The largest size of one picture.</param>
+    /// <param name="folder">The folder in the file store.</param>
+    public FieldBuilder<T> Images(int maxMegabytes = 5, string? folder = null) => Upload(FieldKind.Images, maxMegabytes, folder, []).FullWidth();
+
+    /// <summary>A page that is put together from blocks, such as text, pictures and quotes. The property holds JSON.</summary>
+    /// <example><c>.Field(p => p.Page).Blocks(b => b.Add&lt;Quote>("Quote", "quote").Add&lt;Photo>("Photo", "image", f => f.Field(p => p.File).Image()))</c></example>
+    public FieldBuilder<T> Blocks(Action<BlocksBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        var blocks = new BlocksBuilder();
+        configure(blocks);
+        Definition.Blocks = blocks.Blocks;
+        return Kind(FieldKind.Blocks, 0);
+    }
 
     /// <summary>Several lines of text.</summary>
     public FieldBuilder<T> LongText() => Kind(FieldKind.LongText, 0);
@@ -303,7 +474,7 @@ public sealed class FieldBuilder<T> : FormBuilder<T> where T : class
         return Kind(FieldKind.Custom);
     }
 
-    /// <summary>Sets how many records a repeater can hold.</summary>
+    /// <summary>Sets how many records, files, choices or blocks the field can hold.</summary>
     public FieldBuilder<T> Items(int min = 0, int max = 100) => Set(field => (field.MinItems, field.MaxItems) = (min, max));
 
     private FieldBuilder<T> Upload(FieldKind kind, int maxMegabytes, string? folder, string[] extensions)

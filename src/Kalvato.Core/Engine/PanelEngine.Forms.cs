@@ -87,7 +87,14 @@ public sealed partial class PanelEngine
 
         if (request.Nested is { } nested)
         {
-            var field = form.Find(nested);
+            // The form of a block is called "field:block".
+            var parts = nested.Split(':');
+            var field = form.Find(parts[0]);
+            if (parts.Length == 2 && field?.Blocks.FirstOrDefault(block => block.Name == parts[1]) is { } block && await IsVisibleAsync(view, field, NewState(context, form, null), always: true))
+            {
+                return (view, block.Form, NewState(context, block.Form, null));
+            }
+
             if (field?.Items is null || !await IsVisibleAsync(view, field, NewState(context, form, null), always: true))
             {
                 throw KalvatoException.NotFound("This form does not exist.");
@@ -106,7 +113,7 @@ public sealed partial class PanelEngine
         var sample = Sample(form.Type);
         foreach (var field in form.Fields)
         {
-            if (copyOf is not null && !field.IsUnique && field.Property?.IsKey != true)
+            if (copyOf is not null && !field.IsUnique && field.Property?.IsKey != true && field.Kind != FieldKind.Password)
             {
                 var value = copyOf.GetValueOrDefault(field.Name);
                 state.Write(field.Name, value is IReadOnlyList<RepeaterItem> items ? items.Select(item => item with { Key = null }).ToList() : value);
@@ -125,7 +132,9 @@ public sealed partial class PanelEngine
                 // A class that says "Quantity = 1" already has a default. A plain zero or an empty date says nothing.
                 var value = member.GetValue(sample);
                 var says = value is not null and not "" && (property.Type == typeof(bool) || property.Type.IsEnum || (!property.Type.IsValueType || !value.Equals(Activator.CreateInstance(property.Type))));
-                state.Write(field.Name, says ? value : null);
+                // A slider always points at a number, so it starts at the lowest one.
+                value = says ? value : field is { Kind: FieldKind.Slider, IsRequired: true } && ValueCodec.TryRead(field.Min ?? 0, property, out var lowest) ? lowest : null;
+                state.Write(field.Name, value);
             }
             else if (field.Property is { IsNullable: false } flag && flag.Type == typeof(bool))
             {
@@ -177,14 +186,21 @@ public sealed partial class PanelEngine
                 Currency = field.Currency,
                 Decimals = field.Decimals,
                 Choices = choices,
-                Required = field.IsRequired || field.RequiredWhen?.Invoke(state) == true,
+                Required = (field.IsRequired || field.RequiredWhen?.Invoke(state) == true) && !KeepsSecret(field, state),
                 ReadOnly = await IsLockedAsync(view, field, state),
-                MaxLength = field.MaxLength,
+                MaxLength = field.Kind == FieldKind.Password || field.HoldsTexts || field.Kind == FieldKind.Blocks ? null : field.MaxLength,
+                MinLength = field.MinLength,
+                Step = field.Step,
+                Mask = field.Mask,
+                Suggestions = field.Suggestions.Count > 0 ? field.Suggestions : null,
+                Copyable = field.IsCopyable,
+                Focus = field.HasFocus,
+                Saved = KeepsSecret(field, state),
                 Min = field.Min,
                 Max = field.Max,
                 Span = field.Span,
                 Language = field.Language,
-                Many = field.HoldsMany,
+                Many = field.HoldsMany || field.HoldsTexts,
                 Linked = field.Navigation is not null && field.Kind != FieldKind.Repeater,
                 CreatesIn = field.CanCreate && target is not null && Supports(target, Ability.Create) && await CanAsync(context, target, Ability.Create) ? target.Name : null,
                 Extensions = field.IsUpload ? Extensions(field) : null,
@@ -192,14 +208,32 @@ public sealed partial class PanelEngine
                 Component = field.Component,
                 Utc = field.Property is { IsUtc: true } || field.Property?.Type == typeof(DateTimeOffset),
                 Items = field.Items is null ? null : await DescribeFormAsync(ItemView(view, field), field.Items, NewState(context, field.Items, null)),
-                MinItems = field.Items is null ? null : field.MinItems,
-                MaxItems = field.Items is null ? null : field.MaxItems,
+                Blocks = field.Kind == FieldKind.Blocks ? await DescribeBlocksAsync(view, field, context) : null,
+                Ordered = field.OrderPath is not null,
+                MinItems = HasCount(field) ? field.MinItems : null,
+                MaxItems = HasCount(field) ? field.MaxItems : null,
             });
             values[field.Name] = await ShowAsync(view, field, state.Peek(field.Name), state);
         }
 
         live.UnionWith(state.ReadNames.Where(name => form.Find(name) is not null));
         return new FormSchema { Layout = form.Layout.Only(values.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)), Fields = fields, Values = values, Live = [.. live] };
+    }
+
+    private static bool HasCount(FieldDefinition field) => field.Items is not null || field.HoldsTexts || field.Kind == FieldKind.Blocks;
+
+    /// <summary>True for a password that is already stored. The user can leave the field empty to keep it.</summary>
+    private static bool KeepsSecret(FieldDefinition field, FormState state) => field.Kind == FieldKind.Password && state.Original(field.Name) is not (null or "");
+
+    private async Task<IReadOnlyList<BlockSchema>> DescribeBlocksAsync(ResourceView view, FieldDefinition field, KalvatoContext context)
+    {
+        var blocks = new List<BlockSchema>();
+        foreach (var block in field.Blocks)
+        {
+            blocks.Add(new BlockSchema(block.Name, block.Label, block.Icon, await DescribeFormAsync(view, block.Form, NewState(context, block.Form, null))));
+        }
+
+        return blocks;
     }
 
     /// <summary>Prepares a value for the browser. Values in a repeater follow the same rules as any other value.</summary>
@@ -313,9 +347,19 @@ public sealed partial class PanelEngine
                 throw KalvatoException.Invalid(Text.Get("This form has no field called '{name}'.", ("name", name)));
             }
 
+            if (field.Kind == FieldKind.Password && (json.ValueKind != JsonValueKind.String || json.GetString() is ""))
+            {
+                // An empty password means that it stays as it is.
+                continue;
+            }
+
             string? error;
             object? value;
-            if (field.Kind == FieldKind.Repeater)
+            if (field.Kind == FieldKind.Blocks)
+            {
+                (error, value) = await ReadBlocksAsync(view, field, json, state, errors, prefix);
+            }
+            else if (field.Kind == FieldKind.Repeater)
             {
                 (error, value) = await ReadItemsAsync(view, field, json, state, errors, prefix);
             }
@@ -324,12 +368,12 @@ public sealed partial class PanelEngine
                 error = FieldCodec.Read(field, json, out value);
             }
 
-            if (error is null && field.IsUpload && value is string file && file != state.Original(field.Name) as string)
+            if (error is null && field.IsUpload)
             {
-                var signer = state.Context.Get<Files.IUploadSigner>();
-                value = file.StartsWith(FieldCodec.UploadPrefix, StringComparison.Ordinal)
-                    ? signer.Read(file[FieldCodec.UploadPrefix.Length..], $"{form.Entity.Name}.{field.Name}") : null;
-                error = value is null ? "Upload the file again." : null;
+                var sent = field.HoldsTexts ? FieldCodec.Texts(value) : value is string one ? [one] : [];
+                var files = sent.Select(file => ReadFile(form, field, state, file)).OfType<string>().ToList();
+                error = files.Count < sent.Count ? "Upload the file again." : null;
+                value = field.HoldsTexts ? FieldCodec.StoreTexts(field, files) : files.FirstOrDefault();
             }
 
             if (field.Kind == FieldKind.RichText && value is string html)
@@ -343,6 +387,83 @@ public sealed partial class PanelEngine
             }
 
             state.Write(field.Name, value);
+        }
+    }
+
+    /// <summary>The name of a file that was just uploaded, or that the record already had. Any other name is refused.</summary>
+    private static string? ReadFile(FormDefinition form, FieldDefinition field, FormState state, string file) =>
+        file.StartsWith(FieldCodec.UploadPrefix, StringComparison.Ordinal)
+            ? state.Context.Get<Files.IUploadSigner>().Read(file[FieldCodec.UploadPrefix.Length..], $"{form.Entity.Name}.{field.Name}")
+            : (state.KnownFiles ?? FieldCodec.Texts(field.HoldsTexts ? state.Original(field.Name) : new[] { state.Original(field.Name) as string ?? "" })).Contains(file) ? file : null;
+
+    /// <summary>Every file that the blocks of a field point to.</summary>
+    internal static IReadOnlyList<string> BlockFiles(FieldDefinition field, object? value) =>
+        value is not string text ? []
+        : [.. FieldCodec.ReadBlocks(text).SelectMany(item => field.Blocks.FirstOrDefault(block => block.Name == BlockName(item))?.Form.Fields.Where(child => child.IsUpload)
+            .SelectMany(child => item!["values"]?[child.Name] switch
+            {
+                System.Text.Json.Nodes.JsonArray list => list.Select(file => file?.ToString() ?? ""),
+                { } file => [file.ToString()],
+                null => [],
+            }) ?? []).Where(file => file.Length > 0)];
+
+    internal static string? BlockName(System.Text.Json.Nodes.JsonNode? item) =>
+        item is System.Text.Json.Nodes.JsonObject known && known["type"] is System.Text.Json.Nodes.JsonValue name && name.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>Reads each block with the form of its kind, and stores the result as JSON.</summary>
+    private async Task<(string? Error, object? Value)> ReadBlocksAsync(
+        ResourceView view, FieldDefinition field, JsonElement json, FormState state, Dictionary<string, string[]> errors, string prefix)
+    {
+        if (json.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return (null, field.Property!.IsNullable ? null : "[]");
+        }
+
+        if (json.ValueKind != JsonValueKind.Array || json.GetArrayLength() > 1000)
+        {
+            return ("This list is not valid.", null);
+        }
+
+        var known = BlockFiles(field, state.Original(field.Name));
+        var stored = new List<object>();
+        foreach (var element in json.EnumerateArray())
+        {
+            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty("type", out var type) || field.Blocks.FirstOrDefault(block => block.Name == type.ToString()) is not { } block)
+            {
+                return ("This list is not valid.", null);
+            }
+
+            var child = NewState(state.Context, block.Form, null);
+            child.KnownFiles = known;
+            if (element.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Object)
+            {
+                await ReadValuesAsync(view, block.Form, child, values.EnumerateObject().ToDictionary(item => item.Name, item => item.Value), errors, $"{prefix}{field.Name}.{stored.Count}.");
+            }
+
+            stored.Add(new { type = block.Name, values = block.Form.Fields.ToDictionary(item => item.Name, item => FieldCodec.Write(item, child.Peek(item.Name))) });
+        }
+
+        return (null, stored.Count == 0 && field.Property!.IsNullable ? null : JsonSerializer.Serialize(stored));
+    }
+
+    /// <summary>The values of each stored block, to check them.</summary>
+    private static IEnumerable<(BlockDefinition Block, FormState State)> BlockStates(FieldDefinition field, FormState state)
+    {
+        foreach (var item in state.Peek(field.Name) is string text ? FieldCodec.ReadBlocks(text) : [])
+        {
+            if (field.Blocks.FirstOrDefault(block => block.Name == BlockName(item)) is not { } block)
+            {
+                continue;
+            }
+
+            var child = new FormState(state.Context, block.Form, FormMode.Create, null);
+            foreach (var part in block.Form.Fields)
+            {
+                FieldCodec.Read(part, JsonSerializer.SerializeToElement(item!["values"]?[part.Name]), out var value);
+                child.Write(part.Name, value);
+            }
+
+            yield return (block, child);
         }
     }
 

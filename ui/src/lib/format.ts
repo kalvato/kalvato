@@ -32,6 +32,14 @@ export function formatDateTime(value: string) {
   return isNaN(+date) ? value : dates({ dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
+export function formatMonth(value: string) {
+  const date = new Date(value.slice(0, 7) + '-01T00:00:00')
+  return isNaN(+date) ? value : dates({ month: 'long', year: 'numeric', calendar: 'gregory' }).format(date)
+}
+
+/** The months in the language of the reader. A stored month belongs to this calendar, also where another one is in use. */
+export const monthNames = () => Array.from({ length: 12 }, (_, month) => dates({ month: 'long', calendar: 'gregory' }).format(new Date(2026, month, 1)))
+
 export function formatTime(value: string) {
   const date = new Date('2000-01-01T' + value)
   return isNaN(+date) ? value : dates({ timeStyle: 'short' }).format(date)
@@ -58,6 +66,8 @@ export function formatValue(value: Value, column: Shape): string {
       return formatDateTime(String(value))
     case 'time':
       return formatTime(String(value))
+    case 'month':
+      return formatMonth(String(value))
     default:
       return String(value)
   }

@@ -70,8 +70,21 @@ public sealed partial class PanelEngine
                 throw new KalvatoException(FailureReason.Invalid, "Check the marked fields.", errors);
             }
 
+            Protect(form, state);
             return await StoreAsync(session, view, state, key, recheck: true);
         });
+    }
+
+    /// <summary>Turns new passwords into what is stored. The checks before this saw the text that was typed.</summary>
+    private static void Protect(FormDefinition form, FormState state)
+    {
+        foreach (var field in form.Fields)
+        {
+            if (field.Protect is { } protect && state.Peek(field.Name) is string { Length: > 0 } text && state.HasChanged(field.Name))
+            {
+                state.Write(field.Name, protect(text));
+            }
+        }
     }
 
     /// <summary>Runs an action, or deletes or restores records.</summary>
@@ -211,18 +224,24 @@ public sealed partial class PanelEngine
     }
 
     /// <summary>Checks that a stored file belongs to a value this user can see, and returns its name.</summary>
-    public async Task<string> FileAsync(KalvatoContext context, ResourceView view, string key, string field)
+    /// <param name="context">Who is asking.</param>
+    /// <param name="view">The list that the record belongs to.</param>
+    /// <param name="key">The record.</param>
+    /// <param name="field">The field that holds the file.</param>
+    /// <param name="file">Which file, when the field holds several.</param>
+    public async Task<string> FileAsync(KalvatoContext context, ResourceView view, string key, string field, string? file = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(view);
         var resource = view.Resource;
-        if (resource.Form.Find(field) is not { IsUpload: true, Path: { } path } || !await CanSeeAsync(context, resource.Entity, path))
+        if (resource.Form.Find(field) is not { HoldsFiles: true, Path: { } path } found || !await CanSeeAsync(context, resource.Entity, path))
         {
             throw KalvatoException.NotFound("This file does not exist.");
         }
 
         var row = await FindAsync(context, view, key, [path.Text]);
-        return row[0] as string is { Length: > 0 } name ? name : throw KalvatoException.NotFound("This file does not exist.");
+        var files = found.Kind == FieldKind.Blocks ? BlockFiles(found, row[0]) : found.HoldsTexts ? FieldCodec.Texts(row[0]) : row[0] is string { Length: > 0 } single ? [single] : [];
+        return (file is null || (found.IsUpload && !found.HoldsTexts) ? files.FirstOrDefault() : files.FirstOrDefault(item => item == file)) is { } name ? name : throw KalvatoException.NotFound("This file does not exist.");
     }
 
     /// <summary>Loads every value that a form, a rule or a hook may ask for.</summary>
@@ -284,14 +303,14 @@ public sealed partial class PanelEngine
             return linked.Select(row => ValueCodec.WriteKey(row)).ToList();
         }
 
-        string[] names = [.. field.Items!.Fields.SelectMany(item => item.Writes).Distinct(StringComparer.OrdinalIgnoreCase)];
+        string[] names = [.. field.Items!.Fields.SelectMany(item => item.Writes).Concat(field.OrderPath is { } order ? [order] : []).Distinct(StringComparer.OrdinalIgnoreCase)];
         var rows = await session.ListAsync(
             new EntityQuery(target)
             {
                 Select = [.. target.Key, .. names],
                 Filter = Scope(context, ItemView(view, field).Resource),
                 Via = via,
-                Sort = [.. target.Key.Select(name => new Sort(name))],
+                Sort = [.. field.OrderPath is null ? [] : new[] { new Sort(field.OrderPath) }, .. target.Key.Select(name => new Sort(name))],
                 Take = 1000,
             },
             context.CancellationToken);
@@ -308,7 +327,7 @@ public sealed partial class PanelEngine
     }
 
     private static Dictionary<string, object?> ItemValues(FieldDefinition field, FormState item) =>
-        field.Items!.Fields.SelectMany(child => child.Writes.Append(child.Name)).Distinct(StringComparer.OrdinalIgnoreCase)
+        field.Items!.Fields.SelectMany(child => child.Writes.Append(child.Name)).Concat(field.OrderPath is { } order ? [order] : []).Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(name => name, item.Peek, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The database checks the rules, because a rule can also be about linked records.</summary>
@@ -437,6 +456,15 @@ public sealed partial class PanelEngine
                 continue;
             }
 
+            if (field.Kind == FieldKind.Blocks && !isLocked)
+            {
+                var index = 0;
+                foreach (var (block, item) in BlockStates(field, state))
+                {
+                    await ValidateAsync(session, view, block.Form, item, null, errors, $"{name}.{index++}.");
+                }
+            }
+
             if (field.Kind == FieldKind.Repeater && !isLocked)
             {
                 var items = view.Resource.Entity == form.Entity ? ItemView(view, field) : view;
@@ -505,9 +533,32 @@ public sealed partial class PanelEngine
             return await RunChecksAsync();
         }
 
-        if (value is string text && field.MaxLength is { } length && text.Length > length)
+        if (value is string text)
         {
-            return Text.Get("Use at most {count} characters.", ("count", length));
+            // What is stored for a password has its own length.
+            if (field.MaxLength is { } length && text.Length > length && field.Protect is null)
+            {
+                return field.HoldsTexts || field.Kind == FieldKind.Blocks ? "This is too much to save." : Text.Get("Use at most {count} characters.", ("count", length));
+            }
+
+            if (text.Length < field.MinLength)
+            {
+                return Text.Get("Use at least {count} characters.", ("count", field.MinLength));
+            }
+
+            if (CheckText(field, text) is { } wrong)
+            {
+                return wrong;
+            }
+        }
+
+        if (field.HoldsTexts || field.Kind == FieldKind.Blocks)
+        {
+            var count = field.Kind == FieldKind.Blocks ? FieldCodec.ReadBlocks((string)value!).Count : FieldCodec.Texts(value).Count;
+            if (count < field.MinItems || count > field.MaxItems)
+            {
+                return count < field.MinItems ? Text.Get("Add at least {count}.", ("count", field.MinItems)) : Text.Get("There can be at most {count}.", ("count", field.MaxItems));
+            }
         }
 
         if (value is IConvertible and not string and not bool and not DateTime and not Enum)
@@ -523,13 +574,18 @@ public sealed partial class PanelEngine
             {
                 return Text.Get("Enter {count} or less.", ("count", field.Max));
             }
+
+            if (field.Step is { } step && (number - (field.Min ?? 0)) % step != 0)
+            {
+                return Text.Get("Use steps of {count}.", ("count", step));
+            }
         }
 
-        if (field.Kind is FieldKind.Select or FieldKind.Radio or FieldKind.Buttons && field.Navigation is null
+        if (field.HasChoices && field.Navigation is null
             && (field.ChoicesWhen?.Invoke(state) ?? field.Choices) is { } choices)
         {
-            var picked = ValueCodec.ToJson(value)?.ToString();
-            if (!choices.Any(choice => ValueCodec.ToJson(choice.Value)?.ToString() == picked))
+            var picked = field.HoldsTexts ? FieldCodec.Texts(value).Except(FieldCodec.Texts(state.Original(field.Name))) : [ValueCodec.ToJson(value)?.ToString() ?? ""];
+            if (!picked.All(item => choices.Any(choice => ValueCodec.ToJson(choice.Value)?.ToString() == item)))
             {
                 return "Pick from the list.";
             }
@@ -588,6 +644,29 @@ public sealed partial class PanelEngine
 
             return null;
         }
+    }
+
+    /// <summary>Checks the shape of a text.</summary>
+    private static string? CheckText(FieldDefinition field, string text)
+    {
+        if (field.Mask is { } mask && (text.Length != mask.Length || !text.Zip(mask).All(pair => pair.Second switch
+        {
+            '9' => char.IsAsciiDigit(pair.First),
+            'a' => char.IsLetter(pair.First),
+            '*' => char.IsLetterOrDigit(pair.First),
+            var fixedPart => pair.First == fixedPart,
+        })))
+        {
+            return Text.Get("Use the format {value}.", ("value", mask));
+        }
+
+        return field.Kind switch
+        {
+            FieldKind.Email when !System.Net.Mail.MailAddress.TryCreate(text, out var mail) || mail.Address != text => "Enter an email address.",
+            FieldKind.Url when !Uri.TryCreate(text, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https") => "Enter an address that starts with https://.",
+            FieldKind.Phone when text.Count(char.IsDigit) < 3 || !text.All(letter => char.IsDigit(letter) || " +-().,/#*x".Contains(letter)) => "Enter a phone number.",
+            _ => null,
+        };
     }
 
     /// <summary>The state of each record in a repeater, compared with what is stored.</summary>
@@ -771,9 +850,16 @@ public sealed partial class PanelEngine
             await RemoveAsync(context, session, items, old.Key!, Ability.Delete, Trash.Hide);
         }
 
+        var position = 0;
         foreach (var (key, item) in states)
         {
-            if (key is not null && field.Items!.Fields.TrueForAll(child => FieldCodec.Text(child, item.Peek(child.Name)) == FieldCodec.Text(child, item.Original(child.Name))))
+            position++;
+            if (field.OrderPath is { } order)
+            {
+                item.Write(order, ValueCodec.TryRead(position, field.Navigation!.Target.FindProperty(order)!, out var place) ? place : position);
+            }
+
+            if (key is not null && (field.OrderPath is null || !item.HasChanged(field.OrderPath)) && field.Items!.Fields.TrueForAll(child => FieldCodec.Text(child, item.Peek(child.Name)) == FieldCodec.Text(child, item.Original(child.Name))))
             {
                 continue;
             }
@@ -789,6 +875,12 @@ public sealed partial class PanelEngine
                     whole.Write(child.Name, item.Peek(child.Name));
                 }
             }
+
+            if (field.OrderPath is not null)
+            {
+                whole.Write(field.OrderPath, item.Peek(field.OrderPath));
+            }
+
 
             await StoreAsync(session, items, whole, key, recheck: true);
         }

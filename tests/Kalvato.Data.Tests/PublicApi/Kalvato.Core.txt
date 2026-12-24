@@ -350,6 +350,12 @@ enum Kalvato.Engine.AnswerKind
   Number = 1
   Pie = 4
   Table = 0
+sealed class Kalvato.Engine.BlockSchema : IEquatable<BlockSchema>
+  FormSchema Form { get; init; }
+  new(string Name, string Label, string Icon, FormSchema Form)
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
 sealed class Kalvato.Engine.BulkRequest : IEquatable<BulkRequest>
   IReadOnlyDictionary<string, JsonElement> Values { get; init; }
   IReadOnlyList<string> Keys { get; init; }
@@ -374,18 +380,26 @@ sealed class Kalvato.Engine.ColumnSchema : IEquatable<ColumnSchema>
   DisplayKind Kind { get; init; }
   IReadOnlyList<Choice> Choices { get; init; }
   bool Computed { get; init; }
+  bool Copyable { get; init; }
   bool Editable { get; init; }
   bool Hidden { get; init; }
+  bool Relative { get; init; }
   bool Searchable { get; init; }
   bool Sortable { get; init; }
+  bool Strong { get; init; }
+  bool Wrapped { get; init; }
+  decimal? Max { get; init; }
   int? Decimals { get; init; }
   new(string Name, string Label, DisplayKind Kind, string Type, bool Sortable, bool Searchable, bool Hidden, string Currency, int? Decimals, string Description, IReadOnlyList<Choice> Choices, string LinksTo, bool Computed, bool Editable, string Component)
   string Component { get; init; }
   string Currency { get; init; }
   string Description { get; init; }
+  string Heading { get; init; }
   string Label { get; init; }
   string LinksTo { get; init; }
   string Name { get; init; }
+  string Prefix { get; init; }
+  string Suffix { get; init; }
   string Type { get; init; }
 sealed class Kalvato.Engine.ConditionRequest : IEquatable<ConditionRequest>
   FilterOperator Operator { get; init; }
@@ -414,20 +428,28 @@ sealed class Kalvato.Engine.ExportRequest : IEquatable<ExportRequest>
 sealed class Kalvato.Engine.FieldSchema : IEquatable<FieldSchema>
   FieldKind Kind { get; init; }
   FormSchema Items { get; init; }
+  IReadOnlyList<BlockSchema> Blocks { get; init; }
   IReadOnlyList<Choice> Choices { get; init; }
   IReadOnlyList<string> Extensions { get; init; }
+  IReadOnlyList<string> Suggestions { get; init; }
+  bool Copyable { get; init; }
+  bool Focus { get; init; }
   bool Linked { get; init; }
   bool Many { get; init; }
+  bool Ordered { get; init; }
   bool ReadOnly { get; init; }
   bool Required { get; init; }
+  bool Saved { get; init; }
   bool Utc { get; init; }
   decimal? Max { get; init; }
   decimal? Min { get; init; }
+  decimal? Step { get; init; }
   int Span { get; init; }
   int? Decimals { get; init; }
   int? MaxItems { get; init; }
   int? MaxLength { get; init; }
   int? MinItems { get; init; }
+  int? MinLength { get; init; }
   long? MaxBytes { get; init; }
   new()
   string Component { get; init; }
@@ -436,6 +458,7 @@ sealed class Kalvato.Engine.FieldSchema : IEquatable<FieldSchema>
   string Help { get; init; }
   string Label { get; init; }
   string Language { get; init; }
+  string Mask { get; init; }
   string Name { get; init; }
   string Placeholder { get; init; }
   string Prefix { get; init; }
@@ -632,7 +655,7 @@ sealed class Kalvato.Engine.PanelEngine
   Task<bool> CanShareViewsAsync(KalvatoContext context)
   Task<int> ExportAsync(KalvatoContext context, ResourceView view, ExportRequest request, Stream output, Func<int, Task> progress = null)
   Task<object> WidgetAsync(KalvatoContext context, string dashboardName, string widgetName, PeriodRequest request)
-  Task<string> FileAsync(KalvatoContext context, ResourceView view, string key, string field)
+  Task<string> FileAsync(KalvatoContext context, ResourceView view, string key, string field, string file = null)
   Task<string> SaveAsync(KalvatoContext context, ResourceView view, string key, SaveRequest request)
   bool HasTenants { get; }
   bool KeepsData(KalvatoContext context)
@@ -693,6 +716,7 @@ sealed class Kalvato.Engine.RecordResult : IEquatable<RecordResult>
   IReadOnlyDictionary<string, string> Links { get; init; }
   IReadOnlyDictionary<string, string> Related { get; init; }
   IReadOnlyList<string> Abilities { get; init; }
+  Tone? Tone { get; init; }
   new(string Key, string Title, IReadOnlyDictionary<string, object> Values, IReadOnlyDictionary<string, string> Links, IReadOnlyDictionary<string, string> Related, IReadOnlyList<string> Abilities)
   object Group { get; init; }
   string Key { get; init; }
@@ -865,38 +889,61 @@ sealed class Kalvato.Files.S3Options : IEquatable<S3Options>
   string Prefix { get; init; }
   string Region { get; init; }
   string SecretKey { get; init; }
+sealed class Kalvato.Forms.BlockDefinition : IEquatable<BlockDefinition>
+  FormDefinition Form { get; init; }
+  new(string Name, string Label, string Icon, FormDefinition Form)
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
+sealed class Kalvato.Forms.BlocksBuilder
+  BlocksBuilder Add<TBlock>(string label, string icon = null, Action<FormBuilder<TBlock>> configure = null)
+  new()
 sealed class Kalvato.Forms.FieldBuilder<T> : FormBuilder<T>
+  FieldBuilder<T> Blocks(Action<BlocksBuilder> configure)
   FieldBuilder<T> Buttons()
   FieldBuilder<T> Check(Func<FormState<T>, Task<string>> check)
   FieldBuilder<T> Check(Func<FormState<T>, string> check)
   FieldBuilder<T> Checkbox()
+  FieldBuilder<T> CheckboxList(Choice[] choices)
   FieldBuilder<T> Code(string language = json)
   FieldBuilder<T> Color()
+  FieldBuilder<T> Copyable()
   FieldBuilder<T> Custom(string component)
   FieldBuilder<T> Date()
   FieldBuilder<T> Default(Func<KalvatoContext, object> value)
   FieldBuilder<T> Default(object value)
+  FieldBuilder<T> Email()
   FieldBuilder<T> File(int maxMegabytes = 10, string folder = null, string[] extensions)
+  FieldBuilder<T> Files(int maxMegabytes = 10, string folder = null, string[] extensions)
+  FieldBuilder<T> Focus()
   FieldBuilder<T> FullWidth()
   FieldBuilder<T> Help(string text)
   FieldBuilder<T> Hidden()
   FieldBuilder<T> Image(int maxMegabytes = 5, string folder = null)
+  FieldBuilder<T> Images(int maxMegabytes = 5, string folder = null)
   FieldBuilder<T> Items(int min = 0, int max = 100)
   FieldBuilder<T> KeyValue()
   FieldBuilder<T> Label(string label)
   FieldBuilder<T> LongText()
   FieldBuilder<T> Markdown()
+  FieldBuilder<T> Mask(string mask)
   FieldBuilder<T> MaxLength(int length)
+  FieldBuilder<T> MinLength(int length)
   FieldBuilder<T> Money(string currency)
+  FieldBuilder<T> Month()
+  FieldBuilder<T> Multiple()
   FieldBuilder<T> OnChange(Action<FormState<T>> change)
   FieldBuilder<T> OnChange(Func<FormState<T>, Task> change)
   FieldBuilder<T> OnlyOnCreate()
   FieldBuilder<T> OnlyOnEdit()
   FieldBuilder<T> Options<TTarget>(Func<FormState<T>, Expression<Func<TTarget, bool>>> condition)
+  FieldBuilder<T> Password(Func<string, string> protect)
+  FieldBuilder<T> Phone()
   FieldBuilder<T> Placeholder(string text)
   FieldBuilder<T> Prefix(string text)
   FieldBuilder<T> Radio()
   FieldBuilder<T> Range(decimal? min, decimal? max)
+  FieldBuilder<T> Rating(int max = 5)
   FieldBuilder<T> ReadOnly()
   FieldBuilder<T> ReadOnlyWhen(Func<FormState<T>, bool> condition)
   FieldBuilder<T> Required(bool required = True)
@@ -905,32 +952,43 @@ sealed class Kalvato.Forms.FieldBuilder<T> : FormBuilder<T>
   FieldBuilder<T> Select(Choice[] choices)
   FieldBuilder<T> Select(Func<FormState<T>, IReadOnlyList<Choice>> choices)
   FieldBuilder<T> Select(bool canCreate = False)
+  FieldBuilder<T> Slider(decimal min = 0, decimal max = 100, decimal step = 1)
   FieldBuilder<T> Span(int columns)
+  FieldBuilder<T> Step(decimal step)
   FieldBuilder<T> Suffix(string text)
+  FieldBuilder<T> Suggestions(string[] texts)
   FieldBuilder<T> Tags()
   FieldBuilder<T> Toggle()
   FieldBuilder<T> Unique()
+  FieldBuilder<T> Url()
   FieldBuilder<T> VisibleWhen(Func<FormState<T>, bool> condition)
 sealed class Kalvato.Forms.FieldDefinition
   DataPath Path { get; init; }
   FieldKind Kind { get; set; }
   FormDefinition Items { get; }
   FormMode? Only { get; }
+  IReadOnlyList<BlockDefinition> Blocks { get; }
   IReadOnlyList<Choice> Choices { get; }
   IReadOnlyList<string> Extensions { get; }
+  IReadOnlyList<string> Suggestions { get; }
   NavigationModel Navigation { get; init; }
   PropertyModel Property { get; init; }
   bool CanCreate { get; }
+  bool HasFocus { get; }
+  bool IsCopyable { get; }
+  bool IsMultiple { get; }
   bool IsReadOnly { get; }
   bool IsRequired { get; }
   bool IsUnique { get; }
   decimal? Max { get; }
   decimal? Min { get; }
+  decimal? Step { get; }
   int MaxItems { get; }
   int MinItems { get; }
   int Span { get; }
   int? Decimals { get; }
   int? MaxLength { get; }
+  int? MinLength { get; }
   long MaxBytes { get; }
   new()
   string Component { get; }
@@ -939,44 +997,61 @@ sealed class Kalvato.Forms.FieldDefinition
   string Help { get; }
   string Label { get; set; }
   string Language { get; }
+  string Mask { get; }
   string Name { get; init; }
   string Placeholder { get; }
   string Prefix { get; }
   string Suffix { get; }
 enum Kalvato.Forms.FieldKind
+  Blocks = 33
   Buttons = 8
   Checkbox = 5
+  CheckboxList = 29
   Code = 19
   Color = 18
   Custom = 22
   Date = 9
   DateTime = 10
+  Email = 24
   File = 12
+  Files = 31
   Hidden = 21
   Image = 13
+  Images = 32
   KeyValue = 17
   LongText = 1
   Markdown = 15
   Money = 3
+  Month = 30
   Number = 2
+  Password = 23
+  Phone = 26
   Radio = 7
+  Rating = 28
   Repeater = 20
   RichText = 14
   Select = 4
+  Slider = 27
   Tags = 16
   Text = 0
   Time = 11
   Toggle = 6
+  Url = 25
 class Kalvato.Forms.FormBuilder<T>
   FieldBuilder<T> Field(Expression<Func<T, object>> path)
   FieldBuilder<T> Field(string name)
-  FieldBuilder<T> Repeater<TItem>(Expression<Func<T, IEnumerable<TItem>>> path, Action<FormBuilder<TItem>> configure)
+  FieldBuilder<T> Repeater<TItem>(Expression<Func<T, IEnumerable<TItem>>> path, Action<FormBuilder<TItem>> configure, Expression<Func<TItem, object>> orderBy = null)
   FormBuilder<T> Callout(string text, Tone tone = Info, string title = null, string icon = null)
   FormBuilder<T> Columns(int columns)
+  FormBuilder<T> DateRange(Expression<Func<T, object>> from, Expression<Func<T, object>> to, string label)
+  FormBuilder<T> Divider()
+  FormBuilder<T> Fieldset(string title, Action<FormBuilder<T>> configure, int columns = 2)
   FormBuilder<T> Grid(int columns, Action<FormBuilder<T>> configure)
   FormBuilder<T> Section(string title, Action<FormBuilder<T>> configure, string text = null, string icon = null, int columns = 2, bool collapsed = False)
+  FormBuilder<T> Split(Action<FormBuilder<T>> main, Action<FormBuilder<T>> side)
   FormBuilder<T> Steps(Action<PartsBuilder<T>> configure)
   FormBuilder<T> Tabs(Action<PartsBuilder<T>> configure)
+  FormBuilder<T> Text(string text)
 sealed class Kalvato.Forms.FormDefinition
   EntityModel Entity { get; }
   LayoutNode Layout { get; }
@@ -998,13 +1073,17 @@ sealed class Kalvato.Forms.FormState<T> : FormState
   void Set<TValue>(Expression<Func<T, TValue>> path, TValue value)
 enum Kalvato.Forms.LayoutKind
   Callout = 7
+  Divider = 11
   Field = 0
+  Fieldset = 8
   Grid = 2
   Section = 1
+  Split = 9
   Step = 6
   Steps = 5
   Tab = 4
   Tabs = 3
+  Text = 10
 sealed class Kalvato.Forms.LayoutNode
   LayoutKind Kind { get; init; }
   List<LayoutNode> Children { get; init; }
@@ -1181,63 +1260,91 @@ sealed class Kalvato.Resources.ChoiceAttribute : Attribute
   string Icon { get; set; }
   string Label { get; set; }
 sealed class Kalvato.Resources.ColumnBuilder<T> : TableBuilder<T>
+  ColumnBuilder<T> Ago()
+  ColumnBuilder<T> Avatar()
   ColumnBuilder<T> Badge()
   ColumnBuilder<T> Badge(Choice[] choices)
   ColumnBuilder<T> Color()
+  ColumnBuilder<T> Copyable()
   ColumnBuilder<T> Custom(string component)
   ColumnBuilder<T> Date()
   ColumnBuilder<T> DateTime()
   ColumnBuilder<T> Description(Expression<Func<T, object>> path)
   ColumnBuilder<T> Editable()
   ColumnBuilder<T> File()
+  ColumnBuilder<T> Files()
   ColumnBuilder<T> Hidden()
   ColumnBuilder<T> Icon()
   ColumnBuilder<T> Image()
+  ColumnBuilder<T> Images()
   ColumnBuilder<T> KeyValue()
   ColumnBuilder<T> Label(string label)
   ColumnBuilder<T> Link()
   ColumnBuilder<T> Link(Func<RecordData, string> address, Expression<Func<T, object>>[] needs)
   ColumnBuilder<T> Markdown()
   ColumnBuilder<T> Money(string currency)
+  ColumnBuilder<T> Month()
   ColumnBuilder<T> Number(int decimals = 0)
+  ColumnBuilder<T> Prefix(string text)
+  ColumnBuilder<T> Progress(decimal max = 100)
+  ColumnBuilder<T> Rating(int max = 5)
   ColumnBuilder<T> RichText()
   ColumnBuilder<T> Searchable(bool fromStart = False)
   ColumnBuilder<T> Sortable()
+  ColumnBuilder<T> Strong()
+  ColumnBuilder<T> Suffix(string text)
   ColumnBuilder<T> Tags()
   ColumnBuilder<T> Total(AggregateFunction function = Sum)
+  ColumnBuilder<T> Under(string heading)
   ColumnBuilder<T> VisibleTo(string policy)
+  ColumnBuilder<T> Wrap()
 sealed class Kalvato.Resources.ColumnDefinition
   DataPath Path { get; }
   DisplayKind Kind { get; }
   IReadOnlyList<Choice> Choices { get; }
   List<AggregateFunction> Totals { get; }
+  bool IsCopyable { get; }
   bool IsEditable { get; }
   bool IsHidden { get; }
+  bool IsRelative { get; }
   bool IsSearchable { get; }
   bool IsSortable { get; }
+  bool IsStrong { get; }
+  bool IsWrapped { get; }
   bool SearchesStart { get; }
+  decimal? Max { get; }
   int? Decimals { get; }
   string Component { get; }
   string Currency { get; }
   string DescriptionPath { get; }
+  string Heading { get; }
   string Label { get; }
   string Name { get; }
+  string Prefix { get; }
+  string Suffix { get; }
 enum Kalvato.Resources.DisplayKind
+  Avatar = 21
   Badge = 7
+  Blocks = 25
   Boolean = 6
   Color = 10
   Custom = 18
   Date = 3
   DateTime = 4
   File = 17
+  Files = 23
   Icon = 8
   Image = 9
+  Images = 22
   Json = 12
   KeyValue = 16
   Link = 11
   Markdown = 14
   Money = 2
+  Month = 24
   Number = 1
+  Progress = 19
+  Rating = 20
   RichText = 13
   Tags = 15
   Text = 0
@@ -1359,6 +1466,7 @@ class Kalvato.Resources.TableBuilder<T>
   TableBuilder<T> Filter(string path, string label = null)
   TableBuilder<T> GroupBy(Expression<Func<T, object>> path)
   TableBuilder<T> PageSize(int rows)
+  TableBuilder<T> RowTone(Func<RecordData, Tone?> tone, Expression<Func<T, object>>[] needs)
 sealed class Kalvato.Resources.TableDefinition
   List<ColumnDefinition> Columns { get; }
   List<FilterDefinition> Filters { get; }

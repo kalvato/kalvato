@@ -75,6 +75,9 @@ public sealed record RecordResult(
 {
     /// <summary>The value that the list is grouped by.</summary>
     public object? Group { get; init; }
+
+    /// <summary>The color of the row.</summary>
+    public Resources.Tone? Tone { get; init; }
 }
 
 /// <summary>A record to pick.</summary>

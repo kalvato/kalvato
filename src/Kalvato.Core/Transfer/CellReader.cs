@@ -31,7 +31,7 @@ internal sealed partial class CellReader(DateOrder order, bool decimalComma, Tim
     {
         text = Csv.Unprotect(text).Trim();
         var type = field.Property!.Type;
-        if (field.Kind == FieldKind.Tags)
+        if (field.HoldsTexts)
         {
             return (null, JsonSerializer.SerializeToElement(text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
         }

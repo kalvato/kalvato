@@ -301,6 +301,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
   )
 }
 
+const notLeading: Column['kind'][] = ['image', 'boolean', 'avatar', 'images', 'files', 'progress', 'rating', 'blocks', 'tags', 'color', 'icon']
+
 function Table({ schema, columns, data, state, change, opens, source, menuFor, picked, setPicked }: {
   schema: Schema
   columns: Column[]
@@ -319,7 +321,7 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
   const hasTotals = columns.some((column) => data.totals[column.name])
   const group = state.groupBy ? schema.columns.find((column) => column.name === state.groupBy) : undefined
   // The first column leads to the record, unless it already leads somewhere else.
-  const lead = columns.find((column) => !column.linksTo && column.kind !== 'link' && column.kind !== 'image' && column.kind !== 'boolean') ?? columns[0]
+  const lead = columns.find((column) => !column.linksTo && column.kind !== 'link' && !notLeading.includes(column.kind)) ?? columns[0]
 
   const keys = data.rows.map((row) => row.key)
   const isPicked = (key: string) => !!picked && (picked.all || picked.keys.includes(key))
@@ -352,6 +354,15 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
     <div className="relative overflow-x-auto">
       <table className="w-full border-collapse text-start">
         <thead>
+          {columns.some((column) => column.heading) && (
+            <tr className="border-b border-line">
+              {picked && <td />}
+              {headings(columns).map((heading, index) => heading.text
+                ? <th key={index} scope="colgroup" colSpan={heading.count} className="border-s border-line px-3 pt-2 pb-1 text-start text-xs font-semibold first:border-s-0">{heading.text}</th>
+                : <td key={index} colSpan={heading.count} />)}
+              {hasMenu && <td />}
+            </tr>
+          )}
           <tr className="border-b border-line">
             {picked && (
               <th scope="col" className="w-0 ps-3">
@@ -433,6 +444,14 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
   )
 }
 
+/** Neighbors with the same heading share one cell. */
+const headings = (columns: Column[]) => columns.reduce<{ text?: string; count: number }[]>((list, column) => {
+  const last = list[list.length - 1]
+  if (last && last.text === column.heading) last.count++
+  else list.push({ text: column.heading, count: 1 })
+  return list
+}, [])
+
 const totals = { count: 'Count', sum: 'Sum', average: 'Average', min: 'Lowest', max: 'Highest' } // texts
 
 function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
@@ -449,7 +468,7 @@ function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
   const keys = useStored('keys', 'on')[0] === 'on'
   return (
     <tr
-      className={cx('border-b border-line last:border-b-0', isPicked && 'bg-accent/5', path && 'cursor-pointer hover:bg-hover has-[[data-lead]:focus-visible]:bg-hover')}
+      className={cx('border-b border-line last:border-b-0', record.tone && record.tone !== 'neutral' && `tone-${record.tone} bg-(--tone)/8 shadow-[inset_3px_0_var(--tone)] rtl:shadow-[inset_-3px_0_var(--tone)]`, isPicked && 'bg-accent/5', path && 'cursor-pointer hover:bg-hover has-[[data-lead]:focus-visible]:bg-hover')}
       onKeyDown={(event) => {
         if (event.key !== 'e' || !keys || event.ctrlKey || event.metaKey || event.altKey || !(event.target as Element).matches('[data-lead]')) return
         const edit = record.abilities.includes('update') && menu?.[0]

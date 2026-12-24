@@ -76,7 +76,35 @@ public sealed record ResourceSchema
 /// <summary>Describes a column to the browser.</summary>
 public sealed record ColumnSchema(
     string Name, [property: Translated] string Label, DisplayKind Kind, string Type, bool Sortable, bool Searchable, bool Hidden,
-    string? Currency, int? Decimals, string? Description, IReadOnlyList<Choice>? Choices, string? LinksTo, bool Computed, bool Editable, string? Component);
+    string? Currency, int? Decimals, string? Description, IReadOnlyList<Choice>? Choices, string? LinksTo, bool Computed, bool Editable, string? Component)
+{
+    /// <summary>The number that fills a bar or a row of stars.</summary>
+    public decimal? Max { get; init; }
+
+    /// <summary>True when a date is shown as the time that has passed.</summary>
+    public bool Relative { get; init; }
+
+    /// <summary>True when a button copies the value.</summary>
+    public bool Copyable { get; init; }
+
+    /// <summary>True when a long text is shown completely.</summary>
+    public bool Wrapped { get; init; }
+
+    /// <summary>True when the value stands out.</summary>
+    public bool Strong { get; init; }
+
+    /// <summary>Text before the value.</summary>
+    [Translated]
+    public string? Prefix { get; init; }
+
+    /// <summary>Text after the value.</summary>
+    [Translated]
+    public string? Suffix { get; init; }
+
+    /// <summary>A heading that is shared with the columns beside it.</summary>
+    [Translated]
+    public string? Heading { get; init; }
+}
 
 /// <summary>Describes an action to the browser.</summary>
 public sealed record ActionSchema(string Name, [property: Translated] string Label, string? Icon, Tone Tone, IReadOnlyList<ActionPlace> Places, [property: Translated] string? Confirm, bool HasForm);
@@ -210,7 +238,17 @@ public sealed partial class PanelEngine
             result.Add(new ColumnSchema(
                 column.Name, column.Label, column.Kind, column.Path is null ? "text" : TypeName(column.Path.Type), column.IsSortable, column.IsSearchable, column.IsHidden,
                 column.Currency, column.Decimals, column.DescriptionPath, column.Choices, linksTo, column.Path is null,
-                column.IsEditable && canUpdate && resource.Form.Find(column.Name) is not null, column.Component));
+                column.IsEditable && canUpdate && resource.Form.Find(column.Name) is not null, column.Component)
+            {
+                Max = column.Max,
+                Relative = column.IsRelative,
+                Copyable = column.IsCopyable,
+                Wrapped = column.IsWrapped,
+                Strong = column.IsStrong,
+                Prefix = column.Prefix,
+                Suffix = column.Suffix,
+                Heading = column.Heading,
+            });
         }
 
         return result;

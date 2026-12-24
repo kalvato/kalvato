@@ -277,7 +277,7 @@ public class ReadTests(Databases databases)
 
         var names = session.Engine.Panel.Resources.Select(resource => resource.Name).Order().ToList();
 
-        Assert.Equal(["categories", "customers", "order-lines", "orders", "products", "tags"], names);
+        Assert.Equal(["categories", "customers", "order-lines", "orders", "products", "supplier-contacts", "suppliers", "tags"], names);
         foreach (var name in names)
         {
             var list = await session.ListAsync(name, new() { PageSize = 3, Search = "e" });

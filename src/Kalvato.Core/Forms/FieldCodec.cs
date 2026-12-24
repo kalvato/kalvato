@@ -40,19 +40,27 @@ internal static class FieldCodec
         }
 
         var type = field.Property!.Type;
+        if (field.HoldsTexts)
+        {
+            if (json.ValueKind != JsonValueKind.Array)
+            {
+                return "This value does not fit.";
+            }
+
+            value = StoreTexts(field, [.. json.EnumerateArray().Take(1000).Select(item => item.ToString().Trim()).Where(item => item.Length > 0).Distinct()]);
+            return null;
+        }
+
         switch (field.Kind)
         {
-            case FieldKind.Tags:
-                if (json.ValueKind != JsonValueKind.Array)
+            case FieldKind.Month:
+                if (json.ToString() is not { Length: >= 7 } month
+                    || !DateOnly.TryParseExact(month[..7] + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
                 {
-                    return "This value does not fit.";
+                    return json.ToString().Length == 0 ? null : "Pick a month and a year.";
                 }
 
-                var tags = json.EnumerateArray().Take(1000).Select(item => item.ToString().Trim()).Where(item => item.Length > 0).Distinct().ToList();
-                value = type != typeof(string) ? (type == typeof(string[]) ? tags.ToArray() : type.IsAssignableFrom(typeof(List<string>)) ? tags : Activator.CreateInstance(type, tags))
-                    : tags.Count == 0 && field.Property.IsNullable ? null
-                    : IsJson(field.Property) ? JsonSerializer.Serialize(tags) : string.Join(',', tags.Select(tag => tag.Replace(',', ' ')));
-                return null;
+                return ValueCodec.TryRead(type == typeof(string) ? month[..7] : month[..7] + "-01", field.Property, out value) ? null : "Pick a month and a year.";
 
             case FieldKind.KeyValue:
                 if (json.ValueKind != JsonValueKind.Object)
@@ -83,7 +91,7 @@ internal static class FieldCodec
 
                 if (value is string line)
                 {
-                    line = field.Kind is FieldKind.Text ? line.Trim() : line;
+                    line = field.Kind is FieldKind.Text or FieldKind.Email or FieldKind.Url or FieldKind.Phone ? line.Trim() : line;
                     value = line.Length == 0 ? null : line;
                 }
 
@@ -94,19 +102,52 @@ internal static class FieldCodec
     /// <summary>Turns a stored value into what the control in the browser expects.</summary>
     public static object? Write(FieldDefinition field, object? value) => value switch
     {
-        null => field.HoldsMany || field.Kind == FieldKind.Tags ? Array.Empty<string>() : null,
+        // Not even the stored form of a password leaves the server.
+        _ when field.Kind == FieldKind.Password => null,
+        null => field.HoldsMany || field.HoldsTexts || field.Kind == FieldKind.Blocks ? Array.Empty<string>() : null,
         IReadOnlyList<RepeaterItem> items => items.Select(item => new Dictionary<string, object?>
         {
             ["key"] = item.Key,
             ["values"] = field.Items!.Fields.ToDictionary(child => child.Name, child => Write(child, item.Values.GetValueOrDefault(child.Name))),
         }).ToList(),
-        string text when field.Kind == FieldKind.Tags => ReadTags(text),
+        string text when field.HoldsTexts => ReadTags(text),
+        string text when field.Kind == FieldKind.Blocks => ReadBlocks(text),
         string text when field.Kind == FieldKind.KeyValue => ReadObject(text),
         _ => ValueCodec.ToJson(value),
     };
 
     /// <summary>The JSON text of a value. Two values are the same when their texts are the same.</summary>
-    public static string Text(FieldDefinition field, object? value) => JsonSerializer.Serialize(Write(field, value));
+    public static string Text(FieldDefinition field, object? value) => JsonSerializer.Serialize(field.Kind == FieldKind.Password ? value : Write(field, value));
+
+    /// <summary>The texts in a stored value.</summary>
+    public static IReadOnlyList<string> Texts(object? value) => value switch
+    {
+        null => [],
+        string text => ReadTags(text),
+        IEnumerable<string> list => [.. list],
+        _ => [],
+    };
+
+    /// <summary>Turns texts into what the property holds.</summary>
+    public static object? StoreTexts(FieldDefinition field, List<string> texts)
+    {
+        var type = field.Property!.Type;
+        return type != typeof(string) ? (type == typeof(string[]) ? texts.ToArray() : type.IsAssignableFrom(typeof(List<string>)) ? texts : Activator.CreateInstance(type, texts))
+            : texts.Count == 0 && field.Property.IsNullable ? null
+            : IsJson(field.Property) ? JsonSerializer.Serialize(texts) : string.Join(',', texts.Select(text => text.Replace(',', ' ')));
+    }
+
+    internal static JsonArray ReadBlocks(string text)
+    {
+        try
+        {
+            return JsonNode.Parse(text) as JsonArray ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     internal static IReadOnlyList<string> ReadTags(string text)
     {

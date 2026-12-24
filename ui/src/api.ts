@@ -48,6 +48,7 @@ export type Choice = { value: string | number; label: string; tone: Tone; icon?:
 export type Kind =
   | 'text' | 'number' | 'money' | 'date' | 'dateTime' | 'time' | 'boolean'
   | 'badge' | 'icon' | 'image' | 'color' | 'link' | 'json' | 'richText' | 'markdown' | 'tags' | 'keyValue' | 'file' | 'custom'
+  | 'progress' | 'rating' | 'avatar' | 'images' | 'files' | 'month' | 'blocks'
 export type ValueType = 'text' | 'boolean' | 'date' | 'dateTime' | 'time' | 'integer' | 'number' | 'choice'
 
 export type Column = {
@@ -67,6 +68,15 @@ export type Column = {
   computed: boolean
   editable: boolean
   component?: string
+  max?: number
+  relative?: boolean
+  copyable?: boolean
+  wrapped?: boolean
+  strong?: boolean
+  prefix?: string
+  suffix?: string
+  /** A heading that is shared with the columns beside it. */
+  heading?: string
 }
 
 export type FilterInfo = {
@@ -116,7 +126,7 @@ export type Action = {
 }
 
 export type LayoutNode = {
-  kind: 'field' | 'section' | 'grid' | 'tabs' | 'tab' | 'steps' | 'step' | 'callout'
+  kind: 'field' | 'section' | 'grid' | 'tabs' | 'tab' | 'steps' | 'step' | 'callout' | 'fieldset' | 'split' | 'text' | 'divider'
   field?: string
   title?: string
   text?: string
@@ -130,6 +140,7 @@ export type LayoutNode = {
 export type FieldKind =
   | 'text' | 'longText' | 'number' | 'money' | 'select' | 'checkbox' | 'toggle' | 'radio' | 'buttons' | 'date' | 'dateTime' | 'time'
   | 'file' | 'image' | 'richText' | 'markdown' | 'tags' | 'keyValue' | 'color' | 'code' | 'repeater' | 'hidden' | 'custom'
+  | 'password' | 'email' | 'url' | 'phone' | 'slider' | 'rating' | 'checkboxList' | 'month' | 'files' | 'images' | 'blocks'
 
 export type Field = {
   name: string
@@ -161,7 +172,21 @@ export type Field = {
   items?: FormSchema
   minItems?: number
   maxItems?: number
+  minLength?: number
+  step?: number
+  mask?: string
+  suggestions?: string[]
+  copyable?: boolean
+  focus?: boolean
+  /** A password is stored already. */
+  saved?: boolean
+  blocks?: Block[]
+  /** The rows can be moved. */
+  ordered?: boolean
 }
+
+export type Block = { name: string; label: string; icon?: string; form: FormSchema }
+export type BlockItem = { type: string; values: Values }
 
 export type Values = Record<string, Value>
 export type FormSchema = { layout: LayoutNode; fields: Field[]; values: Values; live: string[] }
@@ -181,6 +206,7 @@ export type RecordData = {
   /** What this person can do with the record. An action is called "action:name". */
   abilities: string[]
   group?: Value
+  tone?: Tone
 }
 
 export type ChangeKind = 'created' | 'updated' | 'deleted' | 'restored' | 'removed'

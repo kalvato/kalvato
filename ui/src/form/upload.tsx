@@ -6,6 +6,14 @@ import { cx, t } from '../lib/text'
 import { Button } from '../ui/parts'
 import type { FormTarget } from './useForm'
 
+/** Sends a file and returns the name that the form saves. */
+export async function sendFile(file: File, field: Field, target: FormTarget, nested?: string) {
+  if (field.maxBytes && file.size > field.maxBytes) throw new Error(t('The file is larger than {count} MB.', { count: Math.round(field.maxBytes / 1024 / 1024) }))
+  const query = new URLSearchParams({ field: field.name, ...(target.id && { key: target.id }), ...(target.action && { action: target.action }), ...(nested && { nested }) })
+  const headers = { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }
+  return (await request<{ value: string }>('POST', `${target.source}/uploads?${query}`, file, undefined, headers)).value
+}
+
 export function UploadInput({ id, field, value, onChange, target, nested, describedBy, invalid }: {
   id: string
   field: Field
@@ -26,13 +34,11 @@ export function UploadInput({ id, field, value, onChange, target, nested, descri
   const send = async (file: File | undefined) => {
     if (!file) return
     setError(undefined)
-    if (field.maxBytes && file.size > field.maxBytes) return setError(t('The file is larger than {count} MB.', { count: Math.round(field.maxBytes / 1024 / 1024) }))
     setBusy(true)
     try {
-      const query = new URLSearchParams({ field: field.name, ...(target.id && { key: target.id }), ...(target.action && { action: target.action }), ...(nested && { nested }) })
-      const result = await request<{ value: string }>('POST', `${target.source}/uploads?${query}`, file, undefined, { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) })
-      setLocal({ value: result.value, name: file.name, url: URL.createObjectURL(file) })
-      onChange(result.value)
+      const stored = await sendFile(file, field, target, nested)
+      setLocal({ value: stored, name: file.name, url: URL.createObjectURL(file) })
+      onChange(stored)
     } catch (problem) {
       setError((problem as Error).message)
     } finally {
@@ -43,7 +49,7 @@ export function UploadInput({ id, field, value, onChange, target, nested, descri
 
   const text = typeof value === 'string' ? value : ''
   const isLocal = local?.value === text
-  const url = !text ? undefined : isLocal ? local!.url : target.id && !nested && !text.startsWith('upload:') ? fileAddress(target.source, target.id, field.name, text) : isAddress(text) ? text : undefined
+  const url = !text ? undefined : isLocal ? local!.url : target.id && nested?.includes(':') && !text.startsWith('upload:') ? fileAddress(target.source, target.id, nested.split(':')[0], text, true) : target.id && !nested && !text.startsWith('upload:') ? fileAddress(target.source, target.id, field.name, text) : isAddress(text) ? text : undefined
   const drop = (event: DragEvent) => {
     event.preventDefault()
     setIsOver(false)

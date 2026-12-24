@@ -83,7 +83,7 @@ test('a customer is added beside the list, edited inline and removed', async ({ 
   await dialog.getByLabel('Name').fill(name)
   await dialog.getByLabel('Email').fill('not an address')
   await dialog.getByRole('button', { name: 'Create' }).click()
-  await expect(dialog.getByText(/valid e-?mail/i)).toBeVisible()
+  await expect(dialog.getByText('Enter an email address.')).toBeVisible()
   await dialog.getByLabel('Email').fill(`t${stamp}@example.com`)
   await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(dialog).toBeHidden()

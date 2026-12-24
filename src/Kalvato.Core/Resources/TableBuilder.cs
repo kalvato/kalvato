@@ -90,6 +90,16 @@ public class TableBuilder<T> where T : class
         return this;
     }
 
+    /// <summary>Gives a row a color, for example for an order that is late.</summary>
+    /// <param name="tone">Returns the color, or null for none.</param>
+    /// <param name="needs">The values that the code reads.</param>
+    public TableBuilder<T> RowTone(Func<RecordData, Tone?> tone, params Expression<Func<T, object?>>[] needs)
+    {
+        Resource.Table.RowTone = tone;
+        Resource.Table.RowNeeds = [.. needs.Select(need => DataPath.Resolve(Resource.Entity, DataPath.FromExpression(need)).Text)];
+        return this;
+    }
+
     /// <summary>Sets the text for an empty list.</summary>
     public TableBuilder<T> Empty(string text)
     {
@@ -137,6 +147,47 @@ public sealed class ColumnBuilder<T> : TableBuilder<T> where T : class
     /// <summary>Shows an amount of money.</summary>
     /// <param name="currency">A three-letter currency code, for example "USD".</param>
     public ColumnBuilder<T> Money(string currency) => Set(column => (column.Kind, column.Currency) = (DisplayKind.Money, currency));
+
+    /// <summary>Shows a number as a bar.</summary>
+    /// <param name="max">The number that fills the bar.</param>
+    public ColumnBuilder<T> Progress(decimal max = 100) => Set(column => (column.Kind, column.Max) = (DisplayKind.Progress, max > 0 ? max : throw new ArgumentOutOfRangeException(nameof(max))));
+
+    /// <summary>Shows a number as stars.</summary>
+    /// <param name="max">The most stars.</param>
+    public ColumnBuilder<T> Rating(int max = 5) => Set(column => (column.Kind, column.Max) = (DisplayKind.Rating, Math.Clamp(max, 2, 10)));
+
+    /// <summary>Shows a small round picture. Without a picture, it shows the first letters of the record's name.</summary>
+    public ColumnBuilder<T> Avatar() => Set(column => column.Kind = DisplayKind.Avatar);
+
+    /// <summary>Shows several pictures. The value holds their names.</summary>
+    public ColumnBuilder<T> Images() => Set(column => column.Kind = DisplayKind.Images);
+
+    /// <summary>Links to several uploaded files.</summary>
+    public ColumnBuilder<T> Files() => Set(column => column.Kind = DisplayKind.Files);
+
+    /// <summary>Shows a month and a year.</summary>
+    public ColumnBuilder<T> Month() => Set(column => column.Kind = DisplayKind.Month);
+
+    /// <summary>Shows how long ago a moment was, for example "3 hours ago". The exact time is in the tooltip.</summary>
+    public ColumnBuilder<T> Ago() => Set(column => (column.Kind, column.IsRelative) = (DisplayKind.DateTime, true));
+
+    /// <summary>Adds a button that copies the value.</summary>
+    public ColumnBuilder<T> Copyable() => Set(column => column.IsCopyable = true);
+
+    /// <summary>Shows a long text completely instead of two lines of it.</summary>
+    public ColumnBuilder<T> Wrap() => Set(column => column.IsWrapped = true);
+
+    /// <summary>Makes the value stand out.</summary>
+    public ColumnBuilder<T> Strong() => Set(column => column.IsStrong = true);
+
+    /// <summary>Shows text before the value.</summary>
+    public ColumnBuilder<T> Prefix(string text) => Set(column => column.Prefix = text);
+
+    /// <summary>Shows text after the value.</summary>
+    public ColumnBuilder<T> Suffix(string text) => Set(column => column.Suffix = text);
+
+    /// <summary>Places the column under a shared heading, together with its neighbors that have the same one.</summary>
+    public ColumnBuilder<T> Under(string heading) => Set(column => column.Heading = heading);
 
     /// <summary>Shows only the date.</summary>
     public ColumnBuilder<T> Date() => Set(column => column.Kind = DisplayKind.Date);

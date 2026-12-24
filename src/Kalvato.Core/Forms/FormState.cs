@@ -37,6 +37,9 @@ public class FormState
 
     internal FormDefinition Form { get; }
 
+    /// <summary>For a block: the files that the whole field already had.</summary>
+    internal IReadOnlyList<string>? KnownFiles { get; set; }
+
     /// <summary>The names that rules have read. The browser asks again when one of them changes.</summary>
     internal IReadOnlyCollection<string> ReadNames => _read;
 

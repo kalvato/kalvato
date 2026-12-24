@@ -17,6 +17,10 @@ public class ShopDb(DbContextOptions<ShopDb> options) : DbContext(options)
 
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
 
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+
+    public DbSet<SupplierContact> SupplierContacts => Set<SupplierContact>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<Customer>().HasIndex(c => c.Email).IsUnique();

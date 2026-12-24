@@ -53,6 +53,9 @@ public class Category
     [Required, MaxLength(80)]
     public string Name { get; set; } = "";
 
+    /// <summary>The place in the menu of the shop.</summary>
+    public int Position { get; set; }
+
     public int? ParentId { get; set; }
 
     public Category? Parent { get; set; }
@@ -151,4 +154,82 @@ public class OrderLine
     public int Quantity { get; set; } = 1;
 
     public decimal UnitPrice { get; set; }
+}
+
+public class Supplier
+{
+    public int Id { get; set; }
+
+    [Required, MaxLength(120)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(300)]
+    public string? Logo { get; set; }
+
+    [MaxLength(200), EmailAddress]
+    public string? Email { get; set; }
+
+    [MaxLength(30), Phone]
+    public string? Phone { get; set; }
+
+    [MaxLength(300), Url]
+    public string? Website { get; set; }
+
+    /// <summary>For example "NL-1234-56".</summary>
+    [MaxLength(10)]
+    public string? TaxNumber { get; set; }
+
+    [MaxLength(60)]
+    public string? City { get; set; }
+
+    /// <summary>The key for the ordering service of the supplier, stored as a hash.</summary>
+    [MaxLength(200)]
+    public string? AccessKey { get; set; }
+
+    [Range(0, 5)]
+    public int? Rating { get; set; }
+
+    /// <summary>How many deliveries out of a hundred arrive on time.</summary>
+    public int OnTime { get; set; }
+
+    [MaxLength(200)]
+    public string? Channels { get; set; }
+
+    [MaxLength(200)]
+    public string? DeliveryDays { get; set; }
+
+    public DateOnly? ReviewMonth { get; set; }
+
+    public DateOnly? ContractFrom { get; set; }
+
+    public DateOnly? ContractTo { get; set; }
+
+    [MaxLength(4000)]
+    public string? Photos { get; set; }
+
+    [MaxLength(4000)]
+    public string? Documents { get; set; }
+
+    public string? Page { get; set; }
+
+    public DateTime? LastOrderAt { get; set; }
+
+    public List<SupplierContact> Contacts { get; set; } = [];
+}
+
+public class SupplierContact
+{
+    public int Id { get; set; }
+
+    public int SupplierId { get; set; }
+
+    public Supplier Supplier { get; set; } = null!;
+
+    public int Position { get; set; }
+
+    [Required, MaxLength(120)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(200), EmailAddress]
+    public string? Email { get; set; }
 }

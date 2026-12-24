@@ -38,9 +38,10 @@ public static class SampleData
         var office = new Category { Name = "Office" };
         Category[] categories =
         [
-            home, office, new() { Name = "Lighting", Parent = home }, new() { Name = "Kitchen", Parent = home },
-            new() { Name = "Desks", Parent = office }, new() { Name = "Chairs", Parent = office },
+            home, office, new() { Name = "Lighting", Parent = home, Position = 1 }, new() { Name = "Kitchen", Parent = home, Position = 2 },
+            new() { Name = "Desks", Parent = office, Position = 1 }, new() { Name = "Chairs", Parent = office, Position = 2 },
         ];
+        (home.Position, office.Position) = (1, 2);
         Tag[] tags = [new() { Name = "New" }, new() { Name = "Sale" }, new() { Name = "Handmade" }, new() { Name = "Recycled" }];
 
         string[] styles = ["Oak", "Linen", "Copper", "Slate", "Birch", "Coral", "Indigo", "Sand"];
@@ -80,6 +81,27 @@ public static class SampleData
             };
         }).ToList();
 
+        string[] makers = ["Northwood Joinery", "Copper and Clay", "Bright Lamps", "Sitwell Chairs", "Harbor Textiles", "Table Mountain Tools", "Lumen Works", "Fjord Furniture"];
+        string[] cities = ["Cape Town", "Oslo", "Berlin", "Porto"];
+        db.AddRange(makers.Select((name, index) => new Supplier
+        {
+            Name = name,
+            Email = $"orders@{name.ToLowerInvariant().Replace(" ", "", StringComparison.Ordinal)}.example",
+            Phone = $"+27 21 555 01{index:00}",
+            Website = $"https://{name.ToLowerInvariant().Replace(" ", "", StringComparison.Ordinal)}.example",
+            TaxNumber = $"ZA-{4100 + (index * 37)}-{10 + index}",
+            City = cities[index % cities.Length],
+            Rating = index == 5 ? null : 2 + (index * 3 % 4),
+            OnTime = 58 + (index * 17 % 42),
+            Channels = index % 2 == 0 ? "email,phone" : "portal",
+            DeliveryDays = index % 3 == 0 ? "monday,thursday" : "tuesday,wednesday,friday",
+            ReviewMonth = new DateOnly(2027, 1 + (index % 6), 1),
+            ContractFrom = new DateOnly(2025, 1 + index, 1),
+            ContractTo = new DateOnly(2027, 1 + index, 1).AddDays(-1),
+            LastOrderAt = LastDay.AddHours(-(5 + (index * index * 31))),
+            Page = """[{"type":"text","values":{"Title":"Who we are","Body":"<p>A family workshop that delivers to shops <strong>every week</strong>.</p>"}},{"type":"quote","values":{"Text":"Good wood needs time.","Name":"The founder"}}]""",
+            Contacts = [new() { Name = "Sales desk", Position = 1, Email = $"sales{index}@example.com" }, new() { Name = "Accounts", Position = 2 }],
+        }));
         db.AddRange(customers);
         db.AddRange(categories);
         db.AddRange(tags);

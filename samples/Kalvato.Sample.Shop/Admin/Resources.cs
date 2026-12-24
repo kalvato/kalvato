@@ -192,6 +192,101 @@ public sealed class CategoryResource : Resource<Category>
             .Column(c => c.Name).Searchable().Sortable()
             .Column(c => c.Parent!.Name).Label("Parent")
             .Column(c => c.Products.Count));
+        r.Form(f => f.Field(c => c.Name).Field(c => c.Parent));
+    }
+}
+
+/// <summary>Shows most kinds of fields and columns in one place.</summary>
+public sealed class SupplierResource : Resource<Supplier>
+{
+    private static readonly Choice[] Channels = [new("email", "Email", Icon: "mail"), new("phone", "Phone", Icon: "phone"), new("portal", "Web portal", Icon: "globe")];
+
+    private static readonly Choice[] Days =
+        [new("monday", "Monday"), new("tuesday", "Tuesday"), new("wednesday", "Wednesday"), new("thursday", "Thursday"), new("friday", "Friday")];
+
+    public override void Configure(ResourceBuilder<Supplier> r)
+    {
+        r.Menu("Catalog").Icon("factory");
+        r.Table(t => t
+            .Column(s => s.Logo).Avatar()
+            .Column(s => s.Name).Searchable().Sortable().Strong().Description(s => s.City)
+            .Column(s => s.Email).Searchable().Copyable().Under("Contact")
+            .Column(s => s.Phone).Under("Contact")
+            .Column(s => s.Rating).Sortable().Under("Quality")
+            .Column(s => s.OnTime).Label("On time").Progress().Sortable().Under("Quality")
+            .Column(s => s.LastOrderAt).Label("Last order").Ago().Sortable()
+            .Column(s => s.Channels).Hidden()
+            .Column(s => s.Photos).Hidden()
+            .RowTone(row => row.Get<int>("OnTime") < 70 ? Tone.Danger : null, s => s.OnTime)
+            .Filter(s => s.City)
+            .Filter(s => s.Rating)
+            .DefaultSort(s => s.Name));
+
+        r.Form(f => f.Tabs(tabs => tabs
+            .Add("Supplier", t => t.Split(
+                main => main
+                    .Field(s => s.Name).MinLength(2).Focus()
+                    .Field(s => s.City).Suggestions("Berlin", "Cape Town", "Oslo", "Porto")
+                    .Field(s => s.Email).Copyable()
+                    .Field(s => s.Phone)
+                    .Field(s => s.Website)
+                    .Field(s => s.TaxNumber).Label("Tax number").Mask("aa-9999-99")
+                    .Repeater(s => s.Contacts, c => c.Field(x => x.Name).Field(x => x.Email), orderBy: c => c.Position),
+                side => side
+                    .Field(s => s.Logo).Image()
+                    .Field(s => s.AccessKey).Label("Access key").MinLength(12).Password(Hash).Help("Only a hash of it is stored.")))
+            .Add("Agreement", t => t
+                .Text("What was agreed, and how well it works out.")
+                .Field(s => s.Rating).Rating()
+                .Field(s => s.OnTime).Label("On time").Slider().Suffix("%")
+                .Divider()
+                .DateRange(s => s.ContractFrom, s => s.ContractTo, "Contract")
+                .Field(s => s.ReviewMonth).Label("Next review").Month()
+                .Field(s => s.Channels).Label("Order by").Select(Channels).Multiple()
+                .Field(s => s.DeliveryDays).Label("Delivery days").CheckboxList(Days))
+            .Add("Files", t => t
+                .Field(s => s.Photos).Images()
+                .Field(s => s.Documents).Files(10, null, ".pdf", ".txt"))
+            .Add("Page", t => t
+                .Field(s => s.Page).Blocks(b => b
+                    .Add<TextBlock>("Text", "text", x => x.Field(y => y.Title).FullWidth().Field(y => y.Body).RichText())
+                    .Add<QuoteBlock>("Quote", "quote", x => x.Field(y => y.Text).Field(y => y.Name))
+                    .Add<PhotoBlock>("Photo", "image", x => x.Field(y => y.File).Image().Field(y => y.Caption))))));
+
+        r.View(v => v
+            .Section("Contact", s => s
+                .Entry(x => x.Logo, e => e.Avatar()).Entry(x => x.Email, e => e.Copyable()).Entry(x => x.Phone).Entry(x => x.Website).Entry(x => x.City).Entry(x => x.TaxNumber))
+            .Section("Agreement", s => s
+                .Entry(x => x.Rating).Entry(x => x.OnTime, e => e.Label("On time").Progress()).Entry(x => x.ReviewMonth, e => e.Label("Next review"))
+                .Entry(x => x.ContractFrom).Entry(x => x.ContractTo).Entry(x => x.LastOrderAt, e => e.Label("Last order").Ago())
+                .Entry(x => x.Channels, e => e.Label("Order by")).Entry(x => x.DeliveryDays))
+            .Section("Page", s => s.Entry(x => x.Page).Entry(x => x.Photos).Entry(x => x.Documents), columns: 1));
+    }
+
+    private static string Hash(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    private sealed class TextBlock
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Title { get; set; } = "";
+
+        public string? Body { get; set; }
+    }
+
+    private sealed class QuoteBlock
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Text { get; set; } = "";
+
+        public string? Name { get; set; }
+    }
+
+    private sealed class PhotoBlock
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        public string File { get; set; } = "";
+
+        public string? Caption { get; set; }
     }
 }
 

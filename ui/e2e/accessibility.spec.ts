@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 const pages = [
   '', '-/dashboards/catalog', 'orders', 'orders/new', 'orders/20', 'orders/20/edit',
-  'products', 'products/new', 'products/00000029-0000-0000-0000-000000000001/edit', 'customers', '-/agents', '-/ask', `-/ask?q=${encodeURIComponent('{"resource":"orders","show":"bar","groupBy":"Status","period":{"path":"PlacedAt","to":"2026-12-31"}}')}`, '../portal',
+  'products', 'products/new', 'products/00000029-0000-0000-0000-000000000001/edit', 'customers', 'suppliers', 'suppliers/1', '-/agents', '-/ask', `-/ask?q=${encodeURIComponent('{"resource":"orders","show":"bar","groupBy":"Status","period":{"path":"PlacedAt","to":"2026-12-31"}}')}`, '../portal',
 ]
 
 for (const path of pages) {
@@ -16,7 +16,7 @@ for (const path of pages) {
 }
 
 // Persian and Arabic run from right to left, and German has the longest words.
-for (const [language, path] of [['fa', ''], ['fa', 'orders'], ['fa', 'orders/20'], ['fa', 'products/new'], ['ar', 'orders'], ['de', ''], ['de', 'orders'], ['de', 'orders/20/edit']]) {
+for (const [language, path] of [['fa', ''], ['fa', 'orders'], ['fa', 'orders/20'], ['fa', 'products/new'], ['fa', 'suppliers'], ['fa', 'suppliers/1'], ['ar', 'orders'], ['de', ''], ['de', 'orders'], ['de', 'orders/20/edit']]) {
   test(`/${path} follows WCAG 2.1 AA in the language ${language}`, async ({ page, context }) => {
     await context.addCookies([{ name: 'kalvato-language', value: language, url: new URL(test.info().project.use.baseURL!).origin }])
     await page.goto(path)
@@ -25,6 +25,19 @@ for (const [language, path] of [['fa', ''], ['fa', 'orders'], ['fa', 'orders/20'
     await expect(page.locator('html')).toHaveAttribute('dir', language === 'de' ? 'ltr' : 'rtl')
     await check(page)
   })
+}
+
+// Every tab of this form shows other kinds of fields.
+for (const language of ['en', 'fa']) {
+  for (const tab of [0, 1, 2, 3]) {
+    test(`Tab ${tab + 1} of a form with every kind of field follows WCAG 2.1 AA in the language ${language}`, async ({ page, context }) => {
+      await context.addCookies([{ name: 'kalvato-language', value: language, url: new URL(test.info().project.use.baseURL!).origin }])
+      await page.goto('suppliers/1/edit')
+      await page.getByRole('tab').nth(tab).click()
+      await page.waitForLoadState('networkidle')
+      await check(page)
+    })
+  }
 }
 
 async function check(page: Page) {

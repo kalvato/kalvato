@@ -74,15 +74,15 @@ internal static class FileApi
     public static async Task<object?> DownloadAsync(PanelRequest request, ResourceView view)
     {
         var http = request.Http;
-        var name = await request.Engine.FileAsync(request.Context, view, request.Route("key"), request.Route("field"));
+        var name = await request.Engine.FileAsync(request.Context, view, request.Route("key"), request.Route("field"), http.Request.Query["file"].ToString() is { Length: > 0 } file ? file : null);
         var content = await Store(http).OpenAsync(name, http.RequestAborted) ?? throw new KalvatoException(FailureReason.NotFound, "This file does not exist.");
 
         // Even if a dangerous file gets in, the browser must not run it as a page of this site.
         http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
         http.Response.Headers.CacheControl = "private, max-age=3600";
         var disposition = new ContentDispositionHeaderValue(FileTypes.CanShow(name) ? "inline" : "attachment");
-        var file = Path.GetFileName(name);
-        disposition.SetHttpFileName(file.Length > 33 && file[32] == '-' ? file[33..] : file);
+        var shown = Path.GetFileName(name);
+        disposition.SetHttpFileName(shown.Length > 33 && shown[32] == '-' ? shown[33..] : shown);
         http.Response.Headers.ContentDisposition = disposition.ToString();
         return Results.Stream(content, FileTypes.ContentType(name));
     }

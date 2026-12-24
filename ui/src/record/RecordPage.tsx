@@ -78,7 +78,7 @@ export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
           node={schema.viewLayout}
           span={(name) => {
             const entry = entries.get(name)
-            const isLong = entry && (['json', 'richText', 'markdown', 'keyValue'].includes(entry.kind) || String(data.values[name] ?? '').length > 120)
+            const isLong = entry && (['json', 'richText', 'markdown', 'keyValue', 'blocks', 'images'].includes(entry.kind) || String(data.values[name] ?? '').length > 120)
             return isLong ? 0 : 1
           }}
           render={(name) => {

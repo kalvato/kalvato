@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, request, type Field, type FormSchema, type Item, type Value, type Values } from '../api'
+import { ApiError, request, type BlockItem, type Field, type FormSchema, type Item, type Value, type Values } from '../api'
 import { t } from '../lib/text'
 
 export type FormTarget = {
@@ -19,6 +19,7 @@ const isEmpty = (value: Value) => value === null || value === undefined || value
 
 /** Leaves out what only the browser uses, such as the mark that keeps new rows apart. */
 function clean(field: Field, value: Value): Value {
+  if (field.kind === 'blocks') return ((value ?? []) as BlockItem[]).map(({ type, values }) => ({ type, values })) as unknown as Value
   if (field.kind !== 'repeater') return value ?? null
   const locked = new Set(field.items!.fields.filter((item) => item.readOnly).map((item) => item.name))
   return ((value ?? []) as unknown as Item[]).map(({ key, values }) => ({
@@ -36,6 +37,10 @@ export function checkField(field: Field, value: Value): string | undefined {
     return count < least ? t('Add at least {count}.', { count: least }) : undefined
   }
   if (isEmpty(value)) return field.required ? t('This field is required.') : undefined
+  if (Array.isArray(value) && field.maxItems !== undefined && value.length > field.maxItems) return t('There can be at most {count}.', { count: field.maxItems })
+  if (Array.isArray(value) && field.minItems && value.length < field.minItems) return t('Add at least {count}.', { count: field.minItems })
+  if (typeof value === 'string' && field.minLength && value.length < field.minLength) return t('Use at least {count} characters.', { count: field.minLength })
+  if (typeof value === 'string' && field.mask && value.length !== field.mask.length) return t('Use the format {value}.', { value: field.mask })
   if (typeof value === 'string' && field.maxLength && value.length > field.maxLength && !value.startsWith('upload:')) return t('Use at most {count} characters.', { count: field.maxLength })
   if (field.kind === 'number' || field.kind === 'money') {
     if (field.min !== undefined && Number(value) < field.min) return t('Enter {count} or more.', { count: field.min })
@@ -48,6 +53,10 @@ export function checkAll(fields: Field[], values: Values, prefix = ''): Errors {
   for (const field of fields) {
     const message = checkField(field, values[field.name])
     if (message) errors[prefix + field.name] = [message]
+    if (field.kind === 'blocks') {
+      ;((values[field.name] ?? []) as BlockItem[]).forEach((item, index) =>
+        Object.assign(errors, checkAll(field.blocks!.find((block) => block.name === item.type)?.form.fields ?? [], item.values, `${prefix}${field.name}.${index}.`)))
+    }
     if (field.kind === 'repeater') {
       ;((values[field.name] ?? []) as unknown as Item[]).forEach((item, index) =>
         Object.assign(errors, checkAll(field.items!.fields, item.values, `${prefix}${field.name}.${index}.`)))

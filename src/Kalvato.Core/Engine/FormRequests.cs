@@ -88,6 +88,13 @@ public sealed record FormSchema
     public required IReadOnlyList<string> Live { get; init; }
 }
 
+/// <summary>A kind of block that can be added to a page.</summary>
+/// <param name="Name">The name that is stored.</param>
+/// <param name="Label">The label.</param>
+/// <param name="Icon">The name of a Lucide icon.</param>
+/// <param name="Form">The fields, with the values of a new block.</param>
+public sealed record BlockSchema(string Name, [property: Translated] string Label, string? Icon, FormSchema Form);
+
 /// <summary>One field as this user may see it.</summary>
 public sealed record FieldSchema
 {
@@ -138,6 +145,27 @@ public sealed record FieldSchema
     /// <summary>The longest text.</summary>
     public int? MaxLength { get; init; }
 
+    /// <summary>The shortest text.</summary>
+    public int? MinLength { get; init; }
+
+    /// <summary>The distance between two numbers.</summary>
+    public decimal? Step { get; init; }
+
+    /// <summary>The shape of the text.</summary>
+    public string? Mask { get; init; }
+
+    /// <summary>Texts to choose from while typing.</summary>
+    public IReadOnlyList<string>? Suggestions { get; init; }
+
+    /// <summary>True when a button copies the value.</summary>
+    public bool Copyable { get; init; }
+
+    /// <summary>True when the form opens with the cursor in this field.</summary>
+    public bool Focus { get; init; }
+
+    /// <summary>True when a password is stored already.</summary>
+    public bool Saved { get; init; }
+
     /// <summary>The lowest number.</summary>
     public decimal? Min { get; init; }
 
@@ -174,9 +202,15 @@ public sealed record FieldSchema
     /// <summary>The form of each record in a repeater.</summary>
     public FormSchema? Items { get; init; }
 
-    /// <summary>The fewest records in a repeater.</summary>
+    /// <summary>The kinds of blocks that can be added.</summary>
+    public IReadOnlyList<BlockSchema>? Blocks { get; init; }
+
+    /// <summary>True when the records of a repeater can be moved up and down.</summary>
+    public bool Ordered { get; init; }
+
+    /// <summary>The fewest records, files or choices.</summary>
     public int? MinItems { get; init; }
 
-    /// <summary>The most records in a repeater.</summary>
+    /// <summary>The most records, files or choices.</summary>
     public int? MaxItems { get; init; }
 }

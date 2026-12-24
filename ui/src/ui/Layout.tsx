@@ -110,6 +110,25 @@ function Part({ node, card }: { node: LayoutNode; card: boolean }) {
           </div>
         </div>
       )
+    case 'fieldset':
+      return (
+        <fieldset className="min-w-0 rounded-xl border border-line px-4 pt-2 pb-4">
+          <legend className="px-1.5 font-medium">{node.title}</legend>
+          <div className="flex flex-col gap-5"><Parts node={node} /></div>
+        </fieldset>
+      )
+    case 'split':
+      return (
+        <div className="@container">
+          <div className="grid gap-x-8 gap-y-5 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            {node.children.map((part, index) => <div key={index} className={cx('flex min-w-0 flex-col gap-5', index > 0 && '@3xl:border-s @3xl:border-line @3xl:ps-8')}><Parts node={part} /></div>)}
+          </div>
+        </div>
+      )
+    case 'text':
+      return <p className="max-w-prose whitespace-pre-line text-muted">{node.text}</p>
+    case 'divider':
+      return <hr className="border-line" />
     default:
       return <Box card={card}><div className="flex flex-col gap-5"><Parts node={node} /></div></Box>
   }

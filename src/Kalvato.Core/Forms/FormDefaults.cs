@@ -87,6 +87,9 @@ internal static class FormDefaults
             : Defaults.IsNumber(property.Type) ? FieldKind.Number
             : property.Type != typeof(string) && typeof(IEnumerable<string>).IsAssignableFrom(property.Type) ? FieldKind.Tags
             : Defaults.IsJson(property) ? FieldKind.Code
+            : member?.GetCustomAttribute<EmailAddressAttribute>() is not null ? FieldKind.Email
+            : member?.GetCustomAttribute<UrlAttribute>() is not null ? FieldKind.Url
+            : member?.GetCustomAttribute<PhoneAttribute>() is not null ? FieldKind.Phone
             : isLong ? FieldKind.LongText
             : FieldKind.Text;
         var range = member?.GetCustomAttribute<RangeAttribute>();

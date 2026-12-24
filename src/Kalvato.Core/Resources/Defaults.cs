@@ -108,6 +108,21 @@ internal static class Defaults
                 throw new KalvatoConfigurationException($"'{field.Name}' on the form of {entity.Name} is a one-to-many link. Use form.Repeater to edit its records.");
             }
 
+            if (field.Kind == FieldKind.Password)
+            {
+                resource.HiddenHistory.Add(field.Path!.Text);
+            }
+
+            if (field.Items?.Fields.Exists(item => item.Kind is FieldKind.Password or FieldKind.Blocks) == true)
+            {
+                throw new KalvatoConfigurationException($"The repeater '{field.Name}' holds a password or blocks. Give {field.Navigation!.Target.Name} its own resource instead.");
+            }
+
+            if (field.Kind == FieldKind.Rating && !IsNumber(field.Property!.Type) || field.Kind == FieldKind.Slider && !IsNumber(field.Property!.Type))
+            {
+                throw new KalvatoConfigurationException($"'{field.Name}' on the form of {entity.Name} is not a number, so it cannot be a slider or a rating.");
+            }
+
             if (field.Items?.Fields.Exists(item => item.HoldsMany) == true)
             {
                 throw new KalvatoConfigurationException($"The repeater '{field.Name}' holds another list. Give {field.Navigation!.Target.Name} its own resource instead.");
@@ -160,10 +175,33 @@ internal static class Defaults
                 FieldKind.File => DisplayKind.File,
                 FieldKind.Image => DisplayKind.Image,
                 FieldKind.Color => DisplayKind.Color,
+                FieldKind.Files => DisplayKind.Files,
+                FieldKind.Images => DisplayKind.Images,
+                FieldKind.Blocks => DisplayKind.Blocks,
+                FieldKind.CheckboxList => DisplayKind.Tags,
+                FieldKind.Select or FieldKind.Buttons when field.IsMultiple => DisplayKind.Tags,
+                FieldKind.Month => DisplayKind.Month,
+                FieldKind.Email or FieldKind.Url or FieldKind.Phone => DisplayKind.Link,
                 _ => column.Kind,
             };
         }
 
+        if (column.Kind == DisplayKind.Date && field.Kind == FieldKind.Month)
+        {
+            column.Kind = DisplayKind.Month;
+        }
+
+        if (column.Kind == DisplayKind.Link && column.Link is null)
+        {
+            column.IsPhone = field.Kind == FieldKind.Phone;
+        }
+
+        if (column.Kind == DisplayKind.Number && field.Kind == FieldKind.Rating)
+        {
+            (column.Kind, column.Max) = (DisplayKind.Rating, field.Max);
+        }
+
+        column.Blocks = field.Blocks;
         if (field.Kind == FieldKind.Money && column.Kind == DisplayKind.Number)
         {
             (column.Kind, column.Currency) = (DisplayKind.Money, field.Currency);
@@ -178,7 +216,7 @@ internal static class Defaults
         var foreignKeys = entity.Navigations.Where(n => n.HoldsForeignKey).SelectMany(n => n.LocalKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var paths = entity.Navigations.Where(n => n.HoldsForeignKey).Select(n => $"{n.Name}.{ResourceDefinition.DefaultTitle(n.Target)}")
             .Prepend(resource.TitlePath)
-            .Concat(entity.Properties.Where(p => !foreignKeys.Contains(p.Name) && p.Type != typeof(byte[]) && !LooksSecret(p.Name)).Select(p => p.Name))
+            .Concat(entity.Properties.Where(p => !foreignKeys.Contains(p.Name) && p.Type != typeof(byte[]) && !IsSecret(resource, p.Name)).Select(p => p.Name))
             .Concat(entity.Navigations.Where(n => n.IsOwned).SelectMany(n => n.Target.Properties.Select(p => $"{n.Name}.{p.Name}")));
         foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -196,7 +234,7 @@ internal static class Defaults
         var paths = new List<string> { resource.TitlePath };
         paths.AddRange(entity.Navigations.Where(n => n.HoldsForeignKey).Select(n => $"{n.Name}.{ResourceDefinition.DefaultTitle(n.Target)}"));
         paths.AddRange(entity.Properties
-            .Where(p => p != resource.SoftDelete && !foreignKeys.Contains(p.Name) && p.Type != typeof(byte[]) && !p.IsConcurrencyToken && !LooksSecret(p.Name))
+            .Where(p => p != resource.SoftDelete && !foreignKeys.Contains(p.Name) && p.Type != typeof(byte[]) && !p.IsConcurrencyToken && !IsSecret(resource, p.Name))
             .OrderBy(p => IsLongText(p) || IsJson(p) ? 1 : 0)
             .Select(p => p.Name));
 
@@ -223,6 +261,8 @@ internal static class Defaults
             }
         }
     }
+
+    private static bool IsSecret(ResourceDefinition resource, string name) => LooksSecret(name) || resource.Form.Find(name)?.Kind == FieldKind.Password;
 
     /// <summary>Passwords and tokens are never shown unless the developer asks for them.</summary>
     public static bool LooksSecret(string name)

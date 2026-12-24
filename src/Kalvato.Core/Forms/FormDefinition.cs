@@ -75,6 +75,39 @@ public enum FieldKind
 
     /// <summary>A control that a plugin registered in the browser.</summary>
     Custom,
+
+    /// <summary>A password or key. The stored value never leaves the server.</summary>
+    Password,
+
+    /// <summary>An email address.</summary>
+    Email,
+
+    /// <summary>The address of a website.</summary>
+    Url,
+
+    /// <summary>A phone number.</summary>
+    Phone,
+
+    /// <summary>A number that is picked by dragging.</summary>
+    Slider,
+
+    /// <summary>A number of stars.</summary>
+    Rating,
+
+    /// <summary>Pick several of a few visible choices.</summary>
+    CheckboxList,
+
+    /// <summary>A month of a year.</summary>
+    Month,
+
+    /// <summary>Upload several files.</summary>
+    Files,
+
+    /// <summary>Upload several pictures.</summary>
+    Images,
+
+    /// <summary>A page that is put together from blocks, stored as JSON.</summary>
+    Blocks,
 }
 
 /// <summary>What a form does.</summary>
@@ -141,6 +174,30 @@ public sealed class FieldDefinition
     /// <summary>The highest allowed number.</summary>
     public decimal? Max { get; internal set; }
 
+    /// <summary>The shortest allowed text.</summary>
+    public int? MinLength { get; internal set; }
+
+    /// <summary>The distance between two numbers that can be picked.</summary>
+    public decimal? Step { get; internal set; }
+
+    /// <summary>The shape of the text: 9 is a digit, a is a letter and * is either.</summary>
+    public string? Mask { get; internal set; }
+
+    /// <summary>Texts to choose from while typing. Any other text is fine too.</summary>
+    public IReadOnlyList<string> Suggestions { get; internal set; } = [];
+
+    /// <summary>True when a button copies the value.</summary>
+    public bool IsCopyable { get; internal set; }
+
+    /// <summary>True when the form opens with the cursor in this field.</summary>
+    public bool HasFocus { get; internal set; }
+
+    /// <summary>True when several of the choices can be picked.</summary>
+    public bool IsMultiple { get; internal set; }
+
+    /// <summary>The kinds of blocks that can be added.</summary>
+    public IReadOnlyList<BlockDefinition> Blocks { get; internal set; } = [];
+
     /// <summary>True when no other record may have the same value.</summary>
     public bool IsUnique { get; internal set; }
 
@@ -196,13 +253,35 @@ public sealed class FieldDefinition
 
     internal List<Func<FormState, Task<string?>>> Checks { get; } = [];
 
+    /// <summary>Turns a password into what is stored.</summary>
+    internal Func<string, string>? Protect { get; set; }
+
+    /// <summary>The property of an inner record that keeps the order of a repeater.</summary>
+    internal string? OrderPath { get; set; }
+
+    /// <summary>True when the property holds a list of texts.</summary>
+    internal bool HoldsTexts => Property is not null && Kind is not (FieldKind.Blocks or FieldKind.KeyValue or FieldKind.Code or FieldKind.Custom)
+        && (IsMultiple || Kind is FieldKind.Tags or FieldKind.CheckboxList or FieldKind.Files or FieldKind.Images);
+
+    internal bool HasChoices => Kind is FieldKind.Select or FieldKind.Radio or FieldKind.Buttons or FieldKind.CheckboxList;
+
     internal bool HoldsMany => Navigation is { Kind: not NavigationKind.Reference };
 
-    internal bool IsUpload => Kind is FieldKind.File or FieldKind.Image;
+    internal bool IsUpload => Kind is FieldKind.File or FieldKind.Image or FieldKind.Files or FieldKind.Images;
+
+    /// <summary>True when stored files can be opened through this field.</summary>
+    internal bool HoldsFiles => IsUpload || Blocks.Any(block => block.Form.Fields.Exists(item => item.IsUpload));
 
     /// <summary>The properties that the field writes on its own entity.</summary>
     internal IReadOnlyList<string> Writes => Property is not null ? [Path!.Text] : Navigation is { HoldsForeignKey: true } ? Navigation.LocalKey : [];
 }
+
+/// <summary>A kind of block in a <see cref="FieldKind.Blocks"/> field.</summary>
+/// <param name="Name">The name that is stored.</param>
+/// <param name="Label">The label.</param>
+/// <param name="Icon">The name of a Lucide icon.</param>
+/// <param name="Form">The fields of the block.</param>
+public sealed record BlockDefinition(string Name, [property: Translated] string Label, string? Icon, FormDefinition Form);
 
 /// <summary>What a part of a form or record page is.</summary>
 public enum LayoutKind
@@ -230,6 +309,18 @@ public enum LayoutKind
 
     /// <summary>A highlighted message.</summary>
     Callout,
+
+    /// <summary>Fields that belong together, with a small title and a border.</summary>
+    Fieldset,
+
+    /// <summary>A wide part with a narrow part beside it.</summary>
+    Split,
+
+    /// <summary>Plain text between the fields.</summary>
+    Text,
+
+    /// <summary>A line between two parts.</summary>
+    Divider,
 }
 
 /// <summary>One part of a form or record page.</summary>
@@ -275,7 +366,7 @@ public sealed class LayoutNode
         Tone = Tone,
         Columns = Columns,
         Collapsed = Collapsed,
-        Children = [.. Children.Where(child => child.Kind == LayoutKind.Callout || child.All.Any(node => node.Field is not null && fields.Contains(node.Field))).Select(child => child.Only(fields))],
+        Children = [.. Children.Where(child => child.Kind is LayoutKind.Callout or LayoutKind.Text or LayoutKind.Divider || child.All.Any(node => node.Field is not null && fields.Contains(node.Field))).Select(child => child.Only(fields))],
     };
 
     internal IEnumerable<LayoutNode> All => Children.SelectMany(child => child.All).Prepend(this);

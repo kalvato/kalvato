@@ -263,6 +263,10 @@ public sealed class TableDefinition
 
     /// <summary>Text for an empty list.</summary>
     public string? EmptyText { get; internal set; }
+
+    internal Func<RecordData, Tone?>? RowTone { get; set; }
+
+    internal IReadOnlyList<string> RowNeeds { get; set; } = [];
 }
 
 /// <summary>How a value is shown.</summary>
@@ -324,6 +328,27 @@ public enum DisplayKind
 
     /// <summary>A display that a plugin registered in the browser.</summary>
     Custom,
+
+    /// <summary>A number as a bar.</summary>
+    Progress,
+
+    /// <summary>A number as stars.</summary>
+    Rating,
+
+    /// <summary>A small round picture, or the first letters of the record's name.</summary>
+    Avatar,
+
+    /// <summary>Several pictures.</summary>
+    Images,
+
+    /// <summary>Several uploaded files.</summary>
+    Files,
+
+    /// <summary>A month and a year.</summary>
+    Month,
+
+    /// <summary>A page that is put together from blocks.</summary>
+    Blocks,
 }
 
 /// <summary>One column of a list.</summary>
@@ -379,6 +404,36 @@ public sealed class ColumnDefinition
 
     /// <summary>The name of a display that a plugin registered in the browser.</summary>
     public string? Component { get; internal set; }
+
+    /// <summary>The number that fills a progress bar or a row of stars.</summary>
+    public decimal? Max { get; internal set; }
+
+    /// <summary>True when a date is shown as the time that has passed.</summary>
+    public bool IsRelative { get; internal set; }
+
+    /// <summary>True when a button copies the value.</summary>
+    public bool IsCopyable { get; internal set; }
+
+    /// <summary>True when a long text is shown completely.</summary>
+    public bool IsWrapped { get; internal set; }
+
+    /// <summary>True when the value stands out.</summary>
+    public bool IsStrong { get; internal set; }
+
+    /// <summary>Text before the value.</summary>
+    public string? Prefix { get; internal set; }
+
+    /// <summary>Text after the value.</summary>
+    public string? Suffix { get; internal set; }
+
+    /// <summary>A shared heading above this column and its neighbors.</summary>
+    public string? Heading { get; internal set; }
+
+    /// <summary>True when the link of the value starts a call.</summary>
+    internal bool IsPhone { get; set; }
+
+    /// <summary>The kinds of blocks in the value.</summary>
+    internal IReadOnlyList<Forms.BlockDefinition> Blocks { get; set; } = [];
 
     internal Func<RecordData, object?>? Compute { get; init; }
 

@@ -495,7 +495,7 @@ public sealed partial class PanelEngine
         return fields;
     }
 
-    private static bool CanImport(FieldDefinition field) => !field.HoldsMany && !field.IsUpload && field.Kind != FieldKind.Repeater && (field.Navigation is not null || field.Property is not null);
+    private static bool CanImport(FieldDefinition field) => !field.HoldsMany && !field.IsUpload && field.Kind is not (FieldKind.Repeater or FieldKind.Blocks or FieldKind.Password) && (field.Navigation is not null || field.Property is not null);
 
     /// <summary>A resource whose form needs something that a file cannot hold, such as a picture, cannot be imported.</summary>
     private static bool CanImport(ResourceDefinition resource) =>
@@ -518,7 +518,7 @@ public sealed partial class PanelEngine
         DateTime { Kind: DateTimeKind.Utc } utc => TimeZoneInfo.ConvertTimeFromUtc(utc, zone),
         DateTimeOffset moment => TimeZoneInfo.ConvertTime(moment, zone).DateTime,
         string html when column.Kind == DisplayKind.RichText => WebUtility.HtmlDecode(Tag().Replace(Break().Replace(html, "\n"), "")).Trim(),
-        string tags when column.Kind == DisplayKind.Tags => string.Join(", ", FieldCodec.ReadTags(tags)),
+        string tags when column.Kind is DisplayKind.Tags or DisplayKind.Files or DisplayKind.Images => string.Join(", ", FieldCodec.ReadTags(tags)),
         string or byte[] => value,
         System.Collections.IEnumerable list => string.Join(", ", list.Cast<object?>().Select(item => ValueCodec.ToJson(item)?.ToString())),
         _ => value,

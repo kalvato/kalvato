@@ -1,7 +1,8 @@
 import { Bold, ChevronDown, Copy, Eye, Italic, Link, List, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { request, type Choice, type Field, type FormSchema, type Item, type Value, type Values } from '../api'
+import { request, type BlockItem, type Choice, type Field, type FormSchema, type Item, type Value, type Values } from '../api'
 import { formatValue } from '../lib/format'
+import { fileName } from '../lib/files'
 import { cx, t } from '../lib/text'
 import { Layout } from '../ui/Layout'
 import { Picker, useNames } from '../ui/Picker'
@@ -10,6 +11,7 @@ import { useControl, type ControlProps } from '../plugins'
 import { UploadInput } from './upload'
 import { toast } from '../ui/toast'
 import { same, type Errors, type FormTarget } from './useForm'
+import { CheckboxListInput, CopyButton, FilesInput, moved, MonthInput, PasswordInput, RatingInput, Slim, SliderInput, TextInput, useOrder } from './inputs'
 
 const RichText = lazy(() => import('./RichText'))
 const CodeInput = lazy(() => import('./CodeInput'))
@@ -28,6 +30,13 @@ export type FieldContext = {
 
 type Props = { field: Field; value: Value; onChange: (value: Value) => void; error?: string; errors: Errors; context: FieldContext; prefix?: string; bare?: boolean }
 
+const takeFocus = (box: HTMLElement | null) => {
+  // Only the first time, so that typing somewhere else is never interrupted.
+  if (!box || box.dataset.focused) return
+  box.dataset.focused = 'true'
+  box.querySelector<HTMLElement>('input, textarea, select, button')?.focus()
+}
+
 /** One field with its label, help and message. */
 export function FieldInput(props: Props) {
   const { field, error, bare } = props
@@ -36,10 +45,13 @@ export function FieldInput(props: Props) {
   const described = [error && `${id}-error`, field.help && `${id}-help`].filter(Boolean).join(' ') || undefined
   const isInline = field.kind === 'checkbox' || field.kind === 'toggle'
   const isGroup = field.kind === 'radio' || field.kind === 'buttons' || field.kind === 'repeater' || field.kind === 'keyValue'
+    || field.kind === 'rating' || field.kind === 'checkboxList' || field.kind === 'blocks'
   const mark = field.required && !field.readOnly && !isInline ? <span aria-hidden className="text-danger"> *</span> : null
-  const control = <Control {...props} id={id} describedBy={described} />
+  const copies = field.copyable && ['string', 'number'].includes(typeof props.value) && props.value !== ''
+  const input = <Control {...props} id={id} describedBy={described} />
+  const control = field.copyable ? <Slim><div>{input}</div>{copies && <CopyButton value={String(props.value)} label={field.label} />}</Slim> : input
   return (
-    <div data-field={(props.prefix ?? '') + field.name} role={isGroup ? 'group' : undefined} aria-labelledby={isGroup ? `${id}-label` : undefined}>
+    <div ref={field.focus ? takeFocus : undefined} data-field={(props.prefix ?? '') + field.name} role={isGroup ? 'group' : undefined} aria-labelledby={isGroup ? `${id}-label` : undefined}>
       {isInline ? (
         <div className="flex min-h-9 items-center gap-3">
           {control}
@@ -72,10 +84,33 @@ function Control({ field, value, onChange, error, errors, context, prefix = '', 
     case 'money':
       return (
         <Affix before={field.prefix ?? (field.kind === 'money' ? field.currency : undefined)} after={field.suffix}>
-          <input {...common} type="number" inputMode="decimal" step={field.type === 'integer' ? 1 : 'any'} min={field.min} max={field.max} placeholder={field.placeholder} value={text} onChange={(event) => onChange(event.target.value)} className="field tabular-nums" />
+          <input {...common} type="number" inputMode="decimal" step={field.step ?? (field.type === 'integer' ? 1 : 'any')} min={field.min} max={field.max} placeholder={field.placeholder} value={text} onChange={(event) => onChange(event.target.value)} className="field tabular-nums" />
         </Affix>
       )
+    case 'password':
+      return <PasswordInput {...{ field, common, onChange }} value={text} />
+    case 'slider':
+      return <SliderInput {...{ field, common, value, onChange }} />
+    case 'rating':
+      return <RatingInput {...{ field, value, onChange, describedBy }} />
+    case 'month':
+      return <MonthInput {...{ field, common, onChange }} value={text} />
+    case 'files':
+    case 'images':
+      return <FilesInput {...{ id, field, onChange, describedBy }} value={(value ?? []) as string[]} target={context.target} nested={context.nested} invalid={!!error} />
+    case 'blocks':
+      return <BlocksInput field={field} value={(value ?? []) as unknown as BlockItem[]} onChange={(items) => onChange(items as unknown as Value)} errors={errors} context={context} prefix={prefix} />
+    case 'checkboxList':
+      return (
+        <CheckboxListInput
+          {...{ field, onChange, describedBy }}
+          value={(value ?? []) as string[]}
+          source={`${context.target.source}/form/options`}
+          body={{ key: context.target.id, action: context.target.action, nested: context.nested, field: field.name, values: context.isLive ? context.values : undefined }}
+        />
+      )
     case 'select':
+      if (field.many && !field.linked) return <ManyInput field={field} value={(value ?? []) as string[]} onChange={onChange} {...{ id, describedBy, invalid: !!error }} />
       return field.linked ? <LinkInput field={field} value={value} onChange={onChange} context={context} {...{ id, describedBy, invalid: !!error }} />
         : (
           <span className="relative block">
@@ -95,6 +130,7 @@ function Control({ field, value, onChange, error, errors, context, prefix = '', 
       )
     case 'radio':
     case 'buttons':
+      if (field.many) return <CheckboxListInput {...{ field, onChange, describedBy }} value={(value ?? []) as string[]} source="" body={{}} />
       return <ChoiceInput field={field} value={text} onChange={onChange} describedBy={describedBy} />
     case 'date':
       return <input {...common} type="date" value={text.slice(0, 10)} onChange={(event) => onChange(event.target.value || null)} className="field" />
@@ -127,7 +163,7 @@ function Control({ field, value, onChange, error, errors, context, prefix = '', 
     default:
       return (
         <Affix before={field.prefix} after={field.suffix}>
-          <input {...common} type="text" autoComplete="off" placeholder={field.placeholder} value={text} onChange={(event) => onChange(event.target.value)} className="field" />
+          <TextInput {...{ field, common, onChange }} value={text} />
         </Affix>
       )
   }
@@ -166,6 +202,31 @@ function ChoiceInput({ field, value, onChange, describedBy }: { field: Field; va
         </label>
       ))}
     </div>
+  )
+}
+
+/** Picks several of a fixed list of choices. */
+function ManyInput({ field, value, onChange, id, describedBy, invalid }: { field: Field; value: string[]; onChange: (value: Value) => void; id: string; describedBy?: string; invalid: boolean }) {
+  const options = (field.choices ?? []).map((choice) => ({ value: String(choice.value), label: choice.label }))
+  return (
+    <Popover
+      id={id}
+      disabled={field.readOnly}
+      describedBy={describedBy}
+      invalid={invalid}
+      className="field justify-start! border-control! text-start font-normal! whitespace-normal!"
+      button={(
+        <>
+          <span className="flex min-w-0 flex-1 flex-wrap gap-1">
+            {value.length === 0 ? <span className="text-muted">{field.placeholder ?? t('Pick')}</span>
+              : value.map((key) => <span key={key} className="token">{options.find((option) => option.value === key)?.label ?? key}</span>)}
+          </span>
+          <ChevronDown aria-hidden className="size-4 shrink-0 text-muted" />
+        </>
+      )}
+    >
+      {() => <div className="p-2"><Picker autoFocus multiple label={field.label} options={options} value={value} onChange={onChange} /></div>}
+    </Popover>
   )
 }
 
@@ -315,6 +376,105 @@ function KeyValueInput({ value, onChange, disabled }: { value: Record<string, Va
   )
 }
 
+/** A page that is put together from parts of different kinds. */
+function BlocksInput({ field, value, onChange, errors, context, prefix }: {
+  field: Field; value: BlockItem[]; onChange: (value: BlockItem[]) => void; errors: Errors; context: FieldContext; prefix: string
+}) {
+  const marks = useRef(new WeakMap<object, string>())
+  const markOf = (item: BlockItem) => {
+    if (!marks.current.has(item.values)) marks.current.set(item.values, `block${nextRow++}`)
+    return marks.current.get(item.values)!
+  }
+  const [closed, setClosed] = useState<string[]>([])
+  const order = useOrder(value.length, (from, to) => onChange(moved(value, from, to)))
+  const latest = useRef(value)
+  useEffect(() => void (latest.current = value), [value])
+  const [states, setStates] = useState<Record<string, FormSchema>>({})
+  const set = (index: number, name: string, next: Value) => {
+    const item = value[index]
+    const mark = markOf(item)
+    const values = { ...item.values, [name]: next }
+    marks.current.set(values, mark)
+    onChange(value.with(index, { ...item, values }))
+    if (field.blocks!.find((block) => block.name === item.type)?.form.live.includes(name)) void ask(mark, item.type, name, values)
+  }
+  const ask = async (mark: string, type: string, changed: string, sent: Values) => {
+    const { target } = context
+    const next = await request<FormSchema>('POST', `${target.source}/form`, { key: target.id, action: target.action, nested: `${field.name}:${type}`, values: sent, changed })
+      .catch((error: Error) => void toast(error.message, 'danger'))
+    const index = latest.current.findIndex((item) => markOf(item) === mark)
+    if (!next || index < 0) return
+    const current = latest.current[index]
+    if (!same(current.values[changed], sent[changed])) return
+    const values = { ...current.values }
+    for (const [name, item] of Object.entries(next.values)) if (name !== changed && same(values[name], sent[name])) values[name] = item
+    marks.current.set(values, mark)
+    setStates((old) => ({ ...old, [mark]: next }))
+    onChange(latest.current.with(index, { ...current, values }))
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {value.map((item, index) => {
+        const block = field.blocks?.find((block) => block.name === item.type)
+        if (!block) return null
+        const mark = markOf(item)
+        const form = states[mark] ?? block.form
+        const isOpen = !closed.includes(mark)
+        const name = `${block.label} ${index + 1}`
+        const path = `${prefix}${field.name}.${index}.`
+        return (
+          <section key={mark} aria-label={name} {...order.row(index)} className={cx('rounded-xl border bg-surface', order.over === index ? 'border-accent' : 'border-line')}>
+            <header className={cx('flex items-center gap-1 px-2 py-1', isOpen && 'border-b border-line')}>
+              {!field.readOnly && order.handle(index)}
+              <button type="button" aria-expanded={isOpen} onClick={() => setClosed(isOpen ? [...closed, mark] : closed.filter((other) => other !== mark))} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-start font-medium">
+                {block.icon && <Icon name={block.icon} className="text-muted" />}{block.label}
+                <ChevronDown aria-hidden className={cx('size-4 text-muted transition-transform', isOpen && 'rotate-180')} />
+              </button>
+              {!field.readOnly && (
+                <>
+                  {order.buttons(index, name)}
+                  <Button look="quiet" square aria-label={t('Remove {name}', { name })} onClick={() => onChange(value.toSpliced(index, 1))}><Trash2 aria-hidden className="size-4" /></Button>
+                </>
+              )}
+            </header>
+            {isOpen && (
+              <div className="p-4">
+                <Layout
+                  node={form.layout}
+                  span={(child) => form.fields.find((other) => other.name === child)?.span ?? 1}
+                  render={(child) => {
+                    const part = form.fields.find((other) => other.name === child)
+                    return part && (
+                      <FieldInput
+                        field={field.readOnly ? { ...part, readOnly: true } : part}
+                        value={item.values[child]}
+                        onChange={(next) => set(index, child, next)}
+                        error={errors[path + child]?.[0]}
+                        errors={errors}
+                        prefix={path}
+                        context={{ ...context, nested: `${field.name}:${item.type}`, values: item.values, isLive: form.live.length > 0 }}
+                      />
+                    )
+                  }}
+                />
+              </div>
+            )}
+          </section>
+        )
+      })}
+      {!field.readOnly && value.length < (field.maxItems ?? 100) && (
+        <div role="group" aria-label={t('Add a block')} className="flex flex-wrap gap-2 rounded-xl border border-dashed border-control p-3">
+          {field.blocks?.map((block) => (
+            <Button key={block.name} onClick={() => onChange([...value, { type: block.name, values: { ...block.form.values } }])}>
+              {block.icon ? <Icon name={block.icon} /> : <Plus aria-hidden className="size-4" />}{block.label}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 let nextRow = 1
 
 /** Linked records that are edited inside the form. Simple ones become a table, longer ones become boxes. */
@@ -356,7 +516,7 @@ function RepeaterInput({ field, value, onChange, errors, context, prefix }: {
   }
   const add = (values: Values = form.values) => onChange([...value, { values: { ...values } }])
   const fields = form.fields.filter((item) => item.kind !== 'hidden')
-  const isTable = fields.length <= 5 && fields.every((item) => !['longText', 'richText', 'markdown', 'code', 'keyValue', 'file', 'image', 'radio', 'buttons'].includes(item.kind))
+  const isTable = fields.length <= 5 && fields.every((item) => !['longText', 'richText', 'markdown', 'code', 'keyValue', 'file', 'image', 'radio', 'buttons', 'files', 'images', 'checkboxList', 'rating', 'slider', 'month', 'password'].includes(item.kind))
   const canAdd = !field.readOnly && value.length < (field.maxItems ?? 100)
 
   const input = (item: Item, index: number, child: Field, bare: boolean) => {
@@ -376,8 +536,10 @@ function RepeaterInput({ field, value, onChange, errors, context, prefix }: {
       />
     )
   }
+  const order = useOrder(value.length, (from, to) => onChange(moved(value, from, to)))
   const tools = (item: Item, index: number) => !field.readOnly && (
     <span className="flex">
+      {field.ordered && <>{order.handle(index)}{order.buttons(index, t('row {number}', { number: index + 1 }))}</>}
       <Button look="quiet" square aria-label={t('Copy row {number}', { number: index + 1 })} disabled={!canAdd} onClick={() => add(item.values)}><Copy aria-hidden className="size-4" /></Button>
       <Button look="quiet" square aria-label={t('Remove row {number}', { number: index + 1 })} onClick={() => onChange(value.toSpliced(index, 1))}><Trash2 aria-hidden className="size-4" /></Button>
     </span>
@@ -396,7 +558,7 @@ function RepeaterInput({ field, value, onChange, errors, context, prefix }: {
             </thead>
             <tbody>
               {value.map((item, index) => (
-                <tr key={markOf(item)} className="border-b border-line align-top last:border-0">
+                <tr key={markOf(item)} {...order.row(index)} className={cx('border-b align-top last:border-0', order.over === index && field.ordered ? 'border-accent' : 'border-line')}>
                   {fields.map((child) => <td key={child.name} className={cx('px-2 py-2', child.linked ? 'min-w-52' : 'min-w-28')}>{input(item, index, child, true)}</td>)}
                   <td className="py-2 pe-2">{tools(item, index)}</td>
                 </tr>
@@ -424,9 +586,12 @@ function RepeaterInput({ field, value, onChange, errors, context, prefix }: {
 
 /** The text of a value, to compare two versions of it. */
 export function describe(field: Field, value: Value, names?: (key: string) => string): string {
+  if (field.kind === 'blocks') return t('{count} blocks', { count: ((value ?? []) as Value[]).length })
+  if (field.kind === 'password') return '••••••'
+  if (field.kind === 'files' || field.kind === 'images') return ((value ?? []) as string[]).map(fileName).join(', ') || t('Empty')
   if (field.kind === 'repeater') return t('{count} rows', { count: ((value ?? []) as Value[]).length })
   if (field.linked) return (field.many ? ((value ?? []) as string[]) : value ? [String(value)] : []).map((key) => names?.(key) ?? key).join(', ') || t('Empty')
-  const kind = field.kind === 'money' || field.kind === 'number' || field.kind === 'date' || field.kind === 'dateTime' || field.kind === 'time' ? field.kind : 'text'
+  const kind = field.kind === 'money' || field.kind === 'number' || field.kind === 'date' || field.kind === 'dateTime' || field.kind === 'time' || field.kind === 'month' ? field.kind : 'text'
   return formatValue(value, { ...field, type: field.type === 'key' ? 'text' : field.type, kind }) || t('Empty')
 }
 
