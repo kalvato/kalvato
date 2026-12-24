@@ -15,7 +15,8 @@ public static class KalvatoEndpointRouteBuilderExtensions
     /// </summary>
     /// <param name="endpoints">The route builder of the host app.</param>
     /// <param name="path">Where the panel opens, for example "/admin".</param>
-    public static IEndpointConventionBuilder MapKalvato(this IEndpointRouteBuilder endpoints, string path = "/admin")
+    /// <param name="panel">The name of the panel, when the app has more than one.</param>
+    public static IEndpointConventionBuilder MapKalvato(this IEndpointRouteBuilder endpoints, string path = "/admin", string panel = PanelRegistry.DefaultName)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -27,25 +28,20 @@ public static class KalvatoEndpointRouteBuilderExtensions
         }
 
         var registry = endpoints.ServiceProvider.GetService<PanelRegistry>()
-            ?? throw new InvalidOperationException("Call builder.Services.AddKalvato() before app.MapKalvato().");
+            ?? throw new KalvatoConfigurationException("Call builder.Services.AddKalvato() before app.MapKalvato().");
+        if (!registry.Contains(panel))
+        {
+            throw new KalvatoConfigurationException($"There is no panel called '{panel}'. Call builder.Services.AddKalvatoPanel(\"{panel}\", ...) first.");
+        }
+
         registry.RouteBuilders.Add(endpoints);
 
-        var panel = endpoints.MapGroup(path)
-            .WithMetadata(new PanelMetadata(path))
-            .ExcludeFromDescription();
-        panel.AddEndpointFilter(PanelAccess.Guard);
-
-        var api = panel.MapGroup("/api");
-        api.MapGet("/meta", (HttpContext context) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return Results.Json(new { name = "Kalvato", version = KalvatoVersion.Current, status = "Connected" });
-        });
-        api.Map("/{**rest}", () => Results.Problem(statusCode: StatusCodes.Status404NotFound));
-
-        panel.MapGet("/assets/{**file}", (HttpContext context, string file) => EmbeddedUi.GetAsset(context, file));
-        panel.MapGet("/{**page}", (HttpContext context) => EmbeddedUi.GetPage(context, path));
-
-        return panel;
+        var group = endpoints.MapGroup(path).WithMetadata(new PanelMetadata(path)).ExcludeFromDescription();
+        group.AddEndpointFilter(PanelAccess.Guard);
+        PanelApi.Map(group.MapGroup("/api"), panel);
+        group.MapGet("/assets/{**file}", (HttpContext context, string file) => EmbeddedUi.GetAsset(context, file));
+        group.MapGet("/icons/{name}.svg", (HttpContext context, string name) => EmbeddedUi.GetIcon(context, name));
+        group.MapGet("/{**page}", (HttpContext context) => EmbeddedUi.GetPage(context, path));
+        return group;
     }
 }

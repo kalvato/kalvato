@@ -122,7 +122,7 @@ public partial class PanelTests
     [InlineData("Staging")]
     public async Task App_does_not_start_without_an_access_rule(string environment)
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<KalvatoConfigurationException>(() =>
             TestApp.StartAsync(app => app.MapGroup("/tools").MapKalvato("/admin"), environment));
 
         Assert.Contains("RequireAuthorization", error.Message);
@@ -131,7 +131,7 @@ public partial class PanelTests
     [Fact]
     public async Task Fallback_policy_alone_is_not_enough()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() => TestApp.StartAsync(
+        await Assert.ThrowsAsync<KalvatoConfigurationException>(() => TestApp.StartAsync(
             app => app.MapKalvato(),
             "Production",
             services => services.AddAuthorizationBuilder().AddFallbackPolicy("Any", policy => policy.RequireAuthenticatedUser())));

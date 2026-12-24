@@ -3,6 +3,7 @@ using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Net.Http.Headers;
@@ -24,6 +25,9 @@ internal static class EmbeddedUi
 
     private static readonly string Page = Encoding.UTF8.GetString(Assets["index.html"].Content);
 
+    private static readonly Lazy<Dictionary<string, string>> Icons = new(() =>
+        JsonSerializer.Deserialize<Dictionary<string, string>>(Assets["icons.json"].Content)!);
+
     /// <summary>Returns the page. The base address comes from the request, so any path and path base works.</summary>
     public static IResult GetPage(HttpContext context, string panelPath)
     {
@@ -38,6 +42,21 @@ internal static class EmbeddedUi
             Page.Replace(BasePlaceholder, HtmlEncoder.Default.Encode(address), StringComparison.Ordinal),
             MediaTypeNames.Text.Html,
             Encoding.UTF8);
+    }
+
+    /// <summary>Returns a Lucide icon by name. The browser loads only the icons that a page uses.</summary>
+    public static IResult GetIcon(HttpContext context, string name)
+    {
+        if (!Icons.Value.TryGetValue(name, out var shapes))
+        {
+            return Results.NotFound();
+        }
+
+        context.Response.Headers.CacheControl = "public, max-age=86400";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return Results.Text(
+            $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{shapes}</svg>",
+            "image/svg+xml");
     }
 
     /// <summary>Returns a file with a content hash in its name.</summary>

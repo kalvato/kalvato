@@ -1,0 +1,65 @@
+import type { Column, Value } from '../api'
+import { locale, t } from './text'
+
+type Shape = Pick<Column, 'kind' | 'type' | 'currency' | 'decimals' | 'choices'>
+
+const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>()
+
+function numbers(options: Intl.NumberFormatOptions) {
+  const key = 'n' + locale() + JSON.stringify(options)
+  if (!cache.has(key)) cache.set(key, new Intl.NumberFormat(locale(), options))
+  return cache.get(key) as Intl.NumberFormat
+}
+
+function dates(options: Intl.DateTimeFormatOptions) {
+  const key = 'd' + locale() + JSON.stringify(options)
+  if (!cache.has(key)) cache.set(key, new Intl.DateTimeFormat(locale(), options))
+  return cache.get(key) as Intl.DateTimeFormat
+}
+
+/** Large and exact numbers arrive as text. The formatter reads text without rounding it. */
+export function formatNumber(value: Value, options: Intl.NumberFormatOptions = {}) {
+  return numbers(options).format(value as Intl.StringNumericLiteral)
+}
+
+export function formatDate(value: string) {
+  const date = new Date(value.length === 10 ? value + 'T00:00:00' : value)
+  return isNaN(+date) ? value : dates({ dateStyle: 'medium' }).format(date)
+}
+
+export function formatDateTime(value: string) {
+  const date = new Date(value)
+  return isNaN(+date) ? value : dates({ dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
+
+export function formatTime(value: string) {
+  const date = new Date('2000-01-01T' + value)
+  return isNaN(+date) ? value : dates({ timeStyle: 'short' }).format(date)
+}
+
+/** Turns a value into plain text. */
+export function formatValue(value: Value, column: Shape): string {
+  if (value === null || value === undefined || value === '') return ''
+  if (Array.isArray(value)) return value.map((item) => formatValue(item, column)).join(', ')
+  const choice = column.choices?.find((item) => String(item.value) === String(value))
+  if (choice) return choice.label
+  if (typeof value === 'boolean') return value ? t('Yes') : t('No')
+  switch (column.kind) {
+    case 'money':
+      return column.currency
+        ? formatNumber(value, { style: 'currency', currency: column.currency, minimumFractionDigits: column.decimals, maximumFractionDigits: column.decimals })
+        : formatNumber(value, { minimumFractionDigits: column.decimals ?? 2, maximumFractionDigits: column.decimals ?? 2 })
+    case 'number':
+      return formatNumber(value, column.decimals === undefined ? { maximumFractionDigits: 20 } : { minimumFractionDigits: column.decimals, maximumFractionDigits: column.decimals })
+    case 'date':
+      return formatDate(String(value))
+    case 'dateTime':
+      return formatDateTime(String(value))
+    case 'time':
+      return formatTime(String(value))
+    default:
+      return String(value)
+  }
+}
+
+export const isNumeric = (column: Pick<Column, 'kind'>) => column.kind === 'number' || column.kind === 'money'

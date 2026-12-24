@@ -5,4 +5,12 @@
     <IsPackable>true</IsPackable>
     <Description>The Kalvato engine, independent of the web framework and the database.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Kalvato.AspNetCore" />
+    <InternalsVisibleTo Include="Kalvato.EntityFrameworkCore" />
+    <InternalsVisibleTo Include="Kalvato.Sql" />
+    <InternalsVisibleTo Include="Kalvato.Cli" />
+    <InternalsVisibleTo Include="Kalvato.Core.Tests" />
+    <InternalsVisibleTo Include="Kalvato.Data.Tests" />
+  </ItemGroup>
 </Project>

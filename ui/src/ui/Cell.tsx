@@ -1,0 +1,88 @@
+import { Check, X } from 'lucide-react'
+import type { Column, RecordData } from '../api'
+import { formatValue } from '../lib/format'
+import { Link, recordPath } from '../lib/router'
+import { cx, t } from '../lib/text'
+import { Badge, Icon } from './parts'
+
+const linkClass = 'text-accent underline-offset-4 hover:underline'
+
+/** Shows one value of a record. */
+export function Cell({ column, record, full = false }: { column: Column; record: RecordData; full?: boolean }) {
+  const value = record.values[column.name]
+  const second = column.description ? record.values[column.description] : undefined
+  const content = <Content column={column} record={record} full={full} />
+  if (second === undefined || second === null || second === '') return content
+  return (
+    <>
+      <div>{content}</div>
+      <div className="text-xs text-muted">{value === second ? null : String(second)}</div>
+    </>
+  )
+}
+
+function Content({ column, record, full }: { column: Column; record: RecordData; full: boolean }) {
+  const value = record.values[column.name]
+  if (value === null || value === undefined || value === '') {
+    return <span className="text-muted" aria-label={t('Empty')}>{full ? '–' : ''}</span>
+  }
+
+  const text = formatValue(value, column)
+  const link = record.links?.[column.name]
+  const related = column.linksTo && record.related?.[column.name]
+  if (link) return <a href={link} target={/^https?:/.test(link) ? '_blank' : undefined} rel="noreferrer" className={linkClass}>{text}</a>
+  if (related) return <Link to={recordPath(column.linksTo!, related)} className={linkClass}>{text}</Link>
+
+  switch (column.kind) {
+    case 'badge':
+      return (
+        <span className="inline-flex flex-wrap gap-1">
+          {(Array.isArray(value) ? value : [value]).map((item) => {
+            const choice = column.choices?.find((choice) => String(choice.value) === String(item))
+            return <Badge key={String(item)} choice={choice}>{String(item)}</Badge>
+          })}
+        </span>
+      )
+    case 'boolean':
+      return (
+        <span className={cx('inline-flex items-center gap-1.5', value ? 'text-ok' : 'text-muted')}>
+          {value ? <Check aria-hidden className="size-4" /> : <X aria-hidden className="size-4" />}
+          <span className={full ? '' : 'sr-only'}>{text}</span>
+        </span>
+      )
+    case 'icon': {
+      const choice = column.choices?.find((item) => String(item.value) === String(value))
+      return (
+        <span className={`tone-${choice?.tone ?? 'neutral'} text-(--tone)`} title={text}>
+          <Icon name={choice?.icon ?? String(value)} className="size-5" />
+          <span className="sr-only">{text}</span>
+        </span>
+      )
+    }
+    case 'image':
+      return <img src={String(value)} alt="" loading="lazy" className={cx('rounded-md object-cover', full ? 'max-h-64' : 'size-9')} />
+    case 'color':
+      return (
+        <span className="inline-flex items-center gap-2">
+          <span aria-hidden className="size-4 rounded-full border border-line" style={{ background: String(value) }} />
+          {text}
+        </span>
+      )
+    case 'json':
+      return full
+        ? <pre className="max-h-80 overflow-auto rounded-lg bg-hover p-3 text-xs whitespace-pre-wrap">{pretty(value)}</pre>
+        : <code className="block max-w-xs truncate text-xs">{text}</code>
+    default:
+      return full
+        ? <span className="wrap-anywhere whitespace-pre-line">{text}</span>
+        : <span className="line-clamp-2 max-w-md" title={text.length > 60 ? text : undefined}>{text}</span>
+  }
+}
+
+function pretty(value: unknown) {
+  try {
+    return JSON.stringify(typeof value === 'string' ? JSON.parse(value) : value, null, 2)
+  } catch {
+    return String(value)
+  }
+}

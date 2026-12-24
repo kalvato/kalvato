@@ -1,0 +1,606 @@
+using System.Collections;
+using System.Globalization;
+using System.Text.Json;
+using Kalvato.Data;
+using Kalvato.Resources;
+
+namespace Kalvato.Engine;
+
+/// <summary>
+/// Runs every request of a panel. The user interface, plain-language questions and agents all come through here,
+/// so none of them can skip a rule.
+/// </summary>
+/// <param name="panel">The panel.</param>
+public sealed partial class PanelEngine(Panel panel)
+{
+    /// <summary>Counting stops here, because counting a large table is slow.</summary>
+    internal const int CountLimit = 100_000;
+
+    /// <summary>The panel.</summary>
+    public Panel Panel { get; } = panel;
+
+    /// <summary>Returns the resources that a user may open.</summary>
+    public async Task<IReadOnlyList<ResourceDefinition>> ResourcesAsync(KalvatoContext context)
+    {
+        var allowed = new List<ResourceDefinition>();
+        foreach (var resource in Panel.Resources)
+        {
+            if (await CanAsync(context, resource, Ability.View))
+            {
+                allowed.Add(resource);
+            }
+        }
+
+        return allowed;
+    }
+
+    /// <summary>Checks the rules of a resource that do not depend on a record.</summary>
+    public async Task<bool> CanAsync(KalvatoContext context, ResourceDefinition resource, Ability ability)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(resource);
+        foreach (var (limited, rule) in resource.Rules)
+        {
+            if ((limited is null || limited == ability) && !await context.DecideAsync(rule, () => rule(context)))
+            {
+                return false;
+            }
+        }
+
+        // Whoever cannot open a resource cannot do anything else with it.
+        return (ability == Ability.View || await CanAsync(context, resource, Ability.View))
+            && (resource.Primary is null || await CanAsync(context, resource.Primary, ability));
+    }
+
+    /// <summary>Checks whether a user may see the value at a path.</summary>
+    public async Task<bool> CanSeeAsync(KalvatoContext context, EntityModel entity, DataPath path)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(path);
+        if (path.Property is null)
+        {
+            return true;
+        }
+
+        foreach (var rule in Panel.RestrictionsOf(path.Owner(entity), path.Property.Name))
+        {
+            if (!await context.DecideAsync(rule, () => rule(context)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Finds a list by address: a resource, or linked records of one record.</summary>
+    /// <param name="context">Who is asking.</param>
+    /// <param name="name">The name of the resource.</param>
+    /// <param name="parentKey">The key of the record whose linked records are wanted.</param>
+    /// <param name="relation">The name of the link.</param>
+    public async Task<ResourceView> OpenAsync(KalvatoContext context, string name, string? parentKey = null, string? relation = null)
+    {
+        var resource = Panel.Find(name);
+        if (resource is null || !await CanAsync(context, resource, Ability.View))
+        {
+            throw KalvatoException.NotFound("This page does not exist or you cannot open it.");
+        }
+
+        if (parentKey is null || relation is null)
+        {
+            return new ResourceView(resource, null);
+        }
+
+        var found = resource.Relations.Find(item => item.Name.Equals(relation, StringComparison.OrdinalIgnoreCase));
+        if (found is null || !await CanAsync(context, found.Related, Ability.View))
+        {
+            throw KalvatoException.NotFound("This page does not exist or you cannot open it.");
+        }
+
+        var key = ValueCodec.ReadKey(resource.Entity, parentKey) ?? throw KalvatoException.NotFound();
+        var exists = await RunAsync(context, resource, false, session => session.CountAsync(
+            new EntityQuery(resource.Entity) { Filter = Filter.All(KeyFilter(resource.Entity, key), Scope(context, resource)) }, 1, context.CancellationToken));
+        return exists == 1
+            ? new ResourceView(found.Related, new LinkedFrom(resource.Entity, key, found.Navigation)) { Relation = found, ParentResource = resource }
+            : throw KalvatoException.NotFound();
+    }
+
+    /// <summary>Returns one page of a list.</summary>
+    public async Task<ListResult> ListAsync(KalvatoContext context, ResourceView view, ListRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var resource = view.Resource;
+        var columns = await VisibleAsync(context, resource, resource.Table.Columns);
+        var query = await QueryAsync(context, view, request, columns);
+        var size = Math.Clamp(request.PageSize ?? resource.Table.PageSize, 1, 200);
+        var page = Math.Clamp(request.Page, 1, int.MaxValue / 200);
+        var reader = await ReaderAsync(context, resource, columns, request.GroupBy is null ? null : query.Sort[0].Path);
+        query = query with { Select = reader.Paths, Skip = (page - 1) * size, Take = size + 1 };
+
+        return await RunAsync(context, resource, false, async session =>
+        {
+            var rows = await session.ListAsync(query, context.CancellationToken);
+            var records = rows.Take(size).Select(reader.Read).ToList();
+            var hasMore = rows.Count > size;
+
+            TotalCount total;
+            if (!hasMore && (rows.Count > 0 || page == 1))
+            {
+                total = new(query.Skip + rows.Count, true);
+            }
+            else
+            {
+                var counted = await session.CountAsync(query with { Select = [], Sort = [], Skip = 0, Take = null }, CountLimit + 1, context.CancellationToken);
+                var estimate = counted > CountLimit && query.Filter is null && query.Via is null
+                    ? await session.EstimateAsync(resource.Entity, context.CancellationToken) : null;
+                total = counted > CountLimit ? new(Math.Max(estimate ?? 0, CountLimit), false) : new(counted, true);
+            }
+
+            return new ListResult(records, total, hasMore, await TotalsAsync(context, session, query, columns));
+        });
+    }
+
+    /// <summary>Returns one record with the values of its page.</summary>
+    public async Task<RecordResult> GetAsync(KalvatoContext context, ResourceView view, string key)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(view);
+        var resource = view.Resource;
+        var columns = await VisibleAsync(context, resource, resource.Entries);
+        var reader = await ReaderAsync(context, resource, columns);
+        var row = await FindAsync(context, view, key, reader.Paths);
+        return reader.Read(row);
+    }
+
+    /// <summary>Returns records to pick from, for a filter or a form field.</summary>
+    /// <param name="context">Who is asking.</param>
+    /// <param name="resource">The resource that has the filter or field.</param>
+    /// <param name="navigation">The link that is being set.</param>
+    /// <param name="search">Text to look for.</param>
+    /// <param name="keys">Returns only these records, to show the names of picked values.</param>
+    public async Task<IReadOnlyList<OptionResult>> OptionsAsync(
+        KalvatoContext context, ResourceDefinition resource, NavigationModel navigation, string? search, IReadOnlyList<string>? keys = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(resource);
+        ArgumentNullException.ThrowIfNull(navigation);
+
+        var entity = navigation.Target;
+        var target = Panel.Find(entity);
+        if (target is not null && !await CanAsync(context, target, Ability.View))
+        {
+            return [];
+        }
+
+        var title = DataPath.Resolve(entity, target?.TitlePath ?? ResourceDefinition.DefaultTitle(entity));
+        if (!await CanSeeAsync(context, entity, title))
+        {
+            title = DataPath.Resolve(entity, entity.Key[0]);
+        }
+
+        Filter? filter = target is null ? null : Scope(context, target);
+        if (keys is not null)
+        {
+            var wanted = keys.Select(key => ValueCodec.ReadKey(entity, key)).OfType<IReadOnlyList<object>>().Select(key => KeyFilter(entity, key)).ToList();
+            filter = Filter.All(filter, wanted.Count == 0 ? Filter.Never : Filter.Any(wanted));
+        }
+        else if (!string.IsNullOrWhiteSpace(search))
+        {
+            var searched = new List<DataPath> { title };
+            foreach (var column in target?.Table.Columns.Where(column => column.IsSearchable && column.Path!.Text != title.Text) ?? [])
+            {
+                if (await CanSeeAsync(context, entity, column.Path!))
+                {
+                    searched.Add(column.Path!);
+                }
+            }
+
+            filter = Filter.All(filter, Search(search, searched));
+        }
+
+        var query = new EntityQuery(entity)
+        {
+            Select = [.. entity.Key, title.Text],
+            Filter = filter,
+            Sort = [new(title.Text), .. entity.Key.Select(key => new Sort(key))],
+            Take = keys?.Count ?? 50,
+        };
+        var rows = await RunAsync(context, target ?? resource, false, session => session.ListAsync(query, context.CancellationToken));
+        return [.. rows.Select(row => new OptionResult(ValueCodec.WriteKey(row[..^1]), Title(row[^1], row[..^1])))];
+    }
+
+    internal static Filter KeyFilter(EntityModel entity, IReadOnlyList<object> key) =>
+        Filter.All(entity.Key.Zip(key, (name, value) => Filter.Where(name, FilterOperator.Equal, value)))!;
+
+    /// <summary>The conditions that hide records from this user, wherever they are read.</summary>
+    internal Filter? Scope(KalvatoContext context, ResourceDefinition resource) => Filter.All(
+    [
+        .. resource.Scopes.Select(rule => rule(context)),
+        .. resource.RecordRules.Where(rule => rule.Ability == Ability.View).Select(rule => rule.Rule(context)),
+        resource.Primary is null ? null : Scope(context, resource.Primary),
+    ]);
+
+    private static Task<T> RunAsync<T>(KalvatoContext context, ResourceDefinition resource, bool transaction, Func<IDataSession, Task<T>> work) =>
+        resource.Provider.RunAsync(context.Services, transaction, work, context.CancellationToken);
+
+    private async Task<object?[]> FindAsync(KalvatoContext context, ResourceView view, string key, IReadOnlyList<string> paths)
+    {
+        var entity = view.Resource.Entity;
+        var values = ValueCodec.ReadKey(entity, key) ?? throw KalvatoException.NotFound();
+        var query = new EntityQuery(entity)
+        {
+            Select = paths,
+            Filter = Filter.All(KeyFilter(entity, values), Scope(context, view.Resource)),
+            Via = view.Via,
+            Take = 1,
+        };
+        var rows = await RunAsync(context, view.Resource, false, session => session.ListAsync(query, context.CancellationToken));
+        return rows.Count == 1 ? rows[0] : throw KalvatoException.NotFound();
+    }
+
+    /// <summary>Drops the columns that show, or are calculated from, values this user may not see.</summary>
+    internal async Task<IReadOnlyList<ColumnDefinition>> VisibleAsync(KalvatoContext context, ResourceDefinition resource, IEnumerable<ColumnDefinition> columns)
+    {
+        var visible = new List<ColumnDefinition>();
+        foreach (var column in columns)
+        {
+            string[] needs = [.. column.Path is null ? [] : new[] { column.Path.Text }, .. column.Needs, .. column.LinkNeeds];
+            if (await AllVisibleAsync(context, resource.Entity, needs))
+            {
+                visible.Add(column.DescriptionPath is null || await AllVisibleAsync(context, resource.Entity, [column.DescriptionPath])
+                    ? column : column.WithoutDescription());
+            }
+        }
+
+        return visible;
+    }
+
+    private async Task<bool> AllVisibleAsync(KalvatoContext context, EntityModel entity, IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            if (!await CanSeeAsync(context, entity, DataPath.Resolve(entity, path)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A filter on something the user cannot see would reveal it.</summary>
+    private async Task<bool> CanUseAsync(KalvatoContext context, ResourceDefinition resource, FilterDefinition filter) =>
+        filter.Path is not null ? await CanSeeAsync(context, resource.Entity, filter.Path)
+        : filter.Navigation is null || Panel.Find(filter.Navigation.Target) is not { } target || await CanAsync(context, target, Ability.View);
+
+    private async Task<EntityQuery> QueryAsync(KalvatoContext context, ResourceView view, ListRequest request, IReadOnlyList<ColumnDefinition> columns)
+    {
+        var resource = view.Resource;
+        var filters = new List<Filter?> { Scope(context, resource) };
+
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            filters.Add(Search(request.Search, [.. columns.Where(column => column.IsSearchable).Select(column => column.Path!)]));
+        }
+
+        foreach (var (name, value) in request.Filters ?? new Dictionary<string, JsonElement>())
+        {
+            var filter = resource.Table.Filters.Find(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                ?? throw KalvatoException.Invalid($"There is no filter called '{name}'.");
+            if (!await CanUseAsync(context, resource, filter))
+            {
+                throw KalvatoException.Invalid($"There is no filter called '{name}'.");
+            }
+
+            filters.Add(Condition(context, filter, value));
+        }
+
+        if (request.Where is not null)
+        {
+            filters.Add(await ConditionAsync(context, resource, columns, request.Where, 0));
+        }
+
+        var sort = new List<Sort>();
+        if (request.GroupBy is { } group)
+        {
+            var path = resource.Table.Groups.Find(item => item.Equals(group, StringComparison.OrdinalIgnoreCase));
+            if (path is null || !await AllVisibleAsync(context, resource.Entity, [path]))
+            {
+                throw KalvatoException.Invalid($"This list cannot be grouped by '{group}'.");
+            }
+
+            sort.Add(new(path));
+        }
+
+        foreach (var item in request.Sort ?? [])
+        {
+            var column = columns.FirstOrDefault(column => column.IsSortable && column.Name.Equals(item.Path, StringComparison.OrdinalIgnoreCase))
+                ?? throw KalvatoException.Invalid($"This list cannot be sorted by '{item.Path}'.");
+            sort.Add(new(column.Path!.Text, item.Descending));
+        }
+
+        if (request.Sort is not { Count: > 0 })
+        {
+            foreach (var item in resource.Table.DefaultSort)
+            {
+                if (await AllVisibleAsync(context, resource.Entity, [item.Path]))
+                {
+                    sort.Add(item);
+                }
+            }
+        }
+
+        // Pages overlap when rows have no fixed order, so the key always decides last.
+        sort.AddRange(resource.Entity.Key.Where(key => !sort.Exists(item => item.Path == key)).Select(key => new Sort(key, sort is [.., { Descending: true }])));
+        return new EntityQuery(resource.Entity) { Filter = Filter.All(filters), Sort = [.. sort.DistinctBy(item => item.Path)], Via = view.Via };
+    }
+
+    private static Filter? Search(string text, IReadOnlyList<DataPath> paths)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(8);
+        return Filter.All(words.Select(word => Filter.Any(paths.Select(path =>
+            path.Type == typeof(string) ? Filter.Where(path.Text, FilterOperator.Contains, word)
+            : ValueCodec.TryRead(word, path.Property!, out var number) && number is not null ? Filter.Where(path.Text, FilterOperator.Equal, number)
+            : null)) ?? Filter.Never));
+    }
+
+    private static Filter? Condition(KalvatoContext context, FilterDefinition filter, JsonElement value)
+    {
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        switch (filter.Kind)
+        {
+            case FilterKind.Toggle:
+                return value.ValueKind == JsonValueKind.True ? filter.Condition!(context) : null;
+
+            case FilterKind.Select when filter.Navigation is { } navigation:
+                return Filter.Any(Items(value).Select(item =>
+                {
+                    var key = ValueCodec.ReadKey(navigation.Target, item.ToString())
+                        ?? throw KalvatoException.Invalid($"'{item}' is not a valid value for {filter.Label}.");
+                    return navigation.HoldsForeignKey
+                        ? Filter.All(navigation.LocalKey.Zip(key, (name, part) => Filter.Where(name, FilterOperator.Equal, part)))
+                        : new FilterLinked(navigation.Name, KeyFilter(navigation.Target, key));
+                }));
+
+            case FilterKind.DateRange or FilterKind.NumberRange:
+                if (value.ValueKind != JsonValueKind.Object)
+                {
+                    throw KalvatoException.Invalid($"{filter.Label} needs a start, an end or both.");
+                }
+
+                var from = value.TryGetProperty("from", out var start) ? Read(filter, start) : null;
+                var to = value.TryGetProperty("to", out var end) ? Read(filter, end) : null;
+                var wholeDay = to is DateTime or DateTimeOffset && end.ToString().Length == 10;
+                if (wholeDay)
+                {
+                    // The cast matters: without it, C# turns the DateTime into a DateTimeOffset.
+                    to = to is DateTime day ? (object)day.AddDays(1) : ((DateTimeOffset)to!).AddDays(1);
+                }
+
+                return Filter.All(
+                    from is null ? null : Filter.Where(filter.Path!.Text, FilterOperator.GreaterOrEqual, from),
+                    to is null ? null : Filter.Where(filter.Path!.Text, wholeDay ? FilterOperator.Less : FilterOperator.LessOrEqual, to));
+
+            case FilterKind.Text:
+                return value.ToString() is { Length: > 0 } text ? Filter.Where(filter.Path!.Text, FilterOperator.Contains, text) : null;
+
+            default:
+                var values = Items(value).Select(item => Read(filter, item)).Where(item => item is not null).ToList();
+                return values.Count switch
+                {
+                    0 => null,
+                    1 => Filter.Where(filter.Path!.Text, FilterOperator.Equal, values[0]),
+                    _ => Filter.Where(filter.Path!.Text, FilterOperator.In, values),
+                };
+        }
+
+        static IEnumerable<JsonElement> Items(JsonElement value) => value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [value];
+
+        static object? Read(FilterDefinition filter, JsonElement value) => ValueCodec.TryRead(value, filter.Path!.Property!, out var result)
+            ? result
+            : throw KalvatoException.Invalid($"'{value}' is not a valid value for {filter.Label}.");
+    }
+
+    private async Task<Filter?> ConditionAsync(
+        KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, ConditionRequest request, int depth)
+    {
+        if (depth > 5)
+        {
+            throw KalvatoException.Invalid("The filter has too many levels.");
+        }
+
+        if (request.Items is not null)
+        {
+            if (request.Items.Count > 50)
+            {
+                throw KalvatoException.Invalid("The filter has too many conditions.");
+            }
+
+            var items = new List<Filter?>();
+            foreach (var item in request.Items)
+            {
+                items.Add(await ConditionAsync(context, resource, columns, item, depth + 1));
+            }
+
+            return request.Any ? Filter.Any(items) : Filter.All(items);
+        }
+
+        // Only values that the user can already see can be used, otherwise a filter would reveal the hidden ones.
+        var path = columns.Select(column => column.Path)
+            .Concat(resource.Table.Filters.Select(filter => filter.Path))
+            .FirstOrDefault(path => path is not null && path.Text.Equals(request.Path, StringComparison.OrdinalIgnoreCase));
+        if (path is null || !await CanSeeAsync(context, resource.Entity, path))
+        {
+            throw KalvatoException.Invalid($"This list cannot be filtered by '{request.Path}'.");
+        }
+
+        var isText = path.Type == typeof(string);
+        if (request.Operator is FilterOperator.IsNull or FilterOperator.IsNotNull)
+        {
+            return Filter.Where(path.Text, request.Operator);
+        }
+
+        if (!isText && request.Operator is FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith)
+        {
+            throw KalvatoException.Invalid($"'{path.Text}' is not text.");
+        }
+
+        var property = path.Property ?? new PropertyModel { Name = path.Text, Type = typeof(int) };
+        var values = request.Value is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().Take(1000).ToList() : [request.Value ?? default];
+        var read = values.Select(value => ValueCodec.TryRead(value, property, out var result) && result is not null
+            ? result
+            : throw KalvatoException.Invalid($"'{value}' is not a valid value for '{path.Text}'.")).ToList();
+        return request.Operator == FilterOperator.In
+            ? Filter.Where(path.Text, FilterOperator.In, read)
+            : Filter.Where(path.Text, request.Operator, read.Count == 1 ? read[0] : throw KalvatoException.Invalid($"'{path.Text}' needs one value."));
+    }
+
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>>> TotalsAsync(
+        KalvatoContext context, IDataSession session, EntityQuery query, IReadOnlyList<ColumnDefinition> columns)
+    {
+        var wanted = columns.SelectMany(column => column.Totals.Select(function => (column, function))).ToList();
+        if (wanted.Count == 0)
+        {
+            return new Dictionary<string, IReadOnlyDictionary<string, object?>>();
+        }
+
+        var rows = await session.AggregateAsync(
+            query with { Select = [], Sort = [], Skip = 0, Take = null },
+            [],
+            [.. wanted.Select(item => new Aggregate(item.function, item.column.Path!.Text))],
+            context.CancellationToken);
+        return wanted.Select((item, index) => (item.column.Name, item.function, Value: ValueCodec.ToJson(rows[0][index])))
+            .GroupBy(item => item.Name)
+            .ToDictionary(group => group.Key, group => (IReadOnlyDictionary<string, object?>)group.ToDictionary(item => JsonNamingPolicy.CamelCase.ConvertName(item.function.ToString()), item => item.Value));
+    }
+
+    private static string Title(object? value, IEnumerable<object?> key) =>
+        ValueCodec.ToJson(value)?.ToString() is { Length: > 0 } text ? text : string.Join(", ", key.Select(ValueCodec.ToJson));
+
+    private async Task<RecordReader> ReaderAsync(KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, string? group = null)
+    {
+        var showsTitle = await AllVisibleAsync(context, resource.Entity, [resource.TitlePath]);
+        var abilities = new List<(string Name, Filter? Condition)>();
+        if (!resource.Entity.IsReadOnly)
+        {
+            foreach (var ability in new[] { Ability.Update, Ability.Delete })
+            {
+                if (await CanAsync(context, resource, ability))
+                {
+                    abilities.Add((JsonNamingPolicy.CamelCase.ConvertName(ability.ToString()), RecordCondition(context, resource, ability)));
+                }
+            }
+        }
+
+        return new RecordReader(resource, columns, showsTitle, abilities, group);
+    }
+
+    /// <summary>The condition a record must meet for an ability.</summary>
+    internal static Filter? RecordCondition(KalvatoContext context, ResourceDefinition resource, Ability ability) => Filter.All(
+    [
+        .. resource.RecordRules.Where(rule => rule.Ability == ability).Select(rule => rule.Rule(context)),
+        resource.Primary is null ? null : RecordCondition(context, resource.Primary, ability),
+    ]);
+
+    /// <summary>Knows which values to load for a set of columns, and turns rows into records.</summary>
+    private sealed class RecordReader
+    {
+        private readonly ResourceDefinition _resource;
+        private readonly IReadOnlyList<ColumnDefinition> _columns;
+        private readonly bool _showsTitle;
+        private readonly IReadOnlyList<(string Name, Filter? Condition)> _abilities;
+        private readonly string? _group;
+
+        public RecordReader(
+            ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, bool showsTitle, IReadOnlyList<(string Name, Filter? Condition)> abilities, string? group)
+        {
+            (_resource, _columns, _showsTitle, _abilities, _group) = (resource, columns, showsTitle, abilities, group);
+            var paths = new List<string>(resource.Entity.Key) { resource.TitlePath };
+            paths.AddRange(group is null ? [] : [group]);
+            foreach (var column in columns)
+            {
+                paths.AddRange(column.Path is null ? column.Needs : [column.Path.Text]);
+                paths.AddRange(column.LinkNeeds);
+                paths.AddRange(ForeignKey(column));
+                paths.AddRange(column.DescriptionPath is null ? [] : [column.DescriptionPath]);
+            }
+
+            paths.AddRange(abilities.SelectMany(ability => ability.Condition?.Paths ?? []));
+            Paths = [.. paths.Distinct(StringComparer.Ordinal)];
+        }
+
+        public IReadOnlyList<string> Paths { get; }
+
+        /// <summary>A stored address such as "javascript:..." would run code in the browser of whoever clicks it.</summary>
+        private static bool IsSafe(string link) =>
+            !Uri.TryCreate(link, UriKind.Absolute, out var address) ? !link.Contains(':', StringComparison.Ordinal) || link.StartsWith('/')
+            : address.Scheme is "http" or "https" or "mailto" or "tel" || (address.Scheme == "file" && link.StartsWith('/'));
+
+        /// <summary>The key of the linked record that a column shows.</summary>
+        private static IReadOnlyList<string> ForeignKey(ColumnDefinition column) =>
+            column.Path is { Navigations: [{ HoldsForeignKey: true } navigation] } && navigation.TargetKey.SequenceEqual(navigation.Target.Key) ? navigation.LocalKey : [];
+
+        public RecordResult Read(object?[] row)
+        {
+            var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < row.Length; index++)
+            {
+                values[Paths[index]] = row[index];
+            }
+
+            var data = new RecordData(values);
+            var key = _resource.Entity.Key.Select(name => values[name]).ToList();
+            var shown = new Dictionary<string, object?>();
+            Dictionary<string, string>? links = null;
+            Dictionary<string, string>? related = null;
+            foreach (var column in _columns)
+            {
+                shown[column.Name] = ValueCodec.ToJson(column.Path is null ? column.Compute!(data) : values[column.Path.Text]);
+                if (column.DescriptionPath is { } description)
+                {
+                    shown[description] = ValueCodec.ToJson(values[description]);
+                }
+
+                if (ForeignKey(column) is { Count: > 0 } foreignKey && foreignKey.All(name => values[name] is not null))
+                {
+                    (related ??= [])[column.Name] = ValueCodec.WriteKey(foreignKey.Select(name => values[name]));
+                }
+
+                if (column.Link?.Invoke(data) is { } link && IsSafe(link))
+                {
+                    (links ??= [])[column.Name] = link;
+                }
+            }
+
+            return new RecordResult(
+                ValueCodec.WriteKey(key),
+                Title(_showsTitle ? values[_resource.TitlePath] : null, key),
+                shown,
+                links,
+                related,
+                [.. _abilities.Where(ability => ability.Condition?.Matches(path => data[path]) ?? true).Select(ability => ability.Name)])
+            {
+                Group = _group is null ? null : ValueCodec.ToJson(values[_group]),
+            };
+        }
+    }
+}
+
+/// <summary>An open list: a resource, or linked records of one record.</summary>
+/// <param name="Resource">The resource.</param>
+/// <param name="Via">The parent record, for linked records.</param>
+public sealed record ResourceView(ResourceDefinition Resource, LinkedFrom? Via)
+{
+    /// <summary>The link that was followed.</summary>
+    public RelationDefinition? Relation { get; init; }
+
+    /// <summary>The resource of the parent record.</summary>
+    public ResourceDefinition? ParentResource { get; init; }
+}

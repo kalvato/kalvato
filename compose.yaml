@@ -1,0 +1,9 @@
+# A PostgreSQL server for the sample and the tests. It has no password, so it only listens on this computer.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: kalvato
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:55432:5432"

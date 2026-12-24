@@ -38,14 +38,33 @@ internal static class PanelAccess
     }
 }
 
-/// <summary>Stops the app from starting when a panel has no access rule.</summary>
-internal sealed class PanelAccessStartupCheck(PanelRegistry registry, IHostEnvironment environment) : IHostedService
+/// <summary>Stops the app from starting when a panel is set up wrongly or has no access rule.</summary>
+internal sealed class PanelStartupCheck(PanelRegistry registry, IHostEnvironment environment, ILogger<PanelStartupCheck> logger) : IHostedService
 {
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        CheckAccess();
+        foreach (var name in registry.Names)
+        {
+            try
+            {
+                await registry.GetAsync(name, cancellationToken);
+            }
+            catch (Exception error) when (error is not KalvatoConfigurationException and not OperationCanceledException)
+            {
+                // The database may start later than the app. The panel tries again on the next request.
+                logger.LogWarning(error, "The panel '{Panel}' could not read its database yet.", name);
+            }
+        }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private void CheckAccess()
     {
         if (environment.IsDevelopment())
         {
-            return Task.CompletedTask;
+            return;
         }
 
         var open = registry.RouteBuilders.Distinct()
@@ -55,10 +74,9 @@ internal sealed class PanelAccessStartupCheck(PanelRegistry registry, IHostEnvir
             .Select(endpoint => endpoint.Metadata.GetRequiredMetadata<PanelMetadata>().Path)
             .FirstOrDefault();
 
-        return open is null
-            ? Task.CompletedTask
-            : throw new InvalidOperationException(PanelAccess.Message(open));
+        if (open is not null)
+        {
+            throw new KalvatoConfigurationException(PanelAccess.Message(open));
+        }
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

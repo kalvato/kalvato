@@ -1,0 +1,76 @@
+using Kalvato.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Kalvato.EntityFrameworkCore;
+
+/// <summary>Reads and writes through a DbContext of the host app.</summary>
+internal sealed class EfDataProvider<TContext> : IDataProvider where TContext : DbContext
+{
+    private DataModel? _model;
+
+    public async Task<DataModel> GetModelAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        if (_model is null)
+        {
+            var (context, owned) = Open(services);
+            _model = EfModelReader.Read(context.GetService<IDesignTimeModel>().Model);
+            if (owned)
+            {
+                await context.DisposeAsync();
+            }
+        }
+
+        return _model;
+    }
+
+    public async Task<T> RunAsync<T>(IServiceProvider services, bool transaction, Func<IDataSession, Task<T>> work, CancellationToken cancellationToken)
+    {
+        var (context, owned) = Open(services);
+        try
+        {
+            if (!transaction || context.Database.CurrentTransaction is not null)
+            {
+                return await work(new EfSession(context));
+            }
+
+            return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                context.ChangeTracker.Clear();
+                await using var current = await context.Database.BeginTransactionAsync(cancellationToken);
+                var result = await work(new EfSession(context));
+                await current.CommitAsync(cancellationToken);
+                return result;
+            });
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new KalvatoException(FailureReason.Conflict, "Someone else changed or deleted this record. Load it again and repeat your change.");
+        }
+        catch (Exception error) when (error is not KalvatoException && Dialect.Explain(error) is { } known)
+        {
+            throw known;
+        }
+        finally
+        {
+            if (owned)
+            {
+                await context.DisposeAsync();
+            }
+        }
+    }
+
+    private static (TContext Context, bool Owned) Open(IServiceProvider services)
+    {
+        if (services.GetService<TContext>() is { } context)
+        {
+            return (context, false);
+        }
+
+        return services.GetService<IDbContextFactory<TContext>>() is { } factory
+            ? (factory.CreateDbContext(), true)
+            : throw new KalvatoConfigurationException($"{typeof(TContext).Name} is not registered. Call builder.Services.AddDbContext<{typeof(TContext).Name}>(...).");
+    }
+}

@@ -11,28 +11,29 @@
   --kv-white: #ffffff;
 
   /* Roles. Accent is for text, links and focus. Solid is for filled elements with white text. */
-  --kv-bg: var(--kv-white);
-  --kv-surface: var(--kv-white);
-  --kv-text: #17171f;
-  --kv-muted: #5b5b6b;
-  --kv-line: #e6e5ee;
-  --kv-accent: var(--kv-violet);
+  --kv-bg: light-dark(#fafafc, var(--kv-obsidian));
+  --kv-surface: light-dark(var(--kv-white), #10101b);
+  --kv-raised: light-dark(var(--kv-white), #181826);
+  --kv-hover: light-dark(#f4f3fa, #1b1a2b);
+  --kv-text: light-dark(#17171f, #f1f0f7);
+  --kv-muted: light-dark(#5b5b6b, #a3a2b5);
+  --kv-line: light-dark(#e6e5ee, #262538);
+  --kv-control: light-dark(#8b8a9c, #6d6b85);
+  --kv-accent: light-dark(var(--kv-violet), #b97cfa);
   --kv-solid: var(--kv-violet);
-  --kv-ok: #12805c;
-  --kv-danger: #c0263d;
+  --kv-solid-hover: var(--kv-indigo);
+  --kv-ok: light-dark(#0f7352, #4fd1a1);
+  --kv-warn: light-dark(#8a5300, #f2b84b);
+  --kv-danger: light-dark(#b81f37, #ff8095);
+  --kv-info: light-dark(#1561ad, #74b8ff);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --kv-bg: var(--kv-obsidian);
-    --kv-surface: #10101b;
-    --kv-text: #f1f0f7;
-    --kv-muted: #a3a2b5;
-    --kv-line: #262538;
-    --kv-accent: var(--kv-accent-purple);
-    --kv-ok: #4fd1a1;
-    --kv-danger: #ff8095;
-  }
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -40,22 +41,118 @@
   --font-heading: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --color-bg: var(--kv-bg);
   --color-surface: var(--kv-surface);
+  --color-raised: var(--kv-raised);
+  --color-hover: var(--kv-hover);
   --color-ink: var(--kv-text);
   --color-muted: var(--kv-muted);
   --color-line: var(--kv-line);
+  --color-control: var(--kv-control);
   --color-accent: var(--kv-accent);
   --color-solid: var(--kv-solid);
+  --color-solid-hover: var(--kv-solid-hover);
   --color-ok: var(--kv-ok);
+  --color-warn: var(--kv-warn);
   --color-danger: var(--kv-danger);
+  --color-info: var(--kv-info);
 }
 
-body {
-  background: var(--kv-bg);
-  color: var(--kv-text);
-  font-family: var(--font-sans);
+@layer base {
+  body {
+    background: var(--kv-bg);
+    color: var(--kv-text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  ::placeholder {
+    color: var(--kv-muted);
+    opacity: 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--kv-accent);
+    outline-offset: 2px;
+  }
+
+  dialog::backdrop {
+    background: rgb(7 7 15 / 0.5);
+  }
+
+  [popover] {
+    color: inherit;
+  }
 }
 
-:focus-visible {
-  outline: 2px solid var(--kv-accent);
-  outline-offset: 2px;
+@layer components {
+  .field {
+    @apply min-h-9 w-full rounded-lg border border-control bg-surface px-3 py-1.5 text-ink;
+  }
+
+  .field:focus-visible {
+    outline-offset: -1px;
+  }
+
+  .field[aria-invalid='true'] {
+    @apply border-danger;
+  }
+
+  .field:disabled {
+    @apply bg-hover text-muted;
+  }
+
+  /* A Lucide icon in the text color */
+  .icon {
+    @apply inline-block size-4 shrink-0 bg-current;
+    mask: var(--icon) center / contain no-repeat;
+  }
+
+  .tone-neutral {
+    --tone: var(--kv-muted);
+  }
+
+  .tone-primary {
+    --tone: var(--kv-accent);
+  }
+
+  .tone-success {
+    --tone: var(--kv-ok);
+  }
+
+  .tone-warning {
+    --tone: var(--kv-warn);
+  }
+
+  .tone-danger {
+    --tone: var(--kv-danger);
+  }
+
+  .tone-info {
+    --tone: var(--kv-info);
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap;
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 11%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .icon {
+    background: CanvasText;
+  }
 }
