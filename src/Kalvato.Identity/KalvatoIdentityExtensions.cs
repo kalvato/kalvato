@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -83,6 +84,11 @@ namespace Microsoft.AspNetCore.Builder
                 throw new KalvatoConfigurationException("The sign-in pages need ASP.NET Core Identity. Call builder.Services.AddIdentity<YourUser, YourRole>() with your stores and AddDefaultTokenProviders().");
             }
 
+            if (options.AllowPasswordReset || options.AllowSignUp)
+            {
+                CheckEmail(endpoints.ServiceProvider, known, options);
+            }
+
             var registry = endpoints.ServiceProvider.GetService<PanelRegistry>();
             if (registry?.Contains(options.Panel) != true)
             {
@@ -92,6 +98,25 @@ namespace Microsoft.AspNetCore.Builder
             var group = endpoints.MapGroup(options.Path).ExcludeFromDescription();
             endpoints.ServiceProvider.GetRequiredService<IIdentityPages>().Map(group);
             return group;
+        }
+
+        private static void CheckEmail(IServiceProvider services, IServiceProviderIsService known, KalvatoIdentityOptions options)
+        {
+            if (!services.GetRequiredService<IIdentityPages>().CanSend(known))
+            {
+                throw new KalvatoConfigurationException("AllowPasswordReset and AllowSignUp send links by email. Register your sender with builder.Services.AddTransient<IEmailSender<YourUser>, YourSender>().");
+            }
+
+            if (!services.GetRequiredService<IOptions<IdentityOptions>>().Value.User.RequireUniqueEmail)
+            {
+                throw new KalvatoConfigurationException("AllowPasswordReset and AllowSignUp need one account per email address. Set options.User.RequireUniqueEmail = true in AddIdentity.");
+            }
+
+            if (options.SiteUrl is null ? !services.GetRequiredService<IHostEnvironment>().IsDevelopment()
+                : !Uri.TryCreate(options.SiteUrl, UriKind.Absolute, out var site) || site.Scheme is not ("https" or "http"))
+            {
+                throw new KalvatoConfigurationException("Links in emails need the address of your site. Set SiteUrl in AddKalvatoIdentity, for example \"https://admin.example.com\".");
+            }
         }
     }
 }
@@ -105,6 +130,9 @@ namespace Kalvato.Identity
 
         /// <summary>True when the app has registered ASP.NET Core Identity for the user class.</summary>
         bool IsReady(IServiceProviderIsService services);
+
+        /// <summary>True when the app can send emails to its users.</summary>
+        bool CanSend(IServiceProviderIsService services);
     }
 
     /// <summary>Keeps panels closed until a user has signed in with everything that is needed.</summary>

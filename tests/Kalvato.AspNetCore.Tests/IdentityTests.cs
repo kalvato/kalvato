@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Threading.Channels;
 using Kalvato.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -217,6 +218,125 @@ public partial class IdentityTests
         Assert.Contains("AddIdentity", error.Message);
     }
 
+    [Fact]
+    public async Task Forgotten_password_is_replaced_with_a_link_that_works_once()
+    {
+        var outbox = new Outbox();
+        await using var app = await StartAsync(options => options.AllowPasswordReset = true, outbox: outbox);
+        var browser = new Browser(app);
+
+        var known = await browser.SendFormAsync("/account/forgot-password", "/account/forgot-password", ("email", "ada@example.com"));
+        var link = await outbox.NextAsync();
+        var unknown = await browser.SendFormAsync("/account/forgot-password", "/account/forgot-password", ("email", "nobody@example.com"));
+        Assert.Equal(await known.TextAsync(), await unknown.TextAsync());
+        Assert.Equal("ada@example.com", link.Email);
+
+        // Another request soon after sends nothing, and the link never takes the host name of a visitor.
+        await browser.SendFormAsync("/account/forgot-password", "/account/forgot-password", ("email", "ada@example.com"));
+        await outbox.StaysEmptyAsync();
+        Assert.StartsWith("https://panel.example/account/reset-password?user=", link.Address);
+
+        var (page, fields) = Open(link.Address);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.SendFormAsync(page, "/account/reset-password", [.. fields, ("new", "x")])).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await new Browser(app).SignInAsync()).StatusCode);
+        var done = await browser.SendFormAsync(page, "/account/reset-password", [.. fields, ("new", "Other-horse-2")]);
+        Assert.Equal("/account/sign-in?done=password", done.Headers.Location?.ToString());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await new Browser(app).SignInAsync()).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.SendFormAsync("/account/sign-in", "/account/sign-in", ("name", "ada"), ("password", "Other-horse-2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.GetAsync(page)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Person_of_another_sign_in_service_gets_no_password()
+    {
+        var outbox = new Outbox();
+        await using var app = await StartAsync(options => options.AllowPasswordReset = true, outbox: outbox);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var bob = new IdentityUser("bob") { Email = "bob@example.com" };
+            await users.CreateAsync(bob);
+            await users.AddLoginAsync(bob, new UserLoginInfo("Company", "1", null));
+        }
+
+        await new Browser(app).SendFormAsync("/account/forgot-password", "/account/forgot-password", ("email", "bob@example.com"));
+        await outbox.StaysEmptyAsync();
+    }
+
+    [Fact]
+    public async Task Sign_up_makes_an_account_only_for_the_owner_of_the_address()
+    {
+        var outbox = new Outbox();
+        await using var app = await StartAsync(options => options.AllowSignUp = true, outbox: outbox);
+        var browser = new Browser(app);
+
+        var fresh = await browser.SendFormAsync("/account/sign-up", "/account/sign-up", ("email", "eve@example.com"));
+        var link = await outbox.NextAsync();
+        var taken = await browser.SendFormAsync("/account/sign-up", "/account/sign-up", ("email", "ada@example.com"));
+        Assert.Equal(await fresh.TextAsync(), await taken.TextAsync());
+        await outbox.StaysEmptyAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.SendFormAsync("/account/sign-up", "/account/sign-up", ("email", "eve"))).StatusCode);
+
+        // Nothing is stored before the link is used, and a changed link does nothing.
+        Assert.False(await ExistsAsync());
+        var (page, fields) = Open(link.Address);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.GetAsync(page + "x")).StatusCode);
+        var done = await browser.SendFormAsync(page, "/account/new-account", [.. fields, ("new", Password)]);
+        Assert.Equal("/account/sign-in?done=account", done.Headers.Location?.ToString());
+        Assert.True(await ExistsAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.GetAsync(page)).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.SendFormAsync("/account/sign-in", "/account/sign-in", ("name", "eve@example.com"), ("password", Password))).StatusCode);
+
+        async Task<bool> ExistsAsync()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>().FindByEmailAsync("eve@example.com") is { EmailConfirmed: true };
+        }
+    }
+
+    [Fact]
+    public async Task Pages_that_send_email_are_off_until_the_app_turns_them_on()
+    {
+        await using var app = await StartAsync();
+        var browser = new Browser(app);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/account/sign-up")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/account/forgot-password")).StatusCode);
+        Assert.DoesNotContain("<a ", await (await browser.GetAsync("/account/sign-in")).TextAsync());
+
+        var error = await Assert.ThrowsAsync<KalvatoConfigurationException>(() => StartAsync(options => options.AllowPasswordReset = true));
+        Assert.Contains("IEmailSender", error.Message);
+        error = await Assert.ThrowsAsync<KalvatoConfigurationException>(() => StartAsync(options => (options.AllowSignUp, options.SiteUrl) = (true, null), outbox: new Outbox()));
+        Assert.Contains("SiteUrl", error.Message);
+    }
+
+    /// <summary>Splits a link of an email into the page and its hidden fields.</summary>
+    private static (string Page, (string Name, string Value)[] Fields) Open(string link)
+    {
+        var address = new Uri(link);
+        return (address.PathAndQuery, [.. address.Query.TrimStart('?').Split('&').Select(part => part.Split('=', 2)).Select(part => (part[0], Uri.UnescapeDataString(part[1])))]);
+    }
+
+    /// <summary>Stands in for the email service of an app.</summary>
+    private sealed class Outbox : IEmailSender<IdentityUser>
+    {
+        private readonly Channel<(string Email, string Address)> _sent = Channel.CreateUnbounded<(string, string)>();
+
+        public Task SendConfirmationLinkAsync(IdentityUser user, string email, string confirmationLink) => _sent.Writer.WriteAsync((email, confirmationLink)).AsTask();
+
+        public Task SendPasswordResetLinkAsync(IdentityUser user, string email, string resetLink) => _sent.Writer.WriteAsync((email, resetLink)).AsTask();
+
+        public Task SendPasswordResetCodeAsync(IdentityUser user, string email, string resetCode) => throw new NotSupportedException();
+
+        public Task<(string Email, string Address)> NextAsync() => _sent.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+
+        public async Task StaysEmptyAsync()
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            Assert.False(_sent.Reader.TryRead(out _));
+        }
+    }
+
     [Theory]
     [InlineData(1, 21)]
     [InlineData(14, 21)]
@@ -240,7 +360,7 @@ public partial class IdentityTests
         return ((BinaryPrimitives.ReadInt32BigEndian(hash.AsSpan(hash[^1] & 15)) & 0x7FFFFFFF) % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private static async Task<WebApplication> StartAsync(Action<KalvatoIdentityOptions>? configure = null, Action<IServiceCollection>? services = null)
+    private static async Task<WebApplication> StartAsync(Action<KalvatoIdentityOptions>? configure = null, Action<IServiceCollection>? services = null, Outbox? outbox = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.Logging.ClearProviders();
@@ -248,7 +368,16 @@ public partial class IdentityTests
         var name = Guid.NewGuid().ToString();
         builder.Services.AddDbContext<Accounts>(options => options.UseInMemoryDatabase(name));
         builder.Services.AddIdentity<IdentityUser, IdentityRole>(options => options.User.RequireUniqueEmail = true).AddEntityFrameworkStores<Accounts>().AddDefaultTokenProviders();
-        builder.Services.AddKalvatoIdentity<IdentityUser>(configure);
+        builder.Services.AddKalvatoIdentity<IdentityUser>(options =>
+        {
+            options.SiteUrl = "https://panel.example/";
+            configure?.Invoke(options);
+        });
+        if (outbox is not null)
+        {
+            builder.Services.AddSingleton<IEmailSender<IdentityUser>>(outbox);
+        }
+
         builder.Services.AddKalvato();
         services?.Invoke(builder.Services);
 

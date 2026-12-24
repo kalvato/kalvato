@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Kalvato.Identity;
 
 /// <summary>Sign-in, two-step sign-in, recovery codes and the password. The pages are plain forms and work without scripts.</summary>
-internal sealed class IdentityPages<TUser>(KalvatoIdentityOptions options) : IIdentityPages where TUser : class
+internal sealed partial class IdentityPages<TUser>(KalvatoIdentityOptions options) : IIdentityPages where TUser : class
 {
     private const string Expired = "This page was open for too long. Try again.";
 
@@ -27,6 +27,8 @@ internal sealed class IdentityPages<TUser>(KalvatoIdentityOptions options) : IId
     private delegate Task<IResult> Handler(Visit visit);
 
     public bool IsReady(IServiceProviderIsService services) => services.IsService(typeof(SignInManager<TUser>));
+
+    public bool CanSend(IServiceProviderIsService services) => services.IsService(typeof(IEmailSender<TUser>));
 
     public void Map(RouteGroupBuilder group)
     {
@@ -45,18 +47,29 @@ internal sealed class IdentityPages<TUser>(KalvatoIdentityOptions options) : IId
         PostUser(group, "/two-step/codes", NewCodesAsync);
         PostUser(group, "/password", ChangePasswordAsync);
         group.MapPost("/sign-out", (Delegate)SignOutAsync).AllowAnonymous();
+        MapLinks(group);
     }
 
     // Sign-in
 
-    private IResult SignInPage(Visit visit, string? problem = null, string? name = null) => new PageWriter()
-        .Say("h1", "Sign in").Problem(problem)
-        .Form(visit.Http, visit.Address("/sign-in"), visit.ReturnUrl)
-        .Input("name", "Email or user name", "type=\"text\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"256\" dir=\"auto\"" + (name is null ? " autofocus" : ""), name)
-        .Input("password", "Password", "type=\"password\" autocomplete=\"current-password\" maxlength=\"256\" dir=\"ltr\"" + (name is null ? "" : " autofocus"))
-        .Raw("<label class=\"check\"><input type=\"checkbox\" name=\"stay\" value=\"1\">").Raw(PageWriter.Encode(Text.Get("Stay signed in on this device"))).Raw("</label>")
-        .Submit("Sign in")
-        .Page(visit.Http, options, "Sign in", problem is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
+    private IResult SignInPage(Visit visit, string? problem = null, string? name = null)
+    {
+        var done = visit.Http.Request.Query["done"].ToString() switch
+        {
+            "password" => "Your password is changed.",
+            "account" => "Your account is ready.",
+            _ => null,
+        };
+        var page = new PageWriter()
+            .Say("h1", "Sign in").Problem(problem).Done(problem is null ? done : null)
+            .Form(visit.Http, visit.Address("/sign-in"), visit.ReturnUrl)
+            .Input("name", "Email or user name", "type=\"text\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"256\" dir=\"auto\"" + (name is null ? " autofocus" : ""), name)
+            .Input("password", "Password", "type=\"password\" autocomplete=\"current-password\" maxlength=\"256\" dir=\"ltr\"" + (name is null ? "" : " autofocus"))
+            .Raw("<label class=\"check\"><input type=\"checkbox\" name=\"stay\" value=\"1\">").Raw(PageWriter.Encode(Text.Get("Stay signed in on this device"))).Raw("</label>")
+            .Submit("Sign in");
+        AddLinks(page, visit);
+        return page.Page(visit.Http, options, "Sign in", problem is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
+    }
 
     private async Task<IResult> SignInAsync(Visit visit)
     {
@@ -376,6 +389,9 @@ internal sealed class IdentityPages<TUser>(KalvatoIdentityOptions options) : IId
         public SignInManager<TUser> SignIn { get; } = Http.RequestServices.GetRequiredService<SignInManager<TUser>>();
 
         public string Field(string name) => Form?[name].ToString() ?? "";
+
+        /// <summary>A value of the form, or of the address when the page is opened.</summary>
+        public string Value(string name) => Form is null ? Http.Request.Query[name].ToString() : Field(name);
 
         public string Address(string page) => Root + page;
 

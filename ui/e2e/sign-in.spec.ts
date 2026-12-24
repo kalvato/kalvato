@@ -76,3 +76,44 @@ test('A person sets up two-step sign-in, comes back with a code, and starts agai
   await page.getByRole('button', { name: 'Use another phone' }).click()
   await expect(page.getByRole('img', { name: 'QR code' })).toBeVisible()
 })
+
+test('A person makes an account, forgets the password and chooses a new one', async ({ page }) => {
+  const email = `new-${Date.now()}@example.com`
+  const open = async (name: string) => {
+    await expect(async () => {
+      await page.goto(`${site}/emails`)
+      await page.getByRole('listitem').filter({ hasText: email }).getByRole('link', { name }).click({ timeout: 500 })
+    }).toPass()
+  }
+
+  await page.goto(`${site}/account/sign-in`)
+  test.skip(!(await page.getByRole('link', { name: 'Create an account' }).isVisible()), 'The sample runs without --AllowSignUp=true.')
+  await check(page)
+  await page.getByRole('link', { name: 'Create an account' }).click()
+  await check(page)
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Send the link' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await check(page)
+  await open('Finish your new account')
+  await check(page)
+  await page.getByLabel('New password').fill('First-password-1')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('status')).toHaveText('Your account is ready.')
+
+  await page.getByRole('link', { name: 'Forgot your password?' }).click()
+  await check(page)
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Send the link' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await open('Choose a new password')
+  await page.getByLabel('New password').fill('Second-password-2')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('status')).toHaveText('Your password is changed.')
+  await check(page)
+
+  await page.getByLabel('Email or user name').fill(email)
+  await page.getByLabel('Password').fill('Second-password-2')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).not.toHaveURL(/sign-in/)
+})

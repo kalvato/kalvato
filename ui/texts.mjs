@@ -34,10 +34,10 @@ for (const file of files('src/{Kalvato.Core,Kalvato.Ask,Kalvato.AspNetCore,Kalva
   }
 }
 // The sign-in pages are written on the server. There, every text is an argument of one of these methods.
-for (const line of read('src/Kalvato.Identity/IdentityPages.cs').split('\n')) {
-  const calls = [/\.Say\("[^"]*", (.*)/, /\.Submit\((.*)/, /\.Input\("\w+", (.*)/, /\.Page\([^"]*(".*)/, /Text\.Get\((.*)/, /const string (?:Expired|Refused|Wrong\w+) = (.*)/, /WrongCode|This recovery code (.*)/]
+for (const line of ['', '.Email'].flatMap((part) => read(`src/Kalvato.Identity/IdentityPages${part}.cs`).split('\n'))) {
+  const calls = [/\.Say\("[^"]*", (.*)/, /\.Submit\((.*)/, /\.Input\("\w+", (.*)/, /\.Page\([^"]*(".*)/, /Text\.Get\((.*)/, /const string (?:Expired|Refused|Wrong\w+|DeadLink|NoEmail) = (.*)/, /(?:Link|EmailPage|PasswordPage|SentPage)\((.*)/, /WrongCode|This recovery code (.*)/]
   if (!calls.some((call) => call.test(line))) continue
-  for (const match of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/^[A-Z][A-Za-z ,.:'{}-]+$/.test(match[1])) add(match[1])
+  for (const match of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/^[A-Z][A-Za-z ,.:?'{}-]+$/.test(match[1])) add(match[1])
 }
 for (const text of ['Yes', 'No', 'None', 'Other']) add(text)
 

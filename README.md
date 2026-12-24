@@ -225,7 +225,7 @@ app.MapKalvatoIdentity();
 app.MapKalvato("/admin").RequireAuthorization("Admins");
 ```
 
-People sign in with a password, a code from an authenticator app, or one of ten recovery codes. With `RequireTwoFactor`, nobody opens a panel before the second step is set up. Too many wrong attempts lock an account for a while, as set in ASP.NET Core Identity. The pages take the name, logo, color and languages of your panel, and work without scripts. There is no page to register or to reset a forgotten password. [samples/Kalvato.Sample.SignIn](samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
+People sign in with a password, a code from an authenticator app, or one of ten recovery codes. With `RequireTwoFactor`, nobody opens a panel before the second step is set up. Too many wrong attempts lock an account for a while, as set in ASP.NET Core Identity. The pages take the name, logo, color and languages of your panel, and work without scripts. `AllowPasswordReset` and `AllowSignUp` add pages for a forgotten password and for new accounts. Both are off by default and send their links with your own `IEmailSender<TUser>`. [samples/Kalvato.Sample.SignIn](samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
 
 ### Tests
 

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net;
 using Kalvato;
 using Kalvato.Resources;
 using Microsoft.AspNetCore.Identity;
@@ -12,8 +14,18 @@ builder.Services.AddIdentity<IdentityUser, IdentityRole>(options => options.User
     .AddEntityFrameworkStores<AccountsDb>()
     .AddDefaultTokenProviders();
 
-// These two lines add the sign-in pages.
-builder.Services.AddKalvatoIdentity<IdentityUser>(options => options.RequireTwoFactor = builder.Configuration.GetValue<bool>("RequireTwoFactor"));
+// This part adds the sign-in pages.
+builder.Services.AddKalvatoIdentity<IdentityUser>(options =>
+{
+    options.RequireTwoFactor = builder.Configuration.GetValue<bool>("RequireTwoFactor");
+    options.AllowPasswordReset = true;
+    options.AllowSignUp = builder.Configuration.GetValue<bool>("AllowSignUp");
+    options.SiteUrl = builder.Configuration["SiteUrl"];
+});
+
+// A real app sends emails here. This sample only shows them at /emails.
+builder.Services.AddSingleton<Inbox>();
+builder.Services.AddSingleton<IEmailSender<IdentityUser>>(services => services.GetRequiredService<Inbox>());
 builder.Services.AddKalvato(panel =>
 {
     panel.BrandName = "Northwind Accounts";
@@ -33,12 +45,43 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 }
 
+if (app.Environment.IsDevelopment())
+{
+    app.MapGet("/emails", (Inbox inbox) => Results.Content(inbox.Page(), "text/html; charset=utf-8"));
+}
+
 app.MapGet("/", () => Results.Redirect("/admin"));
 app.MapKalvatoIdentity();
 app.MapKalvato("/admin").RequireAuthorization();
 app.Run();
 
 public class AccountsDb(DbContextOptions<AccountsDb> options) : IdentityDbContext<IdentityUser>(options);
+
+/// <summary>Keeps the last messages in memory instead of sending them.</summary>
+public class Inbox : IEmailSender<IdentityUser>
+{
+    private readonly ConcurrentQueue<string> _messages = new();
+
+    public Task SendConfirmationLinkAsync(IdentityUser user, string email, string confirmationLink) => Keep(email, "Finish your new account", confirmationLink);
+
+    public Task SendPasswordResetLinkAsync(IdentityUser user, string email, string resetLink) => Keep(email, "Choose a new password", resetLink);
+
+    // Kalvato sends links only.
+    public Task SendPasswordResetCodeAsync(IdentityUser user, string email, string resetCode) => Task.CompletedTask;
+
+    public string Page() => "<!doctype html><title>Emails</title><h1>Emails of this sample</h1><p>Nothing is really sent.</p><ul>" + string.Concat(_messages.Reverse()) + "</ul>";
+
+    private Task Keep(string email, string text, string link)
+    {
+        _messages.Enqueue($"<li>{WebUtility.HtmlEncode(email)}: <a href=\"{WebUtility.HtmlEncode(link)}\">{text}</a></li>");
+        while (_messages.Count > 50)
+        {
+            _messages.TryDequeue(out _);
+        }
+
+        return Task.CompletedTask;
+    }
+}
 
 public class UserResource : Resource<IdentityUser>
 {

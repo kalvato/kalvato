@@ -16,6 +16,17 @@ public sealed class KalvatoIdentityOptions
     /// </summary>
     public Func<ClaimsPrincipal, bool> HasTwoFactor { get; set; } = user => user.HasClaim("amr", "mfa");
 
+    /// <summary>True to let people who forgot their password ask for a link by email. Your app sends it with its own IEmailSender for the user class.</summary>
+    public bool AllowPasswordReset { get; set; }
+
+    /// <summary>
+    /// True to let everyone make an account with an email address. New accounts have no role, so protect your panel with a role or a policy.
+    /// </summary>
+    public bool AllowSignUp { get; set; }
+
+    /// <summary>The address of the site for links in emails, for example "https://admin.example.com". In Development it is taken from the request.</summary>
+    public string? SiteUrl { get; set; }
+
     /// <summary>The panel whose name, logo, color and languages the pages use.</summary>
     public string Panel { get; set; } = "default";
 
