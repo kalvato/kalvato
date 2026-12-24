@@ -51,6 +51,21 @@ Forms check your data annotations and database limits, on the server and in the 
 
 No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
 
+### Fields, columns and lists
+
+There are fields for text, numbers, money, dates, months, date ranges, choices, linked records, files, images, passwords, ratings, sliders, tags, rich text, Markdown, code, colors, key and value pairs, repeating rows and page blocks. A form can have sections, tabs, steps and columns, and fields can depend on each other.
+
+A list can also be shown as cards, a board, a calendar or a tree, with tabs that count their records. Rows can be put in order by dragging:
+
+```csharp
+r.Table(t => t
+    .Tab("Unpaid", _ => o => o.PaidAt == null)
+    .Board(o => o.Status)
+    .Calendar(o => o.PlacedAt));
+```
+
+The page "All elements" of the sample shop shows every field in one place.
+
 ### Dashboards
 
 ```csharp
@@ -64,7 +79,7 @@ public sealed class SalesDashboard : Dashboard
 }
 ```
 
-Add it with `panel.AddDashboard<SalesDashboard>()`. Every number follows the rules of its resource, so two people can see different totals. A widget disappears for whoever may not see its values.
+A dashboard can hold numbers with goals, lines, areas, bars, pies, heat maps, tables, the newest records, recent changes and notes. Add it with `panel.AddDashboard<SalesDashboard>()`. Every number follows the rules of its resource, so two people can see different totals. A widget disappears for whoever may not see its values.
 
 ### Import and export
 
@@ -98,6 +113,24 @@ What it cannot do:
 - A record cannot come back while a record it needs is gone. The message says which one.
 - Links that the database emptied (`ON DELETE SET NULL`) stay empty after a restore.
 - A deleted record with more than 5,000 linked records cannot be restored.
+
+### Comments, messages and settings
+
+```csharp
+r.Comments();                                        // people can write on the page of a record
+panel.Storage.AnnouncePolicy = "Managers";           // who may send a message to everyone
+panel.ShowBanner(new Banner("Closed on Friday"));    // a message at the top of every page
+
+panel.AddSettings<ShopSettings>("Shop settings", s => s.Policy("Managers"));
+```
+
+A settings page is a form for a class of your own. The values that the class starts with count until somebody saves the page, and with tenants, every tenant has its own. Read them anywhere in your app:
+
+```csharp
+var settings = await kalvatoSettings.GetAsync<ShopSettings>();   // an IKalvatoSettings from the services
+```
+
+Your own code sends a message to one person or to everyone with `IKalvatoNotifier`.
 
 ### Search and keyboard
 
@@ -225,7 +258,17 @@ app.MapKalvatoIdentity();
 app.MapKalvato("/admin").RequireAuthorization("Admins");
 ```
 
-People sign in with a password, a code from an authenticator app, or one of ten recovery codes. With `RequireTwoFactor`, nobody opens a panel before the second step is set up. Too many wrong attempts lock an account for a while, as set in ASP.NET Core Identity. The pages take the name, logo, color and languages of your panel, and work without scripts. `AllowPasswordReset` and `AllowSignUp` add pages for a forgotten password and for new accounts. Both are off by default and send their links with your own `IEmailSender<TUser>`. [samples/Kalvato.Sample.SignIn](samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
+People sign in with a password, a code from an authenticator app, or one of ten recovery codes. With `RequireTwoFactor`, nobody opens a panel before the second step is set up. Too many wrong attempts lock an account for a while, as set in ASP.NET Core Identity. The pages take the name, logo, color and languages of your panel, and work without scripts. `AllowPasswordReset` and `AllowSignUp` add pages for a forgotten password and for new accounts. Both are off by default and send their links with your own `IEmailSender<TUser>`.
+
+People can also sign in with the services that your app registers with ASP.NET Core, such as Google or Microsoft. One line adds pages where managers invite people, lock accounts and give roles:
+
+```csharp
+panel.AddUsers<IdentityUser, IdentityRole>("ManageUsers");
+```
+
+With `AllowActingAs`, a manager can see the panel as another user for up to an hour. A bar stays in view the whole time, and the history names both people.
+
+[samples/Kalvato.Sample.SignIn](samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
 
 ### Tests
 
@@ -244,7 +287,7 @@ Every call goes through the rules, checks and hooks of the panel, and has servic
 
 ### What Kalvato stores
 
-The history, saved views, questions, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+The history, comments, settings, saved views, questions, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
 
 ## A panel without a project
 

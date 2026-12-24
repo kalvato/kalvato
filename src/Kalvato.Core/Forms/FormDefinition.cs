@@ -366,8 +366,15 @@ public sealed class LayoutNode
         Tone = Tone,
         Columns = Columns,
         Collapsed = Collapsed,
-        Children = [.. Children.Where(child => child.Kind is LayoutKind.Callout or LayoutKind.Text or LayoutKind.Divider || child.All.Any(node => node.Field is not null && fields.Contains(node.Field))).Select(child => child.Only(fields))],
+        Children = [.. Children.Where(child => child.HasContent(fields)).Select(child => child.Only(fields))],
     };
+
+    /// <summary>A part with fields needs one that the user sees. A part without any field, such as a tab with a text, always stays.</summary>
+    private bool HasContent(IReadOnlySet<string> fields)
+    {
+        var names = All.Where(node => node.Field is not null).Select(node => node.Field!).ToList();
+        return names.Count > 0 ? names.Any(fields.Contains) : All.Any(node => node.Kind is LayoutKind.Callout or LayoutKind.Text or LayoutKind.Divider);
+    }
 
     internal IEnumerable<LayoutNode> All => Children.SelectMany(child => child.All).Prepend(this);
 }

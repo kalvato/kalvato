@@ -34,6 +34,7 @@ public static class ShopApp
             panel.AddResourcesFromAssemblyContaining<OrderResource>();
             panel.AddScript("/admin.js");
             ShopSettings.Configure(panel);
+            AllElements.Configure(panel);
 
             // Everybody may write to everyone in this sample. In your app, name the policy of the people who run it.
             panel.Storage.AnnouncePolicy = "Finance";
