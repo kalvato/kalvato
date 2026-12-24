@@ -32,6 +32,18 @@ public sealed record ResourceSchema
     /// <summary>The filters of the list.</summary>
     public required IReadOnlyList<FilterSchema> Filters { get; init; }
 
+    /// <summary>The tabs above the list.</summary>
+    public IReadOnlyList<TabSchema> Tabs { get; init; } = [];
+
+    /// <summary>The other ways to look at the list.</summary>
+    public IReadOnlyList<ViewSchema> Views { get; init; } = [];
+
+    /// <summary>The way that opens first.</summary>
+    public ListViewKind FirstView { get; init; }
+
+    /// <summary>True when the user can change the order of the records.</summary>
+    public bool Ordered { get; init; }
+
     /// <summary>The values a list can be grouped by.</summary>
     public required IReadOnlyList<Choice> Groups { get; init; }
 
@@ -115,6 +127,22 @@ public sealed record FilterSchema(string Name, [property: Translated] string Lab
 /// <summary>Describes a list of linked records to the browser.</summary>
 public sealed record RelationSchema(string Name, [property: Translated] string Label, string? Resource, string Kind);
 
+/// <summary>Describes a tab above a list.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Label">The label.</param>
+/// <param name="Icon">An icon.</param>
+/// <param name="Tone">The color of the number.</param>
+public sealed record TabSchema(string Name, [property: Translated] string Label, string? Icon, Tone Tone);
+
+/// <summary>Describes a way to look at a list.</summary>
+/// <param name="Kind">The way.</param>
+/// <param name="Field">The field that a drag changes. Null when the user cannot move records.</param>
+/// <param name="EndField">The field with the last day, for a drag in a calendar.</param>
+/// <param name="Type">The type of the value that places a record.</param>
+/// <param name="Choices">The columns of a board.</param>
+/// <param name="CanBeEmpty">True when a record can have no value.</param>
+public sealed record ViewSchema(ListViewKind Kind, string? Field, string? EndField, string? Type, IReadOnlyList<Choice>? Choices, bool CanBeEmpty);
+
 public sealed partial class PanelEngine
 {
     /// <summary>Describes a list or resource as this user may see it.</summary>
@@ -138,6 +166,18 @@ public sealed partial class PanelEngine
             if (await AllVisibleAsync(context, resource.Entity, [group]))
             {
                 groups.Add(new Choice(group, Defaults.Label(DataPath.Resolve(resource.Entity, group))));
+            }
+        }
+
+        var views = new List<ViewSchema>();
+        foreach (var item in resource.Table.Views)
+        {
+            if (await AllVisibleAsync(context, resource.Entity, new[] { item.Path, item.EndPath }.OfType<string>()))
+            {
+                views.Add(new ViewSchema(
+                    item.Kind, await MovesAsync(context, view, item.Parent?.Name ?? item.Path), await MovesAsync(context, view, item.EndPath),
+                    item.Path is null ? null : TypeName(resource.Entity.FindProperty(item.Path)!.Type), item.Choices,
+                    item.Path is not null && resource.Entity.FindProperty(item.Path)!.IsNullable));
             }
         }
 
@@ -171,6 +211,10 @@ public sealed partial class PanelEngine
             Columns = await ColumnsAsync(context, resource, resource.Table.Columns),
             Filters = filters,
             Groups = groups,
+            Tabs = [.. resource.Table.Tabs.Select(tab => new TabSchema(tab.Name, tab.Label, tab.Icon, tab.Tone))],
+            Views = views,
+            FirstView = views.Exists(item => item.Kind == resource.Table.FirstView) ? resource.Table.FirstView : ListViewKind.Table,
+            Ordered = await CanOrderAsync(context, view),
             DefaultSort = resource.Table.DefaultSort,
             PageSize = resource.Table.PageSize,
             EmptyText = resource.Table.EmptyText,
@@ -186,6 +230,20 @@ public sealed partial class PanelEngine
                 && Supports(parent, Ability.Update) && await CanAsync(context, parent, Ability.Update),
         };
     }
+
+    /// <summary>The field that moves a record on a board, calendar or tree, when this user may change it.</summary>
+    private async Task<string?> MovesAsync(KalvatoContext context, ResourceView view, string? path)
+    {
+        var form = view.Resource.Form;
+        return path is not null && (form.Find(path) ?? form.FindWriter(path)) is { IsReadOnly: false } field
+            && await CanUseAsync(context, view.Resource, Ability.Update) && await IsAllowedAsync(view, field, context)
+            && !await IsRestrictedAsync(view.Resource, field.Writes.Append(field.Name), context) ? field.Name : null;
+    }
+
+    private async Task<bool> CanOrderAsync(KalvatoContext context, ResourceView view) =>
+        view.Resource is { Table.OrderPath: { } path, Entity.IsReadOnly: false, Writer: null }
+        && await CanUseAsync(context, view.Resource, Ability.Update) && await AllVisibleAsync(context, view.Resource.Entity, [path])
+        && !await IsRestrictedAsync(view.Resource, [path], context);
 
     private async Task<IReadOnlyList<string>> AbilitiesAsync(KalvatoContext context, ResourceDefinition resource)
     {

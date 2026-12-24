@@ -21,6 +21,12 @@ public sealed record ListRequest
     /// <summary>True to show only deleted records.</summary>
     public bool Trashed { get; init; }
 
+    /// <summary>The name of a tab.</summary>
+    public string? Tab { get; init; }
+
+    /// <summary>The part of a board, calendar or tree that is wanted.</summary>
+    public ViewPart? Part { get; init; }
+
     /// <summary>A path to group by.</summary>
     public string? GroupBy { get; init; }
 
@@ -29,6 +35,38 @@ public sealed record ListRequest
 
     /// <summary>Rows on a page.</summary>
     public int? PageSize { get; init; }
+}
+
+/// <summary>A part of a list that is not shown as a table.</summary>
+public sealed record ViewPart
+{
+    /// <summary>The way the list is shown.</summary>
+    public Resources.ListViewKind Kind { get; init; }
+
+    /// <summary>The choice of a column on a board, or the key of the parent in a tree. Null for records that have none.</summary>
+    public JsonElement? Value { get; init; }
+
+    /// <summary>The first day that a calendar shows.</summary>
+    public string? From { get; init; }
+
+    /// <summary>The day after the last one that a calendar shows.</summary>
+    public string? To { get; init; }
+}
+
+/// <summary>Where a record goes in the order of a list.</summary>
+public sealed record OrderRequest
+{
+    /// <summary>The record.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>The record that comes right after it.</summary>
+    public string? Before { get; init; }
+
+    /// <summary>The record that comes right before it.</summary>
+    public string? After { get; init; }
+
+    /// <summary>How many places to move, instead of a neighbor. Below zero is up.</summary>
+    public int Step { get; init; }
 }
 
 /// <summary>One condition, or several joined by "and" or "or".</summary>
@@ -75,6 +113,15 @@ public sealed record RecordResult(
 {
     /// <summary>The value that the list is grouped by.</summary>
     public object? Group { get; init; }
+
+    /// <summary>The first day in a calendar.</summary>
+    public object? Start { get; init; }
+
+    /// <summary>The last day in a calendar.</summary>
+    public object? End { get; init; }
+
+    /// <summary>How many records are right below this one in a tree.</summary>
+    public int? Children { get; init; }
 
     /// <summary>The color of the row.</summary>
     public Resources.Tone? Tone { get; init; }

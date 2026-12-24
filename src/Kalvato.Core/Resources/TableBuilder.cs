@@ -100,6 +100,97 @@ public class TableBuilder<T> where T : class
         return this;
     }
 
+    /// <summary>Adds a tab above the list that shows a part of the records, with their number.</summary>
+    /// <param name="label">The label.</param>
+    /// <param name="condition">Which records it shows. Leave it out for a tab with all of them.</param>
+    /// <param name="icon">The name of a Lucide icon.</param>
+    /// <param name="tone">The color of the number.</param>
+    public TableBuilder<T> Tab(string label, Func<KalvatoContext, Expression<Func<T, bool>>>? condition = null, string? icon = null, Tone tone = Tone.Neutral)
+    {
+        var name = Names.Slug(label);
+        if (Resource.Table.Tabs.Exists(tab => tab.Name == name))
+        {
+            throw new KalvatoConfigurationException($"The list of {Resource.Entity.Name} has the tab '{label}' twice.");
+        }
+
+        Resource.Table.Tabs.Add(new TabDefinition
+        {
+            Name = name,
+            Label = label,
+            Icon = icon,
+            Tone = tone,
+            Condition = condition is null ? null : context => Data.Filter.From(condition(context)),
+        });
+        return this;
+    }
+
+    /// <summary>Lets the user see the records as cards. An image or avatar column becomes the picture of the card.</summary>
+    public TableBuilder<T> Cards(bool first = false) => View(new(ListViewKind.Cards), first);
+
+    /// <summary>Lets the user see the records on a board, with a column for every choice. A card can be dragged when the form has the value.</summary>
+    /// <param name="path">A value with choices, such as a status.</param>
+    /// <param name="first">True to open the list this way.</param>
+    public TableBuilder<T> Board(Expression<Func<T, object?>> path, bool first = false)
+    {
+        var resolved = DataPath.Resolve(Resource.Entity, DataPath.FromExpression(path));
+        var choices = Resource.Table.Columns.Find(column => column.Path?.Text == resolved.Text)?.Choices ?? Defaults.Column(Resource, resolved).Choices;
+        return choices is { Count: > 0 } && resolved.Navigations.Count == 0
+            ? View(new(ListViewKind.Board, resolved.Text) { Choices = choices }, first)
+            : throw new KalvatoConfigurationException($"A board needs a value with choices, and '{resolved.Text}' of {Resource.Entity.Name} has none. Use an enum, or give the column a Badge with choices before the board.");
+    }
+
+    /// <summary>Lets the user see the records in a calendar.</summary>
+    /// <param name="start">The day, or the first day.</param>
+    /// <param name="end">The last day, for records that take longer.</param>
+    /// <param name="first">True to open the list this way.</param>
+    public TableBuilder<T> Calendar(Expression<Func<T, object?>> start, Expression<Func<T, object?>>? end = null, bool first = false)
+    {
+        return View(new(ListViewKind.Calendar, Day(start), end is null ? null : Day(end)), first);
+
+        string Day(Expression<Func<T, object?>> path)
+        {
+            var resolved = DataPath.Resolve(Resource.Entity, DataPath.FromExpression(path));
+            return Defaults.IsDate(resolved.Type) && resolved.Navigations.Count == 0
+                ? resolved.Text : throw new KalvatoConfigurationException($"A calendar needs a date, and '{resolved.Text}' of {Resource.Entity.Name} is not one.");
+        }
+    }
+
+    /// <summary>Lets the user see the records below the record they belong to.</summary>
+    /// <param name="parent">The link to the record above, such as c => c.Parent.</param>
+    /// <param name="first">True to open the list this way.</param>
+    public TableBuilder<T> Tree(Expression<Func<T, object?>> parent, bool first = false)
+    {
+        var name = DataPath.FromExpression(parent);
+        return Resource.Entity.FindNavigation(name) is { HoldsForeignKey: true, LocalKey.Count: 1 } navigation
+            && navigation.Target == Resource.Entity && navigation.TargetKey.SequenceEqual(Resource.Entity.Key)
+            ? View(new(ListViewKind.Tree, navigation.LocalKey[0]) { Parent = navigation }, first)
+            : throw new KalvatoConfigurationException($"A tree needs a link from {Resource.Entity.Name} to itself, and '{name}' is not one.");
+    }
+
+    /// <summary>Lets the user drag the records into an order.</summary>
+    /// <param name="position">A whole number that keeps the order. The list is sorted by it unless the user picks another order.</param>
+    public TableBuilder<T> Reorder(Expression<Func<T, object?>> position)
+    {
+        var path = DataPath.Resolve(Resource.Entity, DataPath.FromExpression(position));
+        if (path.Navigations.Count > 0 || path.Property is not { IsReadOnly: false } || !Defaults.IsWholeNumber(path.Type))
+        {
+            throw new KalvatoConfigurationException($"The order of a list is kept in a whole number, and '{path.Text}' of {Resource.Entity.Name} is not one.");
+        }
+
+        Resource.Table.OrderPath = path.Text;
+        Resource.Table.DefaultSort.Clear();
+        Resource.Table.DefaultSort.Add(new(path.Text));
+        return this;
+    }
+
+    private TableBuilder<T> View(ListViewDefinition view, bool first)
+    {
+        Resource.Table.Views.RemoveAll(item => item.Kind == view.Kind);
+        Resource.Table.Views.Add(view);
+        Resource.Table.FirstView = first ? view.Kind : Resource.Table.FirstView;
+        return this;
+    }
+
     /// <summary>Sets the text for an empty list.</summary>
     public TableBuilder<T> Empty(string text)
     {

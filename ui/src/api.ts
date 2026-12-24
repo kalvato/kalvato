@@ -91,6 +91,18 @@ export type FilterInfo = {
 export type Sort = { path: string; descending?: boolean }
 export type Relation = { name: string; label: string; resource?: string; kind: 'collection' | 'manyToMany' }
 
+export type WayKind = 'table' | 'cards' | 'board' | 'calendar' | 'tree'
+/** A way to look at a list, next to the table. */
+export type Way = {
+  kind: WayKind
+  /** The field that a drag changes. */
+  field?: string
+  endField?: string
+  type?: ValueType
+  choices?: Choice[]
+  canBeEmpty: boolean
+}
+
 export type Schema = {
   name: string
   label: string
@@ -100,6 +112,11 @@ export type Schema = {
   columns: Column[]
   filters: FilterInfo[]
   groups: Choice[]
+  tabs: { name: string; label: string; icon?: string; tone: Tone }[]
+  views: Way[]
+  firstView: WayKind
+  /** The order of the records can be changed. */
+  ordered: boolean
   defaultSort: Sort[]
   pageSize: number
   emptyText?: string
@@ -207,6 +224,10 @@ export type RecordData = {
   abilities: string[]
   group?: Value
   tone?: Tone
+  start?: string
+  end?: string
+  /** How many records are right below this one in a tree. */
+  children?: number
 }
 
 export type ChangeKind = 'created' | 'updated' | 'deleted' | 'restored' | 'removed'

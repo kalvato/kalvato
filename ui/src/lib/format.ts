@@ -45,6 +45,30 @@ export function formatTime(value: string) {
   return isNaN(+date) ? value : dates({ timeStyle: 'short' }).format(date)
 }
 
+/** The days of a month in the calendar of the reader, filled up to whole weeks. */
+export function monthOf(day: Date) {
+  const number = new Intl.DateTimeFormat(`${locale()}-u-nu-latn`, { day: 'numeric' })
+  const of = (date: Date) => Number(number.formatToParts(date).find((part) => part.type === 'day')!.value)
+  const plus = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
+  const first = plus(day, 1 - of(day))
+  const later = plus(first, 32)
+  const next = plus(later, 1 - of(later))
+  const start = plus(first, -((first.getDay() - firstWeekday() + 7) % 7))
+  const days: Date[] = []
+  for (let date = start; date < next || days.length % 7; date = plus(date, 1)) days.push(date)
+  return { first, next, previous: plus(first, -1), days, title: dates({ month: 'long', year: 'numeric' }).format(first) }
+}
+
+function firstWeekday() {
+  const place = new Intl.Locale(locale()).maximize() as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }
+  return ((place.getWeekInfo?.() ?? place.weekInfo)?.firstDay ?? 1) % 7
+}
+
+export const formatDay = (date: Date, options: Intl.DateTimeFormatOptions) => dates(options).format(date)
+
+/** The day as text, without a time zone. */
+export const dayText = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
 /** Turns a value into plain text. */
 export function formatValue(value: Value, column: Shape): string {
   if (value === null || value === undefined || value === '') return ''

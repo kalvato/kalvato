@@ -138,7 +138,8 @@ public sealed partial class PanelEngine(Panel panel)
         var query = await QueryAsync(context, view, request, columns);
         var size = Math.Clamp(request.PageSize ?? resource.Table.PageSize, 1, 200);
         var page = Math.Clamp(request.Page, 1, int.MaxValue / 200);
-        var reader = await ReaderAsync(context, resource, columns, request.GroupBy is null ? null : query.Sort[0].Path);
+        var way = request.Part is { } part ? resource.Table.Views.Find(item => item.Kind == part.Kind) : null;
+        var reader = await ReaderAsync(context, resource, columns, request.GroupBy is null ? null : query.Sort[0].Path, way);
         query = query with { Select = reader.Paths, Skip = (page - 1) * size, Take = size + 1 };
 
         return await RunAsync(context, resource, false, async session =>
@@ -146,6 +147,10 @@ public sealed partial class PanelEngine(Panel panel)
             var rows = await session.ListAsync(query, context.CancellationToken);
             var records = rows.Take(size).Select(reader.Read).ToList();
             var hasMore = rows.Count > size;
+            if (way is { Kind: ListViewKind.Tree, Path: { } above } && records.Count > 0)
+            {
+                records = await CountChildrenAsync(context, session, resource, above, records);
+            }
 
             TotalCount total;
             if (!hasMore && (rows.Count > 0 || page == 1))
@@ -358,6 +363,18 @@ public sealed partial class PanelEngine(Panel panel)
             filters.Add(Condition(context, filter, value));
         }
 
+        if (request.Tab is { } wanted)
+        {
+            var tab = resource.Table.Tabs.Find(item => item.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                ?? throw KalvatoException.Invalid(Text.Get("There is no tab called '{name}'.", ("name", wanted)));
+            filters.Add(tab.Condition?.Invoke(context));
+        }
+
+        if (request.Part is { } part)
+        {
+            filters.Add(await PartAsync(context, resource, part));
+        }
+
         if (request.Where is not null)
         {
             if (Conditions(request.Where) > 200)
@@ -559,7 +576,7 @@ public sealed partial class PanelEngine(Panel panel)
     private static string Title(object? value, IEnumerable<object?> key) =>
         ValueCodec.ToJson(value)?.ToString() is { Length: > 0 } text ? text : string.Join(", ", key.Select(ValueCodec.ToJson));
 
-    private async Task<RecordReader> ReaderAsync(KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, string? group = null)
+    private async Task<RecordReader> ReaderAsync(KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, string? group = null, ListViewDefinition? way = null)
     {
         var showsTitle = await AllVisibleAsync(context, resource.Entity, [resource.TitlePath]);
         var abilities = new List<(string Name, Filter? Condition)>();
@@ -580,7 +597,7 @@ public sealed partial class PanelEngine(Panel panel)
             }
         }
 
-        return new RecordReader(context, resource, columns, showsTitle, abilities, group);
+        return new RecordReader(context, resource, columns, showsTitle, abilities, group, way?.Kind == ListViewKind.Calendar ? way : null);
     }
 
     /// <summary>The condition a record must meet for an ability.</summary>
@@ -599,14 +616,16 @@ public sealed partial class PanelEngine(Panel panel)
         private readonly bool _showsTitle;
         private readonly IReadOnlyList<(string Name, Filter? Condition)> _abilities;
         private readonly string? _group;
+        private readonly ListViewDefinition? _calendar;
 
         public RecordReader(
-            KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, bool showsTitle, IReadOnlyList<(string Name, Filter? Condition)> abilities, string? group)
+            KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, bool showsTitle, IReadOnlyList<(string Name, Filter? Condition)> abilities, string? group,
+            ListViewDefinition? calendar = null)
         {
-            _context = context;
+            (_context, _calendar) = (context, calendar);
             (_resource, _columns, _showsTitle, _abilities, _group) = (resource, columns, showsTitle, abilities, group);
             var paths = new List<string>(resource.Entity.Key) { resource.TitlePath };
-            paths.AddRange(group is null ? [] : [group]);
+            paths.AddRange(new[] { group, calendar?.Path, calendar?.EndPath }.OfType<string>());
             foreach (var column in columns)
             {
                 paths.AddRange(column.Path is null ? column.Needs : [column.Path.Text]);
@@ -737,6 +756,8 @@ public sealed partial class PanelEngine(Panel panel)
                 [.. _abilities.Where(ability => ability.Condition?.Matches(path => data[path]) ?? true).Select(ability => ability.Name)])
             {
                 Group = _group is null ? null : ValueCodec.ToJson(values[_group]),
+                Start = _calendar is null ? null : ValueCodec.ToJson(values[_calendar.Path!]),
+                End = _calendar?.EndPath is { } end ? ValueCodec.ToJson(values[end]) : null,
                 Tone = _showsTitle ? _resource.Table.RowTone?.Invoke(data) : null,
             };
         }

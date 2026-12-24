@@ -563,12 +563,14 @@ sealed class Kalvato.Engine.ListRequest : IEquatable<ListRequest>
   ConditionRequest Where { get; init; }
   IReadOnlyDictionary<string, JsonElement> Filters { get; init; }
   IReadOnlyList<Sort> Sort { get; init; }
+  ViewPart Part { get; init; }
   bool Trashed { get; init; }
   int Page { get; init; }
   int? PageSize { get; init; }
   new()
   string GroupBy { get; init; }
   string Search { get; init; }
+  string Tab { get; init; }
 sealed class Kalvato.Engine.ListResult : IEquatable<ListResult>
   IReadOnlyDictionary<string, IReadOnlyDictionary<string, object>> Totals { get; init; }
   IReadOnlyList<RecordResult> Rows { get; init; }
@@ -607,10 +609,17 @@ sealed class Kalvato.Engine.OptionResult : IEquatable<OptionResult>
   new(string Value, string Label)
   string Label { get; init; }
   string Value { get; init; }
+sealed class Kalvato.Engine.OrderRequest : IEquatable<OrderRequest>
+  int Step { get; init; }
+  new()
+  string After { get; init; }
+  string Before { get; init; }
+  string Key { get; init; }
 sealed class Kalvato.Engine.PanelEngine
   Panel Panel { get; }
   Task ChangeInboxAsync(KalvatoContext context, Guid? id, bool remove)
   Task NotifyAsync(IServiceProvider services, string userId, Notification notification, CancellationToken cancellationToken = null)
+  Task OrderAsync(KalvatoContext context, ResourceView view, OrderRequest request)
   Task PrepareStorageAsync(KalvatoContext context)
   Task RemoveTokenAsync(KalvatoContext context, Guid id)
   Task RemoveViewAsync(KalvatoContext context, Guid id)
@@ -622,6 +631,7 @@ sealed class Kalvato.Engine.PanelEngine
   Task<FormSchema> FormAsync(KalvatoContext context, ResourceView view, FormRequest request)
   Task<HistoryResult> HistoryAsync(KalvatoContext context, ResourceView view, string key, string before = null)
   Task<HistoryResult> ListHistoryAsync(KalvatoContext context, ResourceView view, HistoryRequest request)
+  Task<IReadOnlyDictionary<string, TotalCount>> TabsAsync(KalvatoContext context, ResourceView view)
   Task<IReadOnlyList<DashboardDefinition>> DashboardsAsync(KalvatoContext context)
   Task<IReadOnlyList<MenuBadge>> BadgesAsync(KalvatoContext context)
   Task<IReadOnlyList<MenuItem>> MenuAsync(KalvatoContext context)
@@ -717,8 +727,11 @@ sealed class Kalvato.Engine.RecordResult : IEquatable<RecordResult>
   IReadOnlyDictionary<string, string> Related { get; init; }
   IReadOnlyList<string> Abilities { get; init; }
   Tone? Tone { get; init; }
+  int? Children { get; init; }
   new(string Key, string Title, IReadOnlyDictionary<string, object> Values, IReadOnlyDictionary<string, string> Links, IReadOnlyDictionary<string, string> Related, IReadOnlyList<string> Abilities)
+  object End { get; init; }
   object Group { get; init; }
+  object Start { get; init; }
   string Key { get; init; }
   string Title { get; init; }
 sealed class Kalvato.Engine.RelationSchema : IEquatable<RelationSchema>
@@ -735,12 +748,16 @@ sealed class Kalvato.Engine.ResourceSchema : IEquatable<ResourceSchema>
   IReadOnlyList<FilterSchema> Filters { get; init; }
   IReadOnlyList<RelationSchema> Relations { get; init; }
   IReadOnlyList<Sort> DefaultSort { get; init; }
+  IReadOnlyList<TabSchema> Tabs { get; init; }
+  IReadOnlyList<ViewSchema> Views { get; init; }
   IReadOnlyList<string> Abilities { get; init; }
   LayoutNode ViewLayout { get; init; }
+  ListViewKind FirstView { get; init; }
   bool Attach { get; init; }
   bool Duplicate { get; init; }
   bool EditInPanel { get; init; }
   bool KeepsDeleted { get; init; }
+  bool Ordered { get; init; }
   bool Single { get; init; }
   int PageSize { get; init; }
   new()
@@ -811,6 +828,12 @@ sealed class Kalvato.Engine.SearchResult : IEquatable<SearchResult>
   IReadOnlyList<SearchGroup> Groups { get; init; }
   bool IsComplete { get; init; }
   new(IReadOnlyList<SearchGroup> Groups, bool IsComplete)
+sealed class Kalvato.Engine.TabSchema : IEquatable<TabSchema>
+  Tone Tone { get; init; }
+  new(string Name, string Label, string Icon, Tone Tone)
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
 sealed class Kalvato.Engine.TableResult : IEquatable<TableResult>
   IReadOnlyList<ColumnSchema> Columns { get; init; }
   IReadOnlyList<RecordResult> Rows { get; init; }
@@ -842,6 +865,20 @@ sealed class Kalvato.Engine.UploadTarget : IEquatable<UploadTarget>
   IReadOnlyList<string> Extensions { get; init; }
   new(FieldDefinition Field, IReadOnlyList<string> Extensions, string Purpose)
   string Purpose { get; init; }
+sealed class Kalvato.Engine.ViewPart : IEquatable<ViewPart>
+  JsonElement? Value { get; init; }
+  ListViewKind Kind { get; init; }
+  new()
+  string From { get; init; }
+  string To { get; init; }
+sealed class Kalvato.Engine.ViewSchema : IEquatable<ViewSchema>
+  IReadOnlyList<Choice> Choices { get; init; }
+  ListViewKind Kind { get; init; }
+  bool CanBeEmpty { get; init; }
+  new(ListViewKind Kind, string Field, string EndField, string Type, IReadOnlyList<Choice> Choices, bool CanBeEmpty)
+  string EndField { get; init; }
+  string Field { get; init; }
+  string Type { get; init; }
 sealed class Kalvato.Engine.WidgetSchema : IEquatable<WidgetSchema>
   WidgetKind Kind { get; init; }
   bool HasPeriod { get; init; }
@@ -1364,6 +1401,18 @@ enum Kalvato.Resources.FilterKind
   Select = 0
   Text = 4
   Toggle = 5
+sealed class Kalvato.Resources.ListViewDefinition : IEquatable<ListViewDefinition>
+  IReadOnlyList<Choice> Choices { get; init; }
+  ListViewKind Kind { get; init; }
+  new(ListViewKind Kind, string Path = null, string EndPath = null)
+  string EndPath { get; init; }
+  string Path { get; init; }
+enum Kalvato.Resources.ListViewKind
+  Board = 2
+  Calendar = 3
+  Cards = 1
+  Table = 0
+  Tree = 4
 static class Kalvato.Resources.Names
   static IReadOnlyList<string> Words(string name)
   static string Label(string name)
@@ -1454,10 +1503,20 @@ sealed class Kalvato.Resources.ResourceDefinition
   string PageGroup { get; }
   string PluralLabel { get; }
   string TitlePath { get; }
+sealed class Kalvato.Resources.TabDefinition
+  Func<KalvatoContext, Filter> Condition { get; init; }
+  Tone Tone { get; init; }
+  new()
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
 class Kalvato.Resources.TableBuilder<T>
   ColumnBuilder<T> Column(Expression<Func<T, object>> path)
   ColumnBuilder<T> Column(string path)
   ColumnBuilder<T> Computed(string name, Func<RecordData, object> compute, Expression<Func<T, object>>[] needs)
+  TableBuilder<T> Board(Expression<Func<T, object>> path, bool first = False)
+  TableBuilder<T> Calendar(Expression<Func<T, object>> start, Expression<Func<T, object>> end = null, bool first = False)
+  TableBuilder<T> Cards(bool first = False)
   TableBuilder<T> DefaultSort(Expression<Func<T, object>> path, bool descending = False)
   TableBuilder<T> DefaultSort(string path, bool descending = False)
   TableBuilder<T> Empty(string text)
@@ -1466,15 +1525,22 @@ class Kalvato.Resources.TableBuilder<T>
   TableBuilder<T> Filter(string path, string label = null)
   TableBuilder<T> GroupBy(Expression<Func<T, object>> path)
   TableBuilder<T> PageSize(int rows)
+  TableBuilder<T> Reorder(Expression<Func<T, object>> position)
   TableBuilder<T> RowTone(Func<RecordData, Tone?> tone, Expression<Func<T, object>>[] needs)
+  TableBuilder<T> Tab(string label, Func<KalvatoContext, Expression<Func<T, bool>>> condition = null, string icon = null, Tone tone = Neutral)
+  TableBuilder<T> Tree(Expression<Func<T, object>> parent, bool first = False)
 sealed class Kalvato.Resources.TableDefinition
   List<ColumnDefinition> Columns { get; }
   List<FilterDefinition> Filters { get; }
+  List<ListViewDefinition> Views { get; }
   List<Sort> DefaultSort { get; }
+  List<TabDefinition> Tabs { get; }
   List<string> Groups { get; }
+  ListViewKind FirstView { get; }
   int PageSize { get; }
   new()
   string EmptyText { get; }
+  string OrderPath { get; }
 enum Kalvato.Resources.Tone
   Danger = 4
   Info = 5

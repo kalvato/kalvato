@@ -20,7 +20,7 @@ export function Views({ schema, state, change }: { schema: Schema; state: ListSt
   const current = data.find((view) => view.state === now)
   const open = (view: SavedView) => {
     const next = readState(new URLSearchParams(view.state))
-    change({ ...next, sort: next.sort, groupBy: next.groupBy, where: next.where, pageSize: next.pageSize, trashed: next.trashed })
+    change({ ...next, sort: next.sort, groupBy: next.groupBy, where: next.where, pageSize: next.pageSize, trashed: next.trashed, tab: next.tab, view: next.view, day: next.day })
   }
   const remove = async (view: SavedView) => {
     try {

@@ -29,6 +29,12 @@ public sealed class OrderResource : Resource<Order>
             .Filter(o => o.PlacedAt)
             .Filter("Large orders", _ => o => o.Total >= 500)
             .GroupBy(o => o.Status)
+            .Tab("All")
+            .Tab("To pay", _ => o => o.Status == OrderStatus.Pending, tone: Tone.Warning)
+            .Tab("To send", _ => o => o.Status == OrderStatus.Paid, tone: Tone.Info)
+            .Tab("Large", _ => o => o.Total >= 500)
+            .Board(o => o.Status)
+            .Calendar(o => o.PlacedAt)
             .DefaultSort(o => o.PlacedAt, descending: true));
 
         r.Form(f => f
@@ -156,6 +162,8 @@ public sealed class ProductResource : Resource<Product>
             .Column(p => p.CostPrice).Money("USD")
             .Column(p => p.Stock).Sortable().Editable()
             .Column(p => p.IsPublished).Label("Published").Editable()
+            .Column(p => p.Photo).Image().Hidden()
+            .Cards()
             .Filter(p => p.Category)
             .Filter(p => p.Tags)
             .Filter(p => p.IsPublished, "Published")
@@ -191,7 +199,9 @@ public sealed class CategoryResource : Resource<Category>
         r.Table(t => t
             .Column(c => c.Name).Searchable().Sortable()
             .Column(c => c.Parent!.Name).Label("Parent")
-            .Column(c => c.Products.Count));
+            .Column(c => c.Products.Count)
+            .Tree(c => c.Parent, first: true)
+            .Reorder(c => c.Position));
         r.Form(f => f.Field(c => c.Name).Field(c => c.Parent));
     }
 }
@@ -220,7 +230,10 @@ public sealed class SupplierResource : Resource<Supplier>
             .RowTone(row => row.Get<int>("OnTime") < 70 ? Tone.Danger : null, s => s.OnTime)
             .Filter(s => s.City)
             .Filter(s => s.Rating)
+            .Cards()
+            .Calendar(s => s.ReviewMonth)
             .DefaultSort(s => s.Name));
+        r.Relation(s => s.Contacts, contacts => contacts.Table(t => t.Column(c => c.Name).Column(c => c.Email).Reorder(c => c.Position)));
 
         r.Form(f => f.Tabs(tabs => tabs
             .Add("Supplier", t => t.Split(

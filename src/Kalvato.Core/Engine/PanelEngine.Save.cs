@@ -70,6 +70,20 @@ public sealed partial class PanelEngine
                 throw new KalvatoException(FailureReason.Invalid, "Check the marked fields.", errors);
             }
 
+            if (key is not null && view.Resource.Table.Views.Find(item => item.Kind == ListViewKind.Tree) is { Path: { } above, Parent: { } parent } && state.HasChanged(above)
+                && await IsLoopAsync(context, session, view.Resource, above, key, state.Peek(above)))
+            {
+                throw new KalvatoException(FailureReason.Invalid, "Check the marked fields.", new Dictionary<string, string[]>
+                {
+                    [(form.Find(parent.Name) ?? form.FindWriter(above))?.Name ?? ""] = ["A record cannot be below itself."],
+                });
+            }
+
+            if (key is null && view.Resource.Table.OrderPath is { } place && form.Find(place) is null && !state.HasChanged(place))
+            {
+                state.Write(place, await LastPlaceAsync(context, session, view, place));
+            }
+
             Protect(form, state);
             return await StoreAsync(session, view, state, key, recheck: true);
         });

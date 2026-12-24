@@ -22,7 +22,7 @@ export function Cell({ column, record, full = false }: { column: Column; record:
   let content = <Content column={column} record={record} full={full} />
   if (!isEmpty && (column.prefix || column.suffix)) content = <>{column.prefix && <span className="text-muted">{column.prefix} </span>}{content}{column.suffix && <span className="text-muted"> {column.suffix}</span>}</>
   if (column.strong) content = <strong className="font-semibold">{content}</strong>
-  if (!isEmpty && column.copyable) content = <span className="inline-flex items-center gap-1">{content}<CopyButton value={formatPlain(value)} label={column.label} /></span>
+  if (!isEmpty && column.copyable) content = <span className="inline-flex max-w-full items-center gap-1 [&>a]:min-w-0 [&>a]:break-words">{content}<CopyButton value={formatPlain(value)} label={column.label} /></span>
   if (second === undefined || second === null || second === '') return content
   return (
     <>

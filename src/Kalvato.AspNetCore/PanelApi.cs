@@ -150,6 +150,12 @@ internal static class PanelApi
             MapView(api, "GET", prefix, panel, async (request, view) => await request.Engine.DescribeAsync(request.Context, view));
             MapView(api, "POST", prefix + "/list", panel, async (request, view) =>
                 await request.Engine.ListAsync(request.Context, view, await request.ReadAsync<ListRequest>()));
+            MapView(api, "GET", prefix + "/tabs", panel, async (request, view) => await request.Engine.TabsAsync(request.Context, view));
+            MapView(api, "POST", prefix + "/order", panel, async (request, view) =>
+            {
+                await request.Engine.OrderAsync(request.Context, view, await request.ReadAsync<OrderRequest>());
+                return new { };
+            });
             MapView(api, "GET", prefix + "/records/{key}", panel, async (request, view) =>
                 await request.Engine.GetAsync(request.Context, view, request.Route("key")));
             MapView(api, "GET", prefix + "/records/{key}/history", panel, async (request, view) =>

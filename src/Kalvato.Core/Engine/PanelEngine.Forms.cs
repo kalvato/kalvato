@@ -315,13 +315,20 @@ public sealed partial class PanelEngine
             return true;
         }
 
-        for (var resource = IsInput(view, state) ? null : view.Resource; resource is not null; resource = resource.Primary)
+        return !IsInput(view, state) && await IsRestrictedAsync(view.Resource, field.Writes.Append(field.Name), state.Context);
+    }
+
+    /// <summary>True when a rule keeps this user from changing one of the values.</summary>
+    private static async Task<bool> IsRestrictedAsync(ResourceDefinition owner, IEnumerable<string> names, KalvatoContext context)
+    {
+        string[] all = [.. names];
+        for (var resource = owner; resource is not null; resource = resource.Primary)
         {
-            foreach (var name in field.Writes.Append(field.Name))
+            foreach (var name in all)
             {
                 foreach (var rule in resource.EditRestrictions.GetValueOrDefault(name) ?? [])
                 {
-                    if (!await state.Context.DecideAsync(rule, () => rule(state.Context)))
+                    if (!await context.DecideAsync(rule, () => rule(context)))
                     {
                         return true;
                     }

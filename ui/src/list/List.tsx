@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, History as HistoryIcon, Link2, Plus, Search, Trash2, X } from 'lucide-react'
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, GripVertical, History as HistoryIcon, Link2, Plus, Search, Trash2, X } from 'lucide-react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ActionMenu, type MenuEntry } from '../actions/Menu'
 import { actionsFor, refresh, standard, useActions, type Selection } from '../actions/useActions'
 import { request, type Column, type Job, type ListData, type RecordData, type Schema } from '../api'
@@ -20,6 +20,7 @@ import { canEditInline, InlineEdit } from './InlineEdit'
 import { Slot } from '../plugins'
 import { Views } from './Views'
 import { isFiltered, toRequest, type ListState } from './state'
+import { Board, Calendar, Cards, ListTabs, Tree, useOrderOf, WayPicker } from './ways'
 
 const ImportDialog = lazy(() => import('./ImportDialog'))
 const History = lazy(() => import('../record/History'))
@@ -35,10 +36,16 @@ export function List({ schema, source, state, change, heading, opens }: {
   /** The resource whose page a row opens. */
   opens?: string
 }) {
+  // Deleted records are only shown in the table.
+  const wanted = state.trashed ? 'table' : state.view ?? schema.firstView
+  const way = schema.views.find((item) => item.kind === wanted)
+  const kind = way?.kind ?? 'table'
+  const isPaged = kind === 'table' || kind === 'cards'
   const { data, error, isPlaceholderData, refetch } = useQuery({
     queryKey: ['list', source, toRequest(state, schema)],
     queryFn: ({ signal }) => request<ListData>('POST', `${source}/list`, toRequest(state, schema), signal),
     placeholderData: keepPreviousData,
+    enabled: isPaged,
   })
   const [chosen, setChosen] = useStored<Record<string, boolean>>(`columns:${source.replace(/\/records\/[^/]+/, '')}`, {})
   const columns = schema.columns.filter((column) => chosen[column.name] ?? !column.hidden)
@@ -51,7 +58,7 @@ export function List({ schema, source, state, change, heading, opens }: {
   const { page: _, pageSize: __, sort: ___, groupBy: ____, ...scope } = toRequest(state, schema)
   const scopeText = JSON.stringify(scope)
   // Records that the new search hides must not stay picked.
-  useEffect(() => setPicked(nothing), [scopeText])
+  useEffect(() => setPicked(nothing), [scopeText, kind])
   const actions = useActions(source, () => setPicked(nothing))
 
   const can = (ability: Schema['abilities'][number]) => schema.abilities.includes(ability)
@@ -110,12 +117,16 @@ export function List({ schema, source, state, change, heading, opens }: {
   }, !!heading)
   const canSearch = schema.columns.some((column) => column.searchable)
 
+  const canPick = bulk.length > 0 || can('export')
+  const shared = { schema, source, state, columns, opens, menuFor }
+
   const filters = <FilterBar schema={schema} source={source} state={state} change={change} />
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
       {heading && <div className="flex flex-wrap items-center gap-x-6 gap-y-3">{heading}<div className="ms-auto flex flex-wrap gap-2">{buttons}</div></div>}
       {opens && <Slot name="list.top" resource={schema.name} />}
+      {schema.tabs.length > 0 && !state.trashed && <ListTabs schema={schema} source={source} value={state.tab} onChange={(tab) => change({ tab })} />}
       <div className="flex flex-wrap items-center gap-2">
         {canSearch && <SearchBox value={state.search} onChange={(search) => change({ search })} />}
         {filters}
@@ -129,7 +140,8 @@ export function List({ schema, source, state, change, heading, opens }: {
           {heading && can('history') && (
             <Button square aria-label={t('History')} title={t('History')} onClick={() => setSeesHistory(true)}><HistoryIcon aria-hidden className="size-4" /></Button>
           )}
-          {schema.groups.length > 0 && (
+          {schema.views.length > 0 && !state.trashed && <WayPicker ways={['table', ...schema.views.map((item) => item.kind)]} value={kind} onChange={(next) => change({ view: next === schema.firstView ? undefined : next })} />}
+          {schema.groups.length > 0 && kind === 'table' && (
             <Select label={t('Group by')} value={state.groupBy ?? ''} onChange={(group) => change({ groupBy: group || undefined })}>
               <option value="">{t('No groups')}</option>
               {schema.groups.map((group) => <option key={group.value} value={String(group.value)}>{t('By {name}', { name: group.label })}</option>)}
@@ -185,7 +197,10 @@ export function List({ schema, source, state, change, heading, opens }: {
       )}
       <FileSource value={source}>
       <div className="border-t border-line">
-        {error ? <Failure error={error} retry={refetch} />
+        {kind === 'board' ? <Board {...shared} way={way!} />
+          : kind === 'calendar' ? <Calendar {...shared} way={way!} change={change} />
+          : kind === 'tree' ? <Tree {...shared} way={way!} isFlat={isFiltered(state)} />
+          : error ? <Failure error={error} retry={refetch} />
           : !data ? <Loading />
           : data.rows.length === 0 ? (
             <div className="flex flex-col items-center gap-4 p-12 text-center text-muted">
@@ -194,10 +209,10 @@ export function List({ schema, source, state, change, heading, opens }: {
             </div>
           ) : (
             <div className={cx('transition-opacity', isPlaceholderData && 'opacity-60')}>
-              <Table schema={schema} columns={columns} data={data} state={state} change={change} opens={opens} source={source} menuFor={menuFor} picked={bulk.length || can('export') ? picked : undefined} setPicked={setPicked} />
+              {kind === 'cards' ? <Cards {...shared} data={data} picked={canPick ? (key) => picked.all || picked.keys.includes(key) : undefined} onPick={(key, on) => setPicked({ keys: on ? [...picked.keys, key] : (picked.all ? data.rows.map((row) => row.key) : picked.keys).filter((item) => item !== key), all: false })} /> : <Table schema={schema} columns={columns} data={data} state={state} change={change} opens={opens} source={source} menuFor={menuFor} picked={canPick ? picked : undefined} setPicked={setPicked} />}
             </div>
           )}
-        {data && data.rows.length > 0 && <Pager data={data} state={state} size={state.pageSize ?? schema.pageSize} change={change} />}
+        {isPaged && data && data.rows.length > 0 && <Pager data={data} state={state} size={state.pageSize ?? schema.pageSize} change={change} />}
       </div>
       </FileSource>
       {actions.dialog}
@@ -331,9 +346,20 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
     setPicked({ keys: on ? [...new Set([...old, ...list])] : old.filter((key) => !list.includes(key)), all: false })
   }
   const count = keys.filter(isPicked).length
-  const menus = data.rows.map(menuFor)
+  // Dragging only makes sense while the list shows its own order.
+  const order = useOrderOf(source)
+  const isOrdered = schema.ordered && !state.sort && !state.groupBy && !state.trashed && !isFiltered(state) && !schema.views.some((item) => item.kind === 'tree')
+  const dragged = useRef<RecordData>(undefined)
+  const [over, setOver] = useState<number>()
+  const menus = data.rows.map((record) => [
+    ...menuFor(record),
+    ...(isOrdered && record.abilities.includes('update') ? [
+      { label: t('Move up'), icon: 'arrow-up', run: () => void order.order(record, { step: -1 }) },
+      { label: t('Move down'), icon: 'arrow-down', run: () => void order.order(record, { step: 1 }) },
+    ] : []),
+  ])
   const hasMenu = menus.some((menu) => menu.length > 0)
-  const width = columns.length + (picked ? 1 : 0) + (hasMenu ? 1 : 0)
+  const width = columns.length + (picked ? 1 : 0) + (hasMenu ? 1 : 0) + (isOrdered ? 1 : 0)
 
   const toggle = (column: Column) => {
     const current = sort.find((item) => item.path === column.name)
@@ -356,6 +382,7 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
         <thead>
           {columns.some((column) => column.heading) && (
             <tr className="border-b border-line">
+              {isOrdered && <td />}
               {picked && <td />}
               {headings(columns).map((heading, index) => heading.text
                 ? <th key={index} scope="colgroup" colSpan={heading.count} className="border-s border-line px-3 pt-2 pb-1 text-start text-xs font-semibold first:border-s-0">{heading.text}</th>
@@ -364,6 +391,7 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
             </tr>
           )}
           <tr className="border-b border-line">
+            {isOrdered && <td className="w-0" />}
             {picked && (
               <th scope="col" className="w-0 ps-3">
                 <input
@@ -417,6 +445,19 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
                 menu={hasMenu ? menus[index] : undefined}
                 isPicked={picked && isPicked(record.key)}
                 onPick={(on) => pick([record.key], on)}
+                drag={isOrdered ? {
+                  isOver: over === index,
+                  isBusy: order.moving === record.key,
+                  start: record.abilities.includes('update') ? () => { dragged.current = record } : undefined,
+                  end: () => { dragged.current = undefined; setOver(undefined) },
+                  over: (event) => { if (dragged.current) { event.preventDefault(); setOver(index) } },
+                  drop: (event) => {
+                    const item = dragged.current
+                    event.preventDefault()
+                    setOver(undefined)
+                    if (item && item !== record) void order.order(item, keys.indexOf(item.key) < index ? { after: record.key } : { before: record.key })
+                  },
+                } : undefined}
               />
             </Fragment>
           ))}
@@ -424,6 +465,7 @@ function Table({ schema, columns, data, state, change, opens, source, menuFor, p
         {hasTotals && (
           <tfoot>
             <tr className="border-t border-line">
+              {isOrdered && <td />}
               {picked && <td />}
               {columns.map((column) => (
                 <td key={column.name} className={cx('px-3 py-3 align-top tabular-nums', isNumeric(column) && 'text-end')}>
@@ -454,7 +496,9 @@ const headings = (columns: Column[]) => columns.reduce<{ text?: string; count: n
 
 const totals = { count: 'Count', sum: 'Sum', average: 'Average', min: 'Lowest', max: 'Highest' } // texts
 
-function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
+type RowDrag = { isOver: boolean; isBusy: boolean; start?: () => void; end: () => void; over: (event: DragEvent) => void; drop: (event: DragEvent) => void }
+
+function Row({ record, columns, lead, opens, source, menu, isPicked, onPick, drag }: {
   record: RecordData
   columns: Column[]
   lead: Column
@@ -463,12 +507,15 @@ function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
   menu?: MenuEntry[]
   isPicked?: boolean
   onPick: (on: boolean) => void
+  drag?: RowDrag
 }) {
   const path = opens && recordPath(opens, record.key)
   const keys = useStored('keys', 'on')[0] === 'on'
   return (
     <tr
-      className={cx('border-b border-line last:border-b-0', record.tone && record.tone !== 'neutral' && `tone-${record.tone} bg-(--tone)/8 shadow-[inset_3px_0_var(--tone)] rtl:shadow-[inset_-3px_0_var(--tone)]`, isPicked && 'bg-accent/5', path && 'cursor-pointer hover:bg-hover has-[[data-lead]:focus-visible]:bg-hover')}
+      className={cx('border-b border-line last:border-b-0', record.tone && record.tone !== 'neutral' && `tone-${record.tone} bg-(--tone)/8 shadow-[inset_3px_0_var(--tone)] rtl:shadow-[inset_-3px_0_var(--tone)]`, isPicked && 'bg-accent/5', drag?.isOver && 'bg-accent/10', drag?.isBusy && 'opacity-50', path && 'cursor-pointer hover:bg-hover has-[[data-lead]:focus-visible]:bg-hover')}
+      onDragOver={drag?.over}
+      onDrop={drag?.drop}
       onKeyDown={(event) => {
         if (event.key !== 'e' || !keys || event.ctrlKey || event.metaKey || event.altKey || !(event.target as Element).matches('[data-lead]')) return
         const edit = record.abilities.includes('update') && menu?.[0]
@@ -482,6 +529,22 @@ function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
         navigate(path)
       }}
     >
+      {drag && (
+        <td className="w-0 ps-1">
+          {drag.start && (
+            <span
+              draggable
+              aria-hidden
+              title={t('Drag to move')}
+              onDragStart={(event) => { drag.start!(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', record.title) }}
+              onDragEnd={drag.end}
+              className="flex size-6 cursor-grab items-center justify-center text-muted"
+            >
+              <GripVertical className="size-4" />
+            </span>
+          )}
+        </td>
+      )}
       {isPicked !== undefined && (
         <td className="ps-3">
           <input type="checkbox" aria-label={t('Pick {name}', { name: record.title })} className="block size-4 accent-solid" checked={isPicked} onChange={(event) => onPick(event.target.checked)} />

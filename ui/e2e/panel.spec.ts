@@ -100,8 +100,9 @@ test('a list goes to a file and comes back changed', async ({ page }) => {
   const problems = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download these rows' }).click()
   expect((await problems).suggestedFilename()).toBe('categories-not-saved.csv')
-  await page.getByRole('searchbox').fill(`Imported ${stamp}`)
-  await expect(page.getByRole('row')).toHaveCount(2)
+  await page.getByRole('searchbox').fill(`${stamp}`)
+  await expect(page.getByRole('link', { name: `Imported ${stamp}`, exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: `Wrong ${stamp}`, exact: true })).toHaveCount(0)
 })
 
 test('a second panel keeps customers apart', async ({ page }) => {

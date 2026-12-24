@@ -264,6 +264,18 @@ public sealed class TableDefinition
     /// <summary>Text for an empty list.</summary>
     public string? EmptyText { get; internal set; }
 
+    /// <summary>The tabs above the list, in order.</summary>
+    public List<TabDefinition> Tabs { get; } = [];
+
+    /// <summary>The other ways to look at the list.</summary>
+    public List<ListViewDefinition> Views { get; } = [];
+
+    /// <summary>The way that opens first.</summary>
+    public ListViewKind FirstView { get; internal set; }
+
+    /// <summary>The number that keeps the order of the records, when the user can change it.</summary>
+    public string? OrderPath { get; internal set; }
+
     internal Func<RecordData, Tone?>? RowTone { get; set; }
 
     internal IReadOnlyList<string> RowNeeds { get; set; } = [];
