@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, Pencil, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { ActionMenu } from '../actions/Menu'
 import { actionsFor, refresh, useActions } from '../actions/useActions'
 import { request, type RecordData, type Relation, type Schema } from '../api'
 import { FormDialog } from '../form/RecordForm'
+import { useCommands } from '../lib/commands'
 import { editPath, navigate } from '../lib/router'
 import { t } from '../lib/text'
 import { useTitle } from '../lib/title'
@@ -18,11 +19,14 @@ import { Tabs } from '../ui/Tabs'
 import { toast } from '../ui/toast'
 import { Heading } from './Pages'
 
+const History = lazy(() => import('./History'))
+
 export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
   const list = `resources/${schema.name}`
   const source = `${list}/records/${encodeURIComponent(id)}`
   const client = useQueryClient()
   const [editing, setEditing] = useState(false)
+  const [seesHistory, setSeesHistory] = useState(false)
   const { data, error, refetch } = useQuery({
     queryKey: ['record', list, id],
     queryFn: ({ signal }) => request<RecordData>('GET', source, undefined, signal),
@@ -31,13 +35,20 @@ export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
     // The page of a record that is gone would only show an error.
     if (action.name === 'forceDelete' || action.name === 'delete') navigate(listPath(schema.name))
   })
+  const edit = () => (schema.editInPanel ? setEditing(true) : navigate(editPath(schema.name, id)))
+  const more = data ? [
+    ...(schema.duplicate && schema.abilities.includes('create') ? [{ label: t('Duplicate'), icon: 'copy', run: () => navigate(`${schema.name}/new?copy=${encodeURIComponent(id)}`) }] : []),
+    ...(schema.abilities.includes('history') ? [{ label: t('History'), icon: 'history', key: 'h', run: () => setSeesHistory(true) }] : []),
+  ] : []
+  const all = data ? actionsFor(schema, data, 'page') : []
+  const run = (action: (typeof all)[number]) => actions.run(action, { keys: [id], count: 1 })
+  const entryOf = (action: (typeof all)[number]) => ({ label: action.label, icon: action.icon, danger: action.tone === 'danger', run: () => run(action) })
+  useCommands([...(data?.abilities.includes('update') ? [{ label: t('Edit'), icon: 'pencil', key: 'e', run: edit }] : []), ...more, ...all.map(entryOf)])
   useTitle(data && `${data.title}, ${schema.pluralLabel}`)
   if (error) return <Failure error={error} retry={refetch} />
   if (!data) return <Loading />
 
-  const all = actionsFor(schema, data, 'page')
   const shown = all.filter((action) => schema.actions.includes(action)).slice(0, 2)
-  const run = (action: (typeof all)[number]) => actions.run(action, { keys: [id], count: 1 })
   const isDeleted = data.abilities.includes('restore') || data.abilities.includes('forceDelete')
   const entries = new Map(schema.entries.map((entry) => [entry.name, entry]))
 
@@ -48,15 +59,12 @@ export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
           <Button key={action.name} onClick={() => run(action)}>{action.icon && <Icon name={action.icon} />}{action.label}</Button>
         ))}
         {data.abilities.includes('update') && (
-          <Button look="primary" onClick={() => (schema.editInPanel ? setEditing(true) : navigate(editPath(schema.name, id)))}><Pencil aria-hidden className="size-4" />{t('Edit')}</Button>
+          <Button look="primary" onClick={edit}><Pencil aria-hidden className="size-4" />{t('Edit')}</Button>
         )}
         <ActionMenu
           label={t('More')}
           button={<Ellipsis aria-hidden className="size-4" />}
-          entries={[
-            ...(schema.duplicate && schema.abilities.includes('create') ? [{ label: t('Duplicate'), icon: 'copy', run: () => navigate(`${schema.name}/new?copy=${encodeURIComponent(id)}`) }] : []),
-            ...all.filter((action) => !shown.includes(action)).map((action) => ({ label: action.label, icon: action.icon, danger: action.tone === 'danger', run: () => run(action) })),
-          ]}
+          entries={[...more, ...all.filter((action) => !shown.includes(action)).map(entryOf)]}
         />
       </Heading>
       {isDeleted && (
@@ -87,6 +95,7 @@ export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
       <Slot name="record.bottom" resource={schema.name} record={data} />
       {schema.relations.length > 0 && <Relations key={id} relations={schema.relations} source={source} />}
       {actions.dialog}
+      {seesHistory && <Suspense><History schema={schema} source={list} id={id} title={t('History of {name}', { name: data.title })} onClose={() => setSeesHistory(false)} /></Suspense>}
       {editing && (
         <FormDialog
           side

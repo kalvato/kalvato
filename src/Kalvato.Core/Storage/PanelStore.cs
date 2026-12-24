@@ -10,7 +10,7 @@ namespace Kalvato.Storage;
 /// </summary>
 public sealed class StorageOptions
 {
-    /// <summary>False to keep nothing. Saved views and the inbox are then hidden.</summary>
+    /// <summary>False to keep nothing. Saved views, the inbox and the history are then hidden.</summary>
     public bool Enabled { get; set; } = true;
 
     /// <summary>
@@ -21,6 +21,12 @@ public sealed class StorageOptions
 
     /// <summary>The policy of the host app that a user must meet to share a view with others. Null lets everyone share.</summary>
     public string? ShareViewsPolicy { get; set; }
+
+    /// <summary>False to stop recording who changed what. Earlier versions and removed records can then not come back.</summary>
+    public bool History { get; set; } = true;
+
+    /// <summary>How long the history is kept, for example 365 days. Null keeps it forever.</summary>
+    public TimeSpan? KeepHistory { get; set; }
 
     /// <summary>Returns the statements that create the tables.</summary>
     /// <param name="sqlServer">True for SQL Server, false for PostgreSQL.</param>
@@ -80,6 +86,29 @@ internal static class StoreTables
         );
         create index ix_job on kalvato.job (updated_at);
         """,
+        """
+        create table kalvato.history (
+            id {serial} not null primary key,
+            change_id {uuid} not null,
+            panel {string:100} not null,
+            tenant {string:200} null,
+            entity {string:200} not null,
+            record_key {string:450} not null,
+            parent_entity {string:200} null,
+            parent_key {string:450} null,
+            title {string:300} null,
+            kind {string:20} not null,
+            origin {string:20} not null,
+            user_id {string:450} null,
+            user_name {string:300} null,
+            data {text} not null,
+            is_complete {bool} not null,
+            created_at {time} not null
+        );
+        create index ix_history_record on kalvato.history (entity, record_key, id);
+        create index ix_history_parent on kalvato.history (parent_entity, parent_key, id);
+        create index ix_history_time on kalvato.history (created_at);
+        """,
     ];
 
     public static string Write(string step, bool sqlServer)
@@ -98,6 +127,8 @@ internal static class StoreTables
             ("time", true) => "datetime2(3)",
             ("int", _) => "int",
             ("long", _) => "bigint",
+            ("serial", false) => "bigserial",
+            ("serial", true) => "bigint identity(1,1)",
             _ => throw new InvalidOperationException(match.Value),
         });
 

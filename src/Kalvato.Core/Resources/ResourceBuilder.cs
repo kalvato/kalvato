@@ -64,6 +64,13 @@ public sealed partial class ResourceBuilder<T> where T : class
         return this;
     }
 
+    /// <summary>Leaves the resource out of the search for the whole panel. The search of its own list still works.</summary>
+    public ResourceBuilder<T> HideFromSearch()
+    {
+        Definition.InSearch = false;
+        return this;
+    }
+
     /// <summary>Chooses the value that names a record.</summary>
     public ResourceBuilder<T> Title(Expression<Func<T, object?>> path) => Title(DataPath.FromExpression(path));
 

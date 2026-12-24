@@ -31,6 +31,9 @@ public enum Ability
 
     /// <summary>Upload records from a file.</summary>
     Import,
+
+    /// <summary>See who changed a record, and when.</summary>
+    History,
 }
 
 /// <summary>Color names that work in light and dark mode.</summary>
@@ -144,6 +147,9 @@ public sealed class ResourceDefinition
     /// <summary>False when the resource is not in the menu.</summary>
     public bool InMenu { get; internal set; } = true;
 
+    /// <summary>False when the search for the whole panel leaves the resource out.</summary>
+    public bool InSearch { get; internal set; } = true;
+
     /// <summary>The path of the value that names a record.</summary>
     public string TitlePath { get; internal set; }
 
@@ -179,6 +185,12 @@ public sealed class ResourceDefinition
 
     /// <summary>The set of pages that this one belongs to. The set has one entry in the menu.</summary>
     public string? PageGroup { get; internal set; }
+
+    /// <summary>True when changes to the records are recorded.</summary>
+    public bool KeepsHistory { get; internal set; } = true;
+
+    /// <summary>Paths whose values are left out of the history.</summary>
+    internal HashSet<string> HiddenHistory { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     internal (RecordRule Condition, Tone Tone)? Badge { get; set; }
 

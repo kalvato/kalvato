@@ -72,6 +72,48 @@ Every list can be saved as CSV or Excel, with the columns, filters and order on 
 
 Large files are handled in the background, and you can keep working. Close either one with a rule: `r.Policy(Ability.Export, "Managers")`. Finished files older than a day are deleted when the next import or export starts.
 
+### History and restore
+
+Every change made in the panel is recorded: who, when, and the old and new value of each field. The change and its history are saved in one transaction, so there is never one without the other. Open History on a record to go back to an earlier version, or on a list to bring back a deleted record with everything that was deleted with it. A restore follows the same rules as the form, and is a change of its own.
+
+```csharp
+r.Policy(Ability.Restore, "Managers");
+r.HideFromHistory(c => c.PassportNumber);   // the history only says that it changed
+r.NoHistory();                              // records nothing for this resource
+
+panel.Storage.KeepHistory = TimeSpan.FromDays(365);
+```
+
+Passwords, tokens and files inside a table are never stored in the history. To also record what your own code saves with EF Core, add one call:
+
+```csharp
+services.AddDbContext<ShopDb>((services, options) => options.UseNpgsql(connection).UseKalvatoHistory(services));
+```
+
+This reads each changed record before and after the save, so leave it out where you save thousands of records at once. Together with `EnableRetryOnFailure`, start the transaction yourself inside the execution strategy.
+
+What it cannot do:
+
+- SQL statements, `ExecuteUpdate`, `ExecuteDelete` and triggers are not recorded.
+- A record cannot come back while a record it needs is gone. The message says which one.
+- Links that the database emptied (`ON DELETE SET NULL`) stay empty after a restore.
+- A deleted record with more than 5,000 linked records cannot be restored.
+
+### Search and keyboard
+
+Ctrl+K, or Cmd+K on a Mac, finds records, pages and actions from anywhere. It looks at the name and the searchable columns of every resource that the user may open. A table that needs longer than a second is left out, and the result says so. `r.HideFromSearch()` leaves a resource out.
+
+| Key | What it does |
+| --- | --- |
+| `/` | Search this list. Arrow down moves into the rows |
+| Arrow up and down, Enter | Move through the rows and open one |
+| `e` | Edit the record, or the row in focus |
+| `n` | New record |
+| `h` | History |
+| Ctrl+S | Save the form |
+
+The single keys can be turned off in the user menu.
+
 ### More panels and tenants
 
 Call `AddKalvatoPanel("portal", ...)` and `MapKalvato("/portal", "portal")` to add another panel, for example one for customers.
@@ -116,7 +158,7 @@ People sign in with a password, a code from an authenticator app, or one of ten 
 
 ### What Kalvato stores
 
-Saved views, messages and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+The history, saved views, messages and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
 
 ## A panel without a project
 

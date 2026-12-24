@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, Link2, Plus, Search, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, History as HistoryIcon, Link2, Plus, Search, Trash2, X } from 'lucide-react'
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ActionMenu, type MenuEntry } from '../actions/Menu'
 import { actionsFor, refresh, standard, useActions, type Selection } from '../actions/useActions'
@@ -8,6 +8,7 @@ import { formatNumber, formatValue, isNumeric } from '../lib/format'
 import { FormDialog } from '../form/RecordForm'
 import { editPath, isPlainClick, Link, navigate, recordPath } from '../lib/router'
 import { follow } from '../lib/jobs'
+import { useCommands, useStart } from '../lib/commands'
 import { useStored } from '../lib/store'
 import { cx, inside, t } from '../lib/text'
 import { Cell, FileSource } from '../ui/Cell'
@@ -21,6 +22,7 @@ import { Views } from './Views'
 import { isFiltered, toRequest, type ListState } from './state'
 
 const ImportDialog = lazy(() => import('./ImportDialog'))
+const History = lazy(() => import('../record/History'))
 
 /** A list with search, filters, sorting, grouping, totals and pages. */
 export function List({ schema, source, state, change, heading, opens }: {
@@ -45,6 +47,7 @@ export function List({ schema, source, state, change, heading, opens }: {
   const [form, setForm] = useState<{ id?: string; copyOf?: string; title: string }>()
   const [isImporting, setIsImporting] = useState(false)
   const [isAttaching, setIsAttaching] = useState(false)
+  const [seesHistory, setSeesHistory] = useState(false)
   const { page: _, pageSize: __, sort: ___, groupBy: ____, ...scope } = toRequest(state, schema)
   const scopeText = JSON.stringify(scope)
   // Records that the new search hides must not stay picked.
@@ -94,6 +97,17 @@ export function List({ schema, source, state, change, heading, opens }: {
       {can('create') && <Button look={heading ? 'primary' : 'plain'} onClick={() => add()}><Plus aria-hidden className="size-4" />{title}</Button>}
     </>
   )
+  // A list inside the page of a record keeps the keys free for that record.
+  useCommands([
+    ...(can('create') && !state.trashed ? [{ label: title, icon: 'plus', key: 'n', run: () => add() }] : []),
+    ...(state.trashed ? [] : schema.actions.filter((action) => action.places.includes('list')).map((action) => ({ label: action.label, icon: action.icon, run: () => actions.run(action, { count: 0 }) }))),
+    ...(can('history') ? [{ label: t('History'), icon: 'history', key: 'h', run: () => setSeesHistory(true) }] : []),
+    ...files,
+  ], !!heading)
+  useStart(schema.name, (name) => {
+    const action = schema.actions.find((item) => item.name === name)
+    if (action) actions.run(action, { count: 0 })
+  }, !!heading)
   const canSearch = schema.columns.some((column) => column.searchable)
 
   const filters = <FilterBar schema={schema} source={source} state={state} change={change} />
@@ -111,6 +125,9 @@ export function List({ schema, source, state, change, heading, opens }: {
             <Button square aria-label={t('Deleted records')} title={t('Deleted records')} aria-pressed={!!state.trashed} look={state.trashed ? 'primary' : 'plain'} onClick={() => change({ trashed: state.trashed ? undefined : true })}>
               <Trash2 aria-hidden className="size-4" />
             </Button>
+          )}
+          {heading && can('history') && (
+            <Button square aria-label={t('History')} title={t('History')} onClick={() => setSeesHistory(true)}><HistoryIcon aria-hidden className="size-4" /></Button>
           )}
           {schema.groups.length > 0 && (
             <Select label={t('Group by')} value={state.groupBy ?? ''} onChange={(group) => change({ groupBy: group || undefined })}>
@@ -185,6 +202,7 @@ export function List({ schema, source, state, change, heading, opens }: {
       </FileSource>
       {actions.dialog}
       {isImporting && <Suspense><ImportDialog schema={schema} source={source} onClose={() => setIsImporting(false)} /></Suspense>}
+      {seesHistory && <Suspense><History schema={schema} source={source} title={t('History of {name}', { name: inside(schema.pluralLabel) })} onClose={() => setSeesHistory(false)} /></Suspense>}
       {isAttaching && <AttachDialog source={source} label={schema.pluralLabel} onClose={() => setIsAttaching(false)} />}
       {form && (
         <FormDialog
@@ -267,6 +285,11 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
         placeholder={t('Search')}
         value={text}
         onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown') return
+          event.preventDefault()
+          event.currentTarget.closest('section')?.querySelector<HTMLElement>('[data-lead]')?.focus()
+        }}
         className="field px-9"
       />
       {text && (
@@ -423,9 +446,17 @@ function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
   onPick: (on: boolean) => void
 }) {
   const path = opens && recordPath(opens, record.key)
+  const keys = useStored('keys', 'on')[0] === 'on'
   return (
     <tr
       className={cx('border-b border-line last:border-b-0', isPicked && 'bg-accent/5', path && 'cursor-pointer hover:bg-hover has-[[data-lead]:focus-visible]:bg-hover')}
+      onKeyDown={(event) => {
+        if (event.key !== 'e' || !keys || event.ctrlKey || event.metaKey || event.altKey || !(event.target as Element).matches('[data-lead]')) return
+        const edit = record.abilities.includes('update') && menu?.[0]
+        if (!edit) return
+        event.preventDefault()
+        edit.run()
+      }}
       onClick={(event) => {
         // A click on a link, a button or selected text is not a click on the row.
         if (!path || !isPlainClick(event) || (event.target as Element).closest('a, button, input, select, label, [popover], dialog') || getSelection()?.toString()) return

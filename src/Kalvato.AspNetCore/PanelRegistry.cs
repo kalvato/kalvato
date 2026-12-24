@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Kalvato.Engine;
+using Kalvato.History;
 using Kalvato.Languages;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Kalvato.AspNetCore;
 
 /// <summary>Builds each panel once, and remembers where panels were mapped so that their access rules can be checked.</summary>
-internal sealed class PanelRegistry(IEnumerable<PanelBuilder> panels, IServiceScopeFactory scopes) : IDisposable
+internal sealed class PanelRegistry(IEnumerable<PanelBuilder> panels, IServiceScopeFactory scopes, IHttpContextAccessor http) : IPanelSource, IDisposable
 {
     public const string DefaultName = "default";
 
@@ -23,6 +24,11 @@ internal sealed class PanelRegistry(IEnumerable<PanelBuilder> panels, IServiceSc
     public ConcurrentBag<IEndpointRouteBuilder> RouteBuilders { get; } = [];
 
     public IEnumerable<string> Names => _options.Keys;
+
+    public ClaimsPrincipal? User => http.HttpContext?.User;
+
+    public ValueTask<PanelEngine> FindAsync(string panel, CancellationToken cancellationToken) =>
+        Contains(panel) ? GetAsync(panel, cancellationToken) : throw new KalvatoConfigurationException($"There is no panel called '{panel}'.");
 
     public PanelBuilder Options(string name) => _options[name];
 

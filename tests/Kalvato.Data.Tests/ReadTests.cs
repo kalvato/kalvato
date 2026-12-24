@@ -247,6 +247,30 @@ public class ReadTests(Databases databases)
     }
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task Search_covers_every_resource_and_respects_every_rule(Source source)
+    {
+        await using var session = await OpenAsync(source);
+        var found = await session.Engine.SearchAsync(session.Context, "amara");
+        var customers = found.Groups.Single(group => group.Resource == "customers");
+        Assert.True(found.IsComplete);
+        Assert.All(customers.Hits, hit => Assert.StartsWith("Amara", hit.Title));
+        Assert.Contains("amara", customers.Hits[0].Detail);
+        Assert.Contains((await session.Engine.SearchAsync(session.Context, "SO-1001")).Groups, group => group.Resource == "orders" && group.Hits[0].Title == "SO-1001");
+        Assert.Empty((await session.Engine.SearchAsync(session.Context, "  ")).Groups);
+
+        // The scope of a resource hides records here too.
+        var db = session.Services.GetRequiredService<ShopDb>();
+        var foreign = await db.Customers.FirstAsync(c => c.Country == "Germany", TestContext.Current.CancellationToken);
+        Assert.Contains((await session.Engine.SearchAsync(session.Context, foreign.Email)).Groups, group => group.Resource == "customers");
+        Assert.DoesNotContain((await session.Engine.SearchAsync(session.As("Local"), foreign.Email)).Groups, group => group.Resource == "customers");
+
+        // A table that takes too long is left out, and the answer says so.
+        session.Engine.SearchTime = TimeSpan.Zero;
+        Assert.False((await session.Engine.SearchAsync(session.Context, "amara")).IsComplete);
+        Assert.Contains(await session.Engine.CommandsAsync(session.Context), command => command is { Resource: "customers", Name: null });
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task Panel_without_resources_shows_every_table(Source source)
     {
         await using var session = await Session.OpenAsync(databases, source, _ => { });

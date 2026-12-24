@@ -33,6 +33,7 @@ const itemClass = 'flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 te
 export function UserMenu({ meta }: { meta: Meta }) {
   const [theme, setTheme] = useStored('theme', 'system')
   const [density, setDensity] = useStored('density', meta.compact ? 'compact' : 'normal')
+  const [keys, setKeys] = useStored('keys', 'on')
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     document.documentElement.dataset.density = density
@@ -52,6 +53,10 @@ export function UserMenu({ meta }: { meta: Meta }) {
         <div className="w-64 p-1.5">
           <Choices label={t('Theme')} value={theme} items={themes} onChange={setTheme} />
           <Choices label={t('Rows')} value={density} items={densities} onChange={setDensity} />
+          <label className="flex min-h-10 items-center px-2.5 py-1">
+            <span className="me-auto text-muted">{t('Single-key shortcuts')}</span>
+            <input type="checkbox" checked={keys === 'on'} onChange={(event) => setKeys(event.target.checked ? 'on' : 'off')} className="size-4 accent-solid" />
+          </label>
           {meta.languages.length > 1 && (
             <label className="flex items-center gap-2 px-2.5 py-1">
               <span className="me-auto text-muted">{t('Language')}</span>

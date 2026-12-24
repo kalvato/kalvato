@@ -6,10 +6,19 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Kalvato.EntityFrameworkCore;
 
+/// <summary>A provider whose kind of DbContext is not known where it is used.</summary>
+internal interface IEfDataProvider
+{
+    /// <summary>True when the panel works with this kind of DbContext.</summary>
+    bool Serves(DbContext context);
+}
+
 /// <summary>Reads and writes through a DbContext of the host app.</summary>
-internal sealed class EfDataProvider<TContext> : IDataProvider where TContext : DbContext
+internal sealed class EfDataProvider<TContext> : IDataProvider, IEfDataProvider where TContext : DbContext
 {
     private DataModel? _model;
+
+    public bool Serves(DbContext context) => context is TContext;
 
     public async Task<DataModel> GetModelAsync(IServiceProvider services, CancellationToken cancellationToken)
     {

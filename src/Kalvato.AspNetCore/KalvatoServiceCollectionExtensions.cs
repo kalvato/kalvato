@@ -1,6 +1,7 @@
 using Kalvato;
 using Kalvato.AspNetCore;
 using Kalvato.Files;
+using Kalvato.History;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
@@ -29,7 +30,9 @@ public static class KalvatoServiceCollectionExtensions
         services.AddSingleton(options);
 
         services.AddAuthorization();
+        services.AddHttpContextAccessor();
         services.TryAddSingleton<PanelRegistry>();
+        services.TryAddSingleton<IPanelSource>(provider => provider.GetRequiredService<PanelRegistry>());
         services.TryAddSingleton<IKalvatoNotifier, PanelNotifier>();
         services.TryAddSingleton<JobRunner>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, JobRunner>(provider => provider.GetRequiredService<JobRunner>()));

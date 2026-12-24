@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Kalvato.Actions;
 using Kalvato.Data;
 using Kalvato.Forms;
+using Kalvato.History;
 using Kalvato.Languages;
 using Kalvato.Resources;
 
@@ -687,6 +688,11 @@ public sealed partial class PanelEngine
             {
                 await writer.Update!(state, session, key);
             }
+
+            (session as RecordingSession)?.Note(
+                entity, key!, isNew ? HistoryKind.Created : HistoryKind.Updated,
+                state.Names.Where(name => entity.FindProperty(name) is not null).Select(name => (name, state.Original(name), state.Peek(name))),
+                ValueCodec.ToJson(state.Peek(resource.TitlePath))?.ToString());
         }
         else
         {
@@ -750,6 +756,13 @@ public sealed partial class PanelEngine
         var context = state.Context;
         var items = ItemView(view, field) with { Via = from };
         var states = ItemStates(field, state).ToList();
+        var recorder = session as RecordingSession;
+        var outer = recorder?.Parent;
+        if (recorder is not null)
+        {
+            recorder.Parent = outer ?? (from.Parent, ValueCodec.WriteKey(from.Key));
+        }
+
         var kept = states.Select(item => item.Key).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var old in (state.Original(field.Name) as IReadOnlyList<RepeaterItem> ?? []).Where(item => !kept.Contains(item.Key!)))
         {
@@ -778,6 +791,11 @@ public sealed partial class PanelEngine
             }
 
             await StoreAsync(session, items, whole, key, recheck: true);
+        }
+
+        if (recorder is not null)
+        {
+            recorder.Parent = outer;
         }
     }
 
@@ -888,6 +906,9 @@ public sealed partial class PanelEngine
         if (resource.Writer is { } writer && entity.IsReadOnly)
         {
             await writer.Delete!(state, session, key);
+            (session as RecordingSession)?.Note(
+                entity, key, HistoryKind.Removed, state.Names.Where(name => entity.FindProperty(name) is not null).Select(name => (name, state.Original(name), (object?)null)),
+                ValueCodec.ToJson(state.Peek(resource.TitlePath))?.ToString());
         }
         else if (ability == Ability.Delete && resource.SoftDelete is { } mark)
         {

@@ -71,6 +71,23 @@ public sealed partial class ResourceBuilder<T>
         return this;
     }
 
+    /// <summary>Does not record who changes these records. Earlier versions and removed records can then not come back.</summary>
+    public ResourceBuilder<T> NoHistory()
+    {
+        Definition.KeepsHistory = false;
+        return this;
+    }
+
+    /// <summary>
+    /// Leaves a value out of the history, for example the number of an identity card. The history then only says that it changed.
+    /// Passwords, tokens and files inside the table are always left out.
+    /// </summary>
+    public ResourceBuilder<T> HideFromHistory(Expression<Func<T, object?>> path)
+    {
+        Definition.HiddenHistory.Add(DataPath.Resolve(Definition.Entity, DataPath.FromExpression(path)).Text);
+        return this;
+    }
+
     /// <summary>Shows a value to everyone, but lets only users who meet a policy change it.</summary>
     public ResourceBuilder<T> RestrictEdit(Expression<Func<T, object?>> path, string policy)
     {

@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,7 +15,10 @@ function icons(): Plugin {
       const folder = join(dirname(createRequire(import.meta.url).resolve('lucide-react/package.json')), 'dist/esm/icons')
       const result: Record<string, string> = {}
       for (const file of readdirSync(folder).filter((name) => name.endsWith('.mjs') && name !== 'index.mjs')) {
-        const { __iconData } = await import(pathToFileURL(join(folder, file)).href)
+        let { __iconData } = await import(pathToFileURL(join(folder, file)).href)
+        // An icon that got a new name keeps a file under the old one, which only points to the new file.
+        const target = !__iconData && /from ['"]\.\/([\w-]+\.mjs)['"]/.exec(readFileSync(join(folder, file), 'utf8'))?.[1]
+        if (target) ({ __iconData } = await import(pathToFileURL(join(folder, target)).href))
         if (!__iconData) continue
         result[file.slice(0, -4)] = (__iconData.node as [string, Record<string, string>][])
           .map(([tag, attributes]) => {

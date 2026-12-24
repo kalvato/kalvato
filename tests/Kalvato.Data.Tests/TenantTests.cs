@@ -106,6 +106,31 @@ public class TenantTests(Databases databases)
     }
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task History_and_search_stay_inside_the_tenant(Source source)
+    {
+        await using var session = await OpenAsync(source);
+        var (mine, theirs) = await PrepareAsync(session);
+        var other = session.As();
+        await session.Engine.EnterAsync(session.Context, "1");
+        await session.Engine.EnterAsync(other, "2");
+        var orders = await session.ViewAsync("orders");
+        var theirOrders = await session.ViewAsync("orders", other);
+        var theirKey = theirs.Id.ToString();
+        await session.Engine.SaveAsync(other, theirOrders, theirKey, new() { Values = new Dictionary<string, JsonElement> { ["Total"] = JsonSerializer.SerializeToElement("6") } });
+
+        // A record that is there, then the same record after it was removed.
+        await Assert.ThrowsAsync<KalvatoException>(() => session.Engine.HistoryAsync(session.Context, orders, theirKey));
+        Assert.DoesNotContain((await session.Engine.ListHistoryAsync(session.Context, orders, new())).Entries, entry => entry.Key == theirKey);
+        Assert.Empty((await session.Engine.SearchAsync(session.Context, theirs.Number)).Groups);
+        Assert.NotEmpty((await session.Engine.SearchAsync(session.Context, mine.Number)).Groups);
+        await session.Engine.ChangeAsync(other, theirOrders, Ability.Delete, new() { Keys = [theirKey] });
+        var removed = (await session.Engine.ListHistoryAsync(other, theirOrders, new())).Entries.First(entry => entry.Key == theirKey);
+        Assert.DoesNotContain((await session.Engine.ListHistoryAsync(session.Context, orders, new())).Entries, entry => entry.Key == theirKey);
+        await Assert.ThrowsAsync<KalvatoException>(() => session.Engine.RestoreRemovedAsync(session.Context, orders, removed.Id));
+        Assert.Equal(theirKey, (await session.Engine.RestoreRemovedAsync(other, theirOrders, removed.Id)).Key);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task Everything_that_is_written_belongs_to_the_tenant(Source source)
     {
         await using var session = await OpenAsync(source);

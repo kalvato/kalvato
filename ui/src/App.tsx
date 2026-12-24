@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { Menu as MenuIcon, X } from 'lucide-react'
+import { Menu as MenuIcon, Search, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import mark from '../../assets/brand/kalvato-mark.svg'
 import { request, type Meta, type Schema } from './api'
+import { isMac, pageCommands } from './lib/commands'
 import { Link, useRoute } from './lib/router'
+import { useStored } from './lib/store'
 import { cx, t } from './lib/text'
 import { setBrand, useTitle } from './lib/title'
 import { ListPage } from './list/ListPage'
@@ -18,6 +20,7 @@ import { UserMenu } from './shell/UserMenu'
 import { Button, Failure, Guard, Icon, Loading } from './ui/parts'
 import { Toasts } from './ui/toast'
 
+const Finder = lazy(() => import('./shell/Finder'))
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 
 export function App() {
@@ -31,6 +34,8 @@ export function App() {
 function Shell({ meta }: { meta: Meta }) {
   const { path, parts } = useRoute()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [isFinding, setIsFinding] = useState(false)
+  const [keys] = useStored('keys', 'on')
   const main = useRef<HTMLElement>(null)
   const last = useRef(path)
 
@@ -45,7 +50,18 @@ function Shell({ meta }: { meta: Meta }) {
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       const isTyping = (event.target as Element).closest('input, textarea, select, dialog, [contenteditable]')
-      if (event.key === '/' && !isTyping && !event.metaKey && !event.ctrlKey) {
+      if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+        event.preventDefault()
+        // A dialog that is open has the word. Its work must not get lost behind another one.
+        if (!document.querySelector('dialog[open]')) setIsFinding(true)
+        return
+      }
+      const isPlain = keys === 'on' && !isTyping && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !event.defaultPrevented
+      const command = isPlain && !document.querySelector('dialog[open]') ? pageCommands().find((item) => item.key === event.key) : undefined
+      if (command) {
+        event.preventDefault()
+        command.run()
+      } else if (event.key === '/' && isPlain) {
         const box = document.querySelector<HTMLElement>('[data-search]')
         if (!box) return
         event.preventDefault()
@@ -56,7 +72,7 @@ function Shell({ meta }: { meta: Meta }) {
     }
     addEventListener('keydown', listen)
     return () => removeEventListener('keydown', listen)
-  }, [])
+  }, [keys])
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
@@ -66,6 +82,7 @@ function Shell({ meta }: { meta: Meta }) {
       <div className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2 lg:hidden">
         <Button look="quiet" square aria-label={t('Menu')} aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen(true)}><MenuIcon aria-hidden className="size-5" /></Button>
         <span className="font-heading font-semibold">{meta.name}</span>
+        <Button look="quiet" square className="ms-auto" aria-label={t('Search everything')} onClick={() => setIsFinding(true)}><Search aria-hidden className="size-5" /></Button>
       </div>
       {isMenuOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setIsMenuOpen(false)} />}
       <div className={cx(
@@ -79,6 +96,12 @@ function Shell({ meta }: { meta: Meta }) {
           <Button look="quiet" square aria-label={t('Close menu')} className="ms-auto lg:hidden" onClick={() => setIsMenuOpen(false)}><X aria-hidden className="size-5" /></Button>
         </div>
         <TenantSwitcher meta={meta} />
+        <div className="px-3 pb-2 max-lg:hidden">
+          <button type="button" aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'} onClick={() => setIsFinding(true)} className="flex min-h-8.5 w-full items-center gap-2.5 rounded-lg border border-line bg-surface px-2 text-muted hover:text-ink">
+            <Search aria-hidden className="size-4" />{t('Search everything')}
+            <kbd aria-hidden className="ms-auto text-xs">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+          </button>
+        </div>
         <Navigation meta={meta} path={path} />
         <div className="flex items-center gap-1 border-t border-line p-2">
           <UserMenu meta={meta} />
@@ -91,6 +114,7 @@ function Shell({ meta }: { meta: Meta }) {
           <Guard key={path}><Suspense fallback={<Loading />}><Page key={parts.slice(0, parts[0] === '-' ? 3 : 1).join('/')} meta={meta} parts={parts} /></Suspense></Guard>
         </div>
       </main>
+      {isFinding && <Suspense><Finder meta={meta} onClose={() => setIsFinding(false)} /></Suspense>}
       <Toasts><Jobs /></Toasts>
     </div>
   )

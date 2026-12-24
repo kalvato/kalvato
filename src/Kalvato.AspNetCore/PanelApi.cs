@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Kalvato.Engine;
+using Kalvato.History;
 using Kalvato.Languages;
 using Kalvato.Resources;
 using Microsoft.AspNetCore.Builder;
@@ -73,6 +74,8 @@ internal static class PanelApi
         Map(api, "POST", "/markdown", panel, async request =>
             new { html = request.Http.RequestServices.GetRequiredService<Files.IHtmlCleaner>().FromMarkdown((await request.ReadAsync<MarkdownRequest>()).Text ?? "") });
 
+        Map(api, "POST", "/search", panel, async request => await request.Engine.SearchAsync(request.Context, (await request.ReadAsync<OptionsRequest>()).Search));
+        Map(api, "GET", "/commands", panel, async request => await request.Engine.CommandsAsync(request.Context));
         Map(api, "GET", "/badges", panel, async request => await request.Engine.BadgesAsync(request.Context));
         Map(api, "GET", "/dashboards/{name}", panel, async request => await request.Engine.DashboardAsync(request.Context, request.Route("name")));
         Map(api, "POST", "/dashboards/{name}/widgets/{widget}", panel, async request =>
@@ -104,6 +107,13 @@ internal static class PanelApi
             return null;
         });
 
+        MapResource(api, "GET", "/history", panel, async (request, view) => await request.Engine.ListHistoryAsync(request.Context, view, new HistoryRequest(
+            request.Query("before"),
+            Enum.TryParse<HistoryKind>(request.Query("kind"), true, out var kind) ? kind : null,
+            Enum.TryParse<Origin>(request.Query("origin"), true, out var origin) ? origin : null)));
+        MapResource(api, "POST", "/history/{id}/restore", panel, async (request, view) =>
+            await request.Engine.RestoreRemovedAsync(request.Context, view, request.Route("id")));
+
         // The same requests work on a resource and on the linked records of one record.
         foreach (var prefix in new[] { "/resources/{resource}", "/resources/{resource}/records/{parent}/relations/{relation}" })
         {
@@ -112,6 +122,10 @@ internal static class PanelApi
                 await request.Engine.ListAsync(request.Context, view, await request.ReadAsync<ListRequest>()));
             MapView(api, "GET", prefix + "/records/{key}", panel, async (request, view) =>
                 await request.Engine.GetAsync(request.Context, view, request.Route("key")));
+            MapView(api, "GET", prefix + "/records/{key}/history", panel, async (request, view) =>
+                await request.Engine.HistoryAsync(request.Context, view, request.Route("key"), request.Query("before")));
+            MapView(api, "POST", prefix + "/records/{key}/history/{id}/restore", panel, async (request, view) =>
+                await request.Engine.RestoreVersionAsync(request.Context, view, request.Route("key"), request.Route("id"), (await request.ReadAsync<RestoreRequest>()).Newest));
             MapView(api, "POST", prefix + "/form", panel, async (request, view) =>
                 await request.Engine.FormAsync(request.Context, view, await request.ReadAsync<FormRequest>()));
             MapView(api, "POST", prefix + "/form/options", panel, async (request, view) =>
@@ -152,7 +166,7 @@ internal static class PanelApi
         api.Map("/{**rest}", () => Results.Problem(statusCode: StatusCodes.Status404NotFound));
     }
 
-    /// <summary>A panel without its own tables still works. It only has no saved views and no inbox.</summary>
+    /// <summary>A panel without its own tables still works. It only has no saved views, no inbox and no history.</summary>
     private static async Task<bool> KeepsDataAsync(PanelRequest request)
     {
         if (!request.Engine.KeepsData(request.Context))
@@ -167,7 +181,7 @@ internal static class PanelApi
         }
         catch (KalvatoConfigurationException error)
         {
-            request.Http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Kalvato").LogWarning(error, "Saved views and the inbox are off.");
+            request.Http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Kalvato").LogWarning(error, "Saved views, the inbox and the history are off.");
             return false;
         }
     }
@@ -234,6 +248,8 @@ internal static class PanelApi
 
     private sealed record InboxRequest(Guid? Id, bool Remove);
 
+    private sealed record RestoreRequest(string? Newest);
+
     private sealed record MarkdownRequest(string? Text);
 
     private sealed record OptionsRequest(string? Search, IReadOnlyList<string>? Keys);
@@ -246,6 +262,8 @@ internal sealed record PanelRequest(HttpContext Http, PanelEngine Engine, Kalvat
     public TenantResult? Tenant { get; init; }
 
     public string Route(string name) => OptionalRoute(name) ?? throw new BadHttpRequestException(name);
+
+    public string? Query(string name) => Http.Request.Query[name];
 
     public string? OptionalRoute(string name) => Http.GetRouteValue(name)?.ToString();
 

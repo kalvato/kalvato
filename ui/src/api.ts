@@ -42,7 +42,7 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path
 }
 
 export type Value = string | number | boolean | null | undefined | Value[] | { [name: string]: Value }
-export type Ability = 'view' | 'create' | 'update' | 'delete' | 'restore' | 'forceDelete' | 'export' | 'import'
+export type Ability = 'view' | 'create' | 'update' | 'delete' | 'restore' | 'forceDelete' | 'export' | 'import' | 'history'
 export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info'
 export type Choice = { value: string | number; label: string; tone: Tone; icon?: string }
 export type Kind =
@@ -183,6 +183,24 @@ export type RecordData = {
   group?: Value
 }
 
+export type ChangeKind = 'created' | 'updated' | 'deleted' | 'restored' | 'removed'
+export type Origin = 'panel' | 'agent' | 'question' | 'system'
+export type ChangedField = Pick<Column, 'name' | 'label' | 'kind' | 'type' | 'currency' | 'decimals' | 'choices'> & { old?: Value; new?: Value; isHidden: boolean }
+export type Change = {
+  id: string
+  kind: ChangeKind
+  origin: Origin
+  user?: string
+  at: string
+  key: string
+  title: string
+  fields: ChangedField[]
+  /** Linked records that changed with it. */
+  items: { label: string; title: string; kind: ChangeKind; fields: ChangedField[] }[]
+  canRestore: boolean
+}
+export type History = { entries: Change[]; next?: string }
+
 export type ListData = {
   rows: RecordData[]
   total: { value: number; isExact: boolean }
@@ -245,6 +263,11 @@ export type InboxData = {
   unread: number
   items: { id: string; title: string; body?: string; tone: Tone; link?: string; icon?: string; createdAt: string; isRead: boolean }[]
 }
+
+/** Found records by resource. */
+export type SearchResult = { groups: { resource: string; label: string; icon?: string; hits: { key: string; title: string; detail?: string }[] }[]; isComplete: boolean }
+/** Something to start from anywhere. Without a name, it adds a record. */
+export type StartCommand = { resource: string; resourceLabel: string; name?: string; label: string; icon?: string }
 
 export type Widget = {
   name: string

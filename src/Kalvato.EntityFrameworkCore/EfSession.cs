@@ -144,7 +144,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
 
         try
         {
-            await context.SaveChangesAsync(cancellationToken);
+            await HistoryInterceptor.SaveOwnAsync(context, cancellationToken);
         }
         finally
         {
@@ -166,7 +166,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         }
 
         Set(context.Entry(item), values);
-        await context.SaveChangesAsync(cancellationToken);
+        await HistoryInterceptor.SaveOwnAsync(context, cancellationToken);
         return true;
     }
 
@@ -178,7 +178,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         }
 
         context.Remove(item);
-        await context.SaveChangesAsync(cancellationToken);
+        await HistoryInterceptor.SaveOwnAsync(context, cancellationToken);
         return true;
     }
 
@@ -204,7 +204,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         if (collection.CurrentValue?.Cast<object>().Contains(item) != true)
         {
             Change(collection, item, "Add");
-            await context.SaveChangesAsync(cancellationToken);
+            await HistoryInterceptor.SaveOwnAsync(context, cancellationToken);
         }
     }
 
@@ -215,7 +215,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         if (collection.CurrentValue?.Cast<object>().Contains(item) == true)
         {
             Change(collection, item, "Remove");
-            await context.SaveChangesAsync(cancellationToken);
+            await HistoryInterceptor.SaveOwnAsync(context, cancellationToken);
         }
     }
 

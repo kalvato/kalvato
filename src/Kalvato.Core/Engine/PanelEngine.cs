@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Text.Json;
 using Kalvato.Data;
+using Kalvato.History;
 using Kalvato.Languages;
 using Kalvato.Resources;
 using Kalvato.Storage;
@@ -243,8 +244,24 @@ public sealed partial class PanelEngine(Panel panel)
         (Supports(resource, Ability.Restore) && await CanAsync(context, resource, Ability.Restore))
         || (Supports(resource, Ability.ForceDelete) && await CanAsync(context, resource, Ability.ForceDelete));
 
-    private static Task<T> RunAsync<T>(KalvatoContext context, ResourceDefinition resource, bool transaction, Func<IDataSession, Task<T>> work) =>
-        resource.Provider.RunAsync(context.Services, transaction, work, context.CancellationToken);
+    /// <summary>Runs work on the database of a resource. Inside a transaction, every change goes into the history.</summary>
+    private async Task<T> RunAsync<T>(KalvatoContext context, ResourceDefinition resource, bool transaction, Func<IDataSession, Task<T>> work)
+    {
+        if (!transaction || !await HasHistoryAsync(context, resource))
+        {
+            return await resource.Provider.RunAsync(context.Services, transaction, work, context.CancellationToken);
+        }
+
+        var result = await resource.Provider.RunAsync(context.Services, true, async session =>
+        {
+            var recorder = new RecordingSession(session, context, Panel);
+            var made = await work(recorder);
+            await recorder.FinishAsync(context.CancellationToken);
+            return made;
+        }, context.CancellationToken);
+        await CleanHistoryAsync(context, resource);
+        return result;
+    }
 
     private async Task<object?[]> FindAsync(KalvatoContext context, ResourceView view, string key, IReadOnlyList<string> paths, Trash trash = Trash.Hide)
     {
