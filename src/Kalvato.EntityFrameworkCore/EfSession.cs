@@ -104,6 +104,12 @@ internal sealed class EfSession(DbContext context) : IDataSession
         values.AddRange(names.Take(groups.Count).Select(name => EfExpressions.Box(Expression.Property(Expression.Property(group, "Key"), name))));
         values.AddRange(aggregates.Select(aggregate => EfExpressions.Box(Total(group, query.Entity, aggregate))));
         var select = Expression.Lambda(Expression.NewArrayInit(typeof(object), values), group);
+        if (query.Take is { } most)
+        {
+            var order = Expression.Lambda(Total(group, query.Entity, aggregates[0]), group);
+            grouped = Call(grouped, nameof(Queryable.OrderByDescending), [group.Type, order.ReturnType], Expression.Quote(order));
+            grouped = Call(grouped, nameof(Queryable.Take), [group.Type], Expression.Constant(most));
+        }
 
         var rows = await ((IQueryable<object?[]>)Call(grouped, nameof(Queryable.Select), [group.Type, typeof(object[])], Expression.Quote(select))).ToListAsync(cancellationToken);
         foreach (var row in rows)

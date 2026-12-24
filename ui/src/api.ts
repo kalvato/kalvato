@@ -256,6 +256,7 @@ export type Meta = {
   /** The panel has a place for saved views and messages. */
   keepsData: boolean
   hasAgents: boolean
+  hasQuestions: boolean
   isLive: boolean
   canShareViews: boolean
 }
@@ -299,6 +300,30 @@ export type DateUnit = 'day' | 'month' | 'year'
 export type NumberData = { value?: Value; previous?: Value; points?: number[] }
 export type ChartData = { labels: string[]; unit?: DateUnit; hasOther?: boolean; series: { name?: string; values: number[] }[] }
 export type TableData = { columns: Column[]; rows: RecordData[] }
+
+export type PeriodName =
+  | 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'thisQuarter' | 'lastQuarter' | 'thisYear' | 'lastYear'
+  | 'last7Days' | 'last30Days' | 'last90Days' | 'last365Days'
+export type Measure = 'count' | 'sum' | 'average' | 'min' | 'max'
+/** A question about the data. The server checks it before it runs. */
+export type Question = {
+  resource: string
+  show: 'table' | 'number' | 'bar' | 'line' | 'pie'
+  where?: Condition
+  period?: { path: string; name?: PeriodName; from?: string; to?: string }
+  measure?: Measure
+  of?: string
+  groupBy?: string
+  unit?: DateUnit
+  splitBy?: string
+  sort?: { path: string; descending?: boolean }[]
+  limit?: number
+}
+export type Answer = { question: Question; data: unknown; currency?: string; decimals?: number; total?: { value: number; isExact: boolean } }
+export type SavedQuestion = { id: string; name: string; question: Question; dashboard?: string; isShared: boolean; isMine: boolean }
+export type Questions = { hasModel: boolean; examples: string[]; resources: { name: string; label: string }[]; dashboards: { name: string; title: string }[] }
+/** The fields of one resource, and the names of those that fit in each place. */
+export type QuestionFields = { columns: Column[]; measures: string[]; groups: string[]; dates: string[] }
 
 /** Work that goes on in the background. */
 export type Job = {

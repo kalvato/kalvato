@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <IsPackable>true</IsPackable>
+    <Description>Lets people ask a Kalvato panel questions in plain language, with the language model of your choice.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Kalvato.AspNetCore/Kalvato.AspNetCore.csproj" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <InternalsVisibleTo Include="Kalvato.Data.Tests" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <!-- The abstractions ask for an older version with known security problems. .NET 10 brings its own. -->
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+</Project>

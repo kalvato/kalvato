@@ -143,6 +143,27 @@ Please read this before you let agents write:
 - An agent that may update a record can also remove rows of a repeater in its form.
 - A hidden resource can still show up by name where another resource links to it.
 
+### Questions
+
+`Kalvato.Ask` adds a page where people ask about the data and get a table, a number or a chart:
+
+```csharp
+builder.Services.AddSingleton<IChatClient>(...);        // your own language model, through Microsoft.Extensions.AI
+builder.Services.AddKalvatoAsk(ask =>
+{
+    ask.Instructions = "A large order is one over 1,000.";
+    ask.Examples.Add("Unpaid orders over 500 this month by country");
+});
+```
+
+The model never writes SQL and never sees the answer. It turns the words into a description: which records, which conditions, which period, which chart. Kalvato checks that description against your resources and the rights of the user, and refuses it if anything does not fit. A question can only read. The page always shows what was understood, and people can change every part of it. They can save a question, share it, or put it on a dashboard. Whoever opens it gets an answer with their own rights.
+
+What goes to the model is the question, the names and labels of fields that this user may see, the values of enums, and your instructions. Records stay in your database. If the model should know the names of your countries or categories, say so for each property: `r.ShareValues(c => c.Country)`. `r.HideFromQuestions()` leaves a resource out.
+
+Kalvato comes without a model and without a key. If you register no `IChatClient`, nothing is sent anywhere, and the page works as a form. One person can ask the model 60 questions in an hour, which `ask.QuestionsPerHour` changes.
+
+A model can misread a question, so look at the conditions next to the answer. The repository has [100 questions with their expected answers](tests/Kalvato.Data.Tests/Questions/questions.json) to measure your own model with. Set `KALVATO_ASK_ENDPOINT`, `KALVATO_ASK_MODEL` and `KALVATO_ASK_KEY`, and run the test `A_real_model_understands_nine_of_ten_questions`.
+
 ### More panels and tenants
 
 Call `AddKalvatoPanel("portal", ...)` and `MapKalvato("/portal", "portal")` to add another panel, for example one for customers.
@@ -187,7 +208,7 @@ People sign in with a password, a code from an authenticator app, or one of ten 
 
 ### What Kalvato stores
 
-The history, saved views, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+The history, saved views, questions, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
 
 ## A panel without a project
 

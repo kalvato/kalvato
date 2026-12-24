@@ -10,6 +10,9 @@ import { Icon } from '../ui/parts'
 /** True for the entry whose page, or a page below it, is open. */
 export const isOpen = (item: MenuItem, path: string) => !item.isExternal && (item.name === '' ? path === '' : path === item.name || path.startsWith(item.name + '/'))
 
+/** The page for questions. It comes with a package, so it is not part of the menu of the panel. */
+export const questionsItem = (): MenuItem => ({ name: '-/ask', label: t('Questions'), icon: 'message-circle-question-mark' })
+
 type Entry = MenuItem & { pages?: MenuItem[] }
 
 /** Pages of one set share an entry. It stands where the first of them would be. */
@@ -32,7 +35,7 @@ export function Navigation({ meta, path }: { meta: Meta; path: string }) {
     refetchInterval: 60_000,
   })
   const [closed, setClosed] = useStored<Record<string, boolean>>('menu', {})
-  const entries = entriesOf(meta)
+  const entries = [...entriesOf(meta), ...(meta.hasQuestions ? [questionsItem()] : [])]
   const groups = [...new Set(entries.map((item) => item.group ?? ''))]
   return (
     <nav aria-label={t('Main')} className="flex-1 overflow-y-auto px-3 pb-4">

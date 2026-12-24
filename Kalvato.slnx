@@ -6,6 +6,7 @@
     <Project Path="src/Kalvato.Core/Kalvato.Core.csproj" />
     <Project Path="src/Kalvato.EntityFrameworkCore/Kalvato.EntityFrameworkCore.csproj" />
     <Project Path="src/Kalvato.Identity/Kalvato.Identity.csproj" />
+    <Project Path="src/Kalvato.Ask/Kalvato.Ask.csproj" />
     <Project Path="src/Kalvato.Mcp/Kalvato.Mcp.csproj" />
     <Project Path="src/Kalvato.Sql/Kalvato.Sql.csproj" />
   </Folder>

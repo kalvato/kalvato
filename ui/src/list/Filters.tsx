@@ -155,15 +155,15 @@ function Range({ label, isDate, value, set }: { label: string; isDate: boolean; 
   )
 }
 
-const operators: Record<Operator, string> = {
+export const operators: Record<Operator, string> = {
   contains: 'contains', equal: 'is', notEqual: 'is not', startsWith: 'starts with', endsWith: 'ends with', // texts
   less: 'is less than', lessOrEqual: 'is at most', greater: 'is more than', greaterOrEqual: 'is at least', // texts
   in: 'is one of', isNull: 'is empty', isNotNull: 'is not empty', // texts
 }
 
 function operatorsFor(column: Column): Operator[] {
-  if (column.choices || column.type === 'boolean') return ['equal', 'notEqual', 'isNull', 'isNotNull']
-  if (column.type === 'text') return ['contains', 'equal', 'notEqual', 'startsWith', 'endsWith', 'isNull', 'isNotNull']
+  if (column.choices || column.type === 'boolean') return column.choices ? ['equal', 'notEqual', 'in', 'isNull', 'isNotNull'] : ['equal', 'notEqual', 'isNull', 'isNotNull']
+  if (column.type === 'text') return ['contains', 'equal', 'notEqual', 'in', 'startsWith', 'endsWith', 'isNull', 'isNotNull']
   return ['equal', 'notEqual', 'greater', 'greaterOrEqual', 'less', 'lessOrEqual', 'isNull', 'isNotNull']
 }
 
@@ -177,7 +177,7 @@ const first = (columns: Column[]): Condition => ({ path: columns[0].name, operat
 const startValue = (column: Column): Value => (column.choices ? column.choices[0]?.value : column.type === 'boolean' ? true : '')
 
 /** Builds conditions of any depth, joined by "and" or "or". */
-function Builder({ columns, value, onApply, onClose }: { columns: Column[]; value?: ConditionGroup; onApply: (value: ConditionGroup | undefined) => void; onClose: () => void }) {
+export function Builder({ columns, value, onApply, onClose }: { columns: Column[]; value?: ConditionGroup; onApply: (value: ConditionGroup | undefined) => void; onClose: () => void }) {
   const [group, setGroup] = useState<ConditionGroup>(value ?? { items: columns.length ? [first(columns)] : [] })
   const cleaned = clean(group)
   return (
@@ -200,8 +200,8 @@ const needsValue = (operator: Operator) => operator !== 'isNull' && operator !==
 /** Drops rows that are not filled in yet. */
 function clean(group: ConditionGroup): ConditionGroup {
   const items = group.items
-    .map((item) => ('items' in item ? clean(item) : item))
-    .filter((item) => ('items' in item ? item.items.length > 0 : !needsValue(item.operator) || (item.value !== '' && item.value !== undefined)))
+    .map((item) => ('items' in item ? clean(item) : Array.isArray(item.value) ? { ...item, value: item.value.map((part) => (typeof part === 'string' ? part.trim() : part)).filter((part) => part !== '') } : item))
+    .filter((item) => ('items' in item ? item.items.length > 0 : !needsValue(item.operator) || (Array.isArray(item.value) ? item.value.length > 0 : item.value !== '' && item.value !== undefined)))
   return { ...group, items }
 }
 
@@ -240,10 +240,10 @@ function Row({ columns, value, onChange }: { columns: Column[]; value: Extract<C
       }}>
         {columns.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
       </Select>
-      <Select label={t('Comparison')} value={value.operator} onChange={(operator) => onChange({ ...value, operator: operator as Operator })}>
+      <Select label={t('Comparison')} value={value.operator} onChange={(operator) => onChange({ ...value, operator: operator as Operator, value: withShape(value.value, operator === 'in', column) })}>
         {operatorsFor(column).map((item) => <option key={item} value={item}>{t(operators[item])}</option>)}
       </Select>
-      {needsValue(value.operator) && (column.choices || column.type === 'boolean' ? (
+      {value.operator === 'in' ? <Several column={column} value={Array.isArray(value.value) ? value.value : []} onChange={(next) => onChange({ ...value, value: next })} /> : needsValue(value.operator) && (column.choices || column.type === 'boolean' ? (
         <Select label={t('Value')} value={String(value.value)} onChange={(text) => onChange({ ...value, value: column.choices ? text : text === 'true' })}>
           {column.choices?.map((choice) => <option key={choice.value} value={String(choice.value)}>{choice.label}</option>)
             ?? [true, false].map((item) => <option key={String(item)} value={String(item)}>{formatValue(item, column)}</option>)}
@@ -259,5 +259,29 @@ function Row({ columns, value, onChange }: { columns: Column[]; value: Extract<C
         />
       ))}
     </div>
+  )
+}
+
+/** "Is one of" has a list, every other comparison has one value. */
+const withShape = (value: Value, isList: boolean, column: Column): Value =>
+  isList === Array.isArray(value) ? value : isList ? (value === '' || value === undefined || value === null ? [] : [value]) : (value as Value[])[0] ?? startValue(column)
+
+function Several({ column, value, onChange }: { column: Column; value: Value[]; onChange: (value: Value[]) => void }) {
+  if (!column.choices) {
+    return <input aria-label={t('Values, separated by commas')} placeholder={t('Values, separated by commas')} className="field" value={value.join(',')} onChange={(event) => onChange(event.target.value.split(','))} />
+  }
+  return (
+    <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <legend className="sr-only">{t('Value')}</legend>
+      {column.choices.map((choice) => {
+        const isPicked = value.some((item) => String(item) === String(choice.value))
+        return (
+          <label key={choice.value} className="flex min-h-8 items-center gap-2">
+            <input type="checkbox" className="size-4 accent-solid" checked={isPicked} onChange={() => onChange(isPicked ? value.filter((item) => String(item) !== String(choice.value)) : [...value, choice.value])} />
+            {choice.label}
+          </label>
+        )
+      })}
+    </fieldset>
   )
 }

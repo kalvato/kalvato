@@ -11,7 +11,7 @@ public class ReadTests(Databases databases)
     public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
 
     private Task<Session> OpenAsync(Source source, params string[] roles) =>
-        Session.OpenAsync(databases, source, panel => panel.AddResourcesFromAssemblyContaining<Orders>(), roles);
+        Session.OpenAsync(databases, source, panel => panel.AddResource<Orders>().AddResource<Customers>().AddResource<Products>().AddResource<Categories>().AddResource<ClosedTags>(), roles);
 
     private static Dictionary<string, JsonElement> Filters(string json) => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 

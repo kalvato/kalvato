@@ -115,6 +115,7 @@ public sealed class CustomerResource : Resource<Customer>
     {
         r.Menu("Sales").Icon("users");
         r.Restrict(c => c.CreditLimit, "Finance");
+        r.ShareValues(c => c.Country);
         r.EditInPanel();
 
         r.Table(t => t
@@ -186,6 +187,7 @@ public sealed class CategoryResource : Resource<Category>
     public override void Configure(ResourceBuilder<Category> r)
     {
         r.Menu("Catalog").Icon("folder-tree");
+        r.ShareValues(c => c.Name);
         r.Table(t => t
             .Column(c => c.Name).Searchable().Sortable()
             .Column(c => c.Parent!.Name).Label("Parent")

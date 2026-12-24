@@ -6,6 +6,7 @@ import { startLater, usePageCommands, type Command } from '../lib/commands'
 import { navigate, recordPath } from '../lib/router'
 import { cx, inside, t } from '../lib/text'
 import { Icon, useDelayed } from '../ui/parts'
+import { questionsItem } from './Navigation'
 
 type Item = Omit<Command, 'key'> & { id: string; detail?: string; hint?: string }
 type Group = { label: string; items: Item[] }
@@ -47,7 +48,8 @@ export default function Finder({ meta, onClose }: { meta: Meta; onClose: () => v
     },
   }))
   const agents = meta.hasAgents ? [{ name: '-/agents', label: t('Agents'), icon: 'bot', group: undefined, isExternal: false, newTab: false }] : []
-  const pages: Item[] = [...meta.menu, ...meta.userMenu, ...agents].map((item) => ({
+  const questions = meta.hasQuestions ? [questionsItem()] : []
+  const pages: Item[] = [...meta.menu, ...questions, ...meta.userMenu, ...agents].map((item) => ({
     id: `page:${item.name}`,
     label: item.label,
     detail: item.group,

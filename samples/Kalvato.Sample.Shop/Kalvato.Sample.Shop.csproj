@@ -9,6 +9,7 @@
     <Content Update="Languages/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../translations/fa.json" Link="Languages/kalvato.fa.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Kalvato/Kalvato.csproj" />
+    <ProjectReference Include="../../src/Kalvato.Ask/Kalvato.Ask.csproj" />
     <ProjectReference Include="../../src/Kalvato.Mcp/Kalvato.Mcp.csproj" />
   </ItemGroup>
 </Project>

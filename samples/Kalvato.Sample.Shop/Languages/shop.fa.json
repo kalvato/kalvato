@@ -65,9 +65,10 @@
   "Remind me": "یادآوری",
   "Revenue": "درآمد",
   "Revenue over time": "درآمد در طول زمان",
+  "Revenue per month this year": "درآمد هر ماه امسال",
+  "SKU": "کد کالا",
   "Sales": "فروش",
   "Shipped": "ارسال شده",
-  "SKU": "کد کالا",
   "Sku": "کد کالا",
   "Status": "وضعیت",
   "Stock": "موجودی",
@@ -76,5 +77,7 @@
   "Total": "مجموع",
   "Unit price": "قیمت واحد",
   "Units in stock": "تعداد موجود",
+  "Unpaid orders over 500 this month by country": "سفارش‌های پرداخت‌نشده بالای ۵۰۰ در این ماه به تفکیک کشور",
+  "Which products have fewer than 10 in stock?": "از کدام محصولات کمتر از ۱۰ عدد مانده است؟",
   "{count} of {goal} orders": "{count} از {goal} سفارش"
 }

@@ -10,7 +10,11 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <ProjectReference Include="../../src/Kalvato/Kalvato.csproj" />
+    <ProjectReference Include="../../src/Kalvato.Ask/Kalvato.Ask.csproj" />
     <ProjectReference Include="../../src/Kalvato.Mcp/Kalvato.Mcp.csproj" />
     <Compile Include="../../samples/Kalvato.Sample.Shop/Data/*.cs" LinkBase="Shop" />
+    <Compile Include="../../samples/Kalvato.Sample.Shop/Admin/Resources.cs" LinkBase="Shop" />
+    <Compile Include="../../samples/Kalvato.Sample.Shop/ModelClient.cs" LinkBase="Shop" />
+    <EmbeddedResource Include="Questions/questions.json" LogicalName="questions.json" />
   </ItemGroup>
 </Project>

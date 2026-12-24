@@ -64,6 +64,25 @@ public sealed partial class ResourceBuilder<T> where T : class
         return this;
     }
 
+    /// <summary>Leaves the resource out of questions about the data. A language model then never hears of it.</summary>
+    public ResourceBuilder<T> HideFromQuestions()
+    {
+        Definition.InQuestions = false;
+        return this;
+    }
+
+    /// <summary>
+    /// Sends the most common values of a property to the language model that reads questions, for example the names of countries.
+    /// Without this, the model only sees the names of fields and the values of enums, and no data.
+    /// </summary>
+    /// <param name="path">The property.</param>
+    public ResourceBuilder<T> ShareValues(Expression<Func<T, object?>> path)
+    {
+        var name = DataPath.Resolve(Definition.Entity, DataPath.FromExpression(path)).Text;
+        Definition.SharedValues.Add(name);
+        return this;
+    }
+
     /// <summary>Leaves the resource out of the search for the whole panel. The search of its own list still works.</summary>
     public ResourceBuilder<T> HideFromSearch()
     {

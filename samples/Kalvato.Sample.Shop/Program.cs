@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using Kalvato;
+using Kalvato.Sample.Shop;
 using Kalvato.Sample.Shop.Admin;
 using Kalvato.Sample.Shop.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +39,19 @@ builder.Services.AddKalvatoPanel("portal", panel =>
 // Agents can use the first panel. They act as the person whose token they have.
 builder.Services.AddKalvatoMcp();
 builder.Services.AddScoped<IKalvatoUserSource, DemoUser>();
+
+// Questions work without a language model, as a form. With Model:Endpoint, Model:Name and Model:Key, people ask in their own words.
+builder.Services.AddKalvatoAsk(ask =>
+{
+    ask.Instructions = "Northwind Living sells furniture and things for the home. A large order is one of 500 or more.";
+    ask.Examples.Add("Unpaid orders over 500 this month by country");
+    ask.Examples.Add("Revenue per month this year");
+    ask.Examples.Add("Which products have fewer than 10 in stock?");
+});
+if (builder.Configuration["Model:Endpoint"] is { Length: > 0 } endpoint)
+{
+    builder.Services.AddSingleton<IChatClient>(_ => new ModelClient(new Uri(endpoint), builder.Configuration["Model:Name"] ?? "", builder.Configuration["Model:Key"]));
+}
 
 var app = builder.Build();
 

@@ -192,6 +192,12 @@ public sealed class ResourceDefinition
     /// <summary>Paths whose values are left out of the history.</summary>
     internal HashSet<string> HiddenHistory { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>False when questions cannot be about the resource.</summary>
+    public bool InQuestions { get; internal set; } = true;
+
+    /// <summary>The paths whose values a language model may see.</summary>
+    internal List<string> SharedValues { get; } = [];
+
     /// <summary>False when agents cannot see the resource.</summary>
     public bool InAgents { get; internal set; } = true;
 

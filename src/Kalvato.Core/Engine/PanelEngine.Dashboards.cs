@@ -182,7 +182,14 @@ public sealed partial class PanelEngine
     }
 
     /// <summary>What a chart asks for. Plain-language questions use the same description.</summary>
-    internal sealed record ChartQuery(Aggregate Measure, string? DatePath, DateUnit? Unit, string? GroupPath, string? SeriesPath, int Limit);
+    internal sealed record ChartQuery(Aggregate Measure, string? DatePath, DateUnit? Unit, string? GroupPath, string? SeriesPath, int Limit)
+    {
+        /// <summary>The most groups that the database may return. A chart with more is refused.</summary>
+        public int? MaxGroups { get; init; }
+
+        /// <summary>True when the limit counts without the bar that adds up the rest, as in "the top 5".</summary>
+        public bool KeepsLimit { get; init; }
+    }
 
     /// <summary>Loads a chart over time, or a chart that compares values.</summary>
     internal async Task<ChartResult> ChartAsync(KalvatoContext context, ResourceDefinition resource, ChartQuery query, Filter? condition, (DateOnly From, DateOnly To)? period)
@@ -192,15 +199,15 @@ public sealed partial class PanelEngine
         if (query.GroupPath is { } groupPath)
         {
             var group = DataPath.Resolve(entity, groupPath);
-            var rows = await MeasureAsync(context, resource, where, [new(groupPath), .. query.SeriesPath is null ? [] : new[] { new Grouping(query.SeriesPath) }], query.Measure);
-            var bars = Top(rows, 0, query.Limit, query.Measure.Function, group, keepOrder: Choice.For(group.Property!) is not null || Defaults.IsNumber(group.Type) || group.Type == typeof(bool));
+            var rows = await MeasureAsync(context, resource, where, [new(groupPath), .. query.SeriesPath is null ? [] : new[] { new Grouping(query.SeriesPath) }], query.Measure, query.MaxGroups);
+            var bars = Top(rows, 0, query.Limit + (query.KeepsLimit && rows.Select(row => row[0]).Distinct().Count() > query.Limit ? 1 : 0), query.Measure.Function, group, keepOrder: Choice.For(group.Property!) is not null || Defaults.IsNumber(group.Type) || group.Type == typeof(bool));
             return Pivot(entity, query, rows, bars.Labels, row => bars.Find(row[0]), null) with { HasOther = bars.HasOther };
         }
 
         var (from, to) = period!.Value;
         var unit = query.Unit ?? (to.DayNumber - from.DayNumber) switch { <= 92 => DateUnit.Day, <= 1100 => DateUnit.Month, _ => DateUnit.Year };
         var steps = Steps(from, to, unit);
-        var points = await MeasureAsync(context, resource, where, [new(query.DatePath!, unit), .. query.SeriesPath is null ? [] : new[] { new Grouping(query.SeriesPath) }], query.Measure);
+        var points = await MeasureAsync(context, resource, where, [new(query.DatePath!, unit), .. query.SeriesPath is null ? [] : new[] { new Grouping(query.SeriesPath) }], query.Measure, query.MaxGroups);
         return Pivot(entity, query, points, [.. steps.Select(step => step.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))], row => row[0] is null ? -1 : steps.IndexOf(Day(row[0]!)), unit);
     }
 
@@ -256,7 +263,7 @@ public sealed partial class PanelEngine
     }
 
     /// <summary>Runs a total with every rule that hides records from this user.</summary>
-    private async Task<IReadOnlyList<object?[]>> MeasureAsync(KalvatoContext context, ResourceDefinition resource, Filter? condition, IReadOnlyList<Grouping> groups, Aggregate measure)
+    private async Task<IReadOnlyList<object?[]>> MeasureAsync(KalvatoContext context, ResourceDefinition resource, Filter? condition, IReadOnlyList<Grouping> groups, Aggregate measure, int? most = null)
     {
         await RequireAsync(context, resource, Ability.View);
         if (!await AllVisibleAsync(context, resource.Entity, groups.Select(group => group.Path).Append(measure.Path!).Where(path => path is not null)))
@@ -269,8 +276,9 @@ public sealed partial class PanelEngine
             throw new KalvatoConfigurationException($"A widget on {resource.PluralLabel} mixes the records of every {tenants.Label.ToLowerInvariant()}. Start it from the records of the tenant instead.");
         }
 
-        var query = new EntityQuery(resource.Entity) { Filter = Filter.All(Scope(context, resource), condition) };
-        return await RunAsync(context, resource, false, session => session.AggregateAsync(query, groups, [measure], context.CancellationToken));
+        var query = new EntityQuery(resource.Entity) { Filter = Filter.All(Scope(context, resource), condition), Take = groups.Count == 0 || most is null ? null : most + 1 };
+        var rows = await RunAsync(context, resource, false, session => session.AggregateAsync(query, groups, [measure], context.CancellationToken));
+        return rows.Count > most ? throw KalvatoException.Invalid("There are too many different values for a chart. Pick another value, or show the records in a table.") : rows;
     }
 
     /// <summary>The records of some days. The last day counts as a whole.</summary>

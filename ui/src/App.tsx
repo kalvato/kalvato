@@ -22,6 +22,7 @@ import { Button, Failure, Guard, Icon, Loading } from './ui/parts'
 import { Toasts } from './ui/toast'
 
 const Finder = lazy(() => import('./shell/Finder'))
+const AskPage = lazy(() => import('./ask/AskPage'))
 const AgentsPage = lazy(() => import('./agents/AgentsPage'))
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 
@@ -143,7 +144,7 @@ function Logo({ meta }: { meta: Meta }) {
 function Page({ meta, parts }: { meta: Meta; parts: string[] }) {
   if (!parts.length) return meta.home ? <DashboardPage name={meta.home} /> : <Home meta={meta} />
   if (parts[0] === '-') {
-    return parts[1] === 'dashboards' ? <DashboardPage name={parts[2]} /> : parts[1] === 'pages' ? <PluginPage name={parts[2]} /> : parts[1] === 'agents' && meta.hasAgents ? <AgentsPage /> : <Failure error={new Error(t('This page does not exist.'))} />
+    return parts[1] === 'dashboards' ? <DashboardPage name={parts[2]} /> : parts[1] === 'pages' ? <PluginPage name={parts[2]} /> : parts[1] === 'agents' && meta.hasAgents ? <AgentsPage /> : parts[1] === 'ask' && meta.hasQuestions ? <AskPage meta={meta} /> : <Failure error={new Error(t('This page does not exist.'))} />
   }
   return <ResourcePage name={parts[0]} record={parts[1]} page={parts[2]} />
 }

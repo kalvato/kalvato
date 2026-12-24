@@ -66,6 +66,7 @@ internal static class PanelApi
             hasBadges = request.Engine.Panel.Resources.Any(resource => resource.Badge is not null),
             keepsData = await KeepsDataAsync(request),
             hasAgents = await HasAgentsAsync(request, panel),
+            hasQuestions = await QuestionApi.IsOnAsync(request),
             canShareViews = await request.Engine.CanShareViewsAsync(request.Context),
             resources = (await request.Engine.ResourcesAsync(request.Context)).Where(resource => resource.InMenu)
                 .Select(resource => new { resource.Name, Label = Text.Get(resource.PluralLabel), resource.Icon, resource.Group }),
@@ -97,6 +98,14 @@ internal static class PanelApi
         });
 
         Map(api, "GET", "/changes", panel, LiveApi.OpenAsync);
+
+        Map(api, "GET", "/ask", panel, QuestionApi.OpenAsync);
+        Map(api, "POST", "/ask", panel, QuestionApi.AskAsync);
+        Map(api, "POST", "/ask/answer", panel, QuestionApi.AnswerAsync);
+        Map(api, "GET", "/ask/fields/{resource}", panel, QuestionApi.FieldsAsync);
+        Map(api, "GET", "/ask/saved", panel, QuestionApi.SavedAsync);
+        Map(api, "POST", "/ask/saved", panel, QuestionApi.SaveAsync);
+        Map(api, "DELETE", "/ask/saved/{id:guid}", panel, QuestionApi.RemoveAsync);
 
         Map(api, "GET", "/agents", panel, async request => new
         {

@@ -100,6 +100,18 @@ public class TenantTests(Databases databases)
         var dashboard = await session.Engine.DashboardAsync(session.Context, "sales");
         var number = JsonSerializer.SerializeToElement(await session.Engine.WidgetAsync(session.Context, "sales", dashboard.Widgets[0].Name, new()));
         Assert.Equal(numbers.Count, int.Parse(number.GetProperty("Value").ToString()));
+
+        // Questions, and the questions that people keep.
+        var answer = await session.Engine.AnswerAsync(session.Context, new() { Resource = "orders", Show = AnswerKind.Number });
+        Assert.Equal(numbers.Count, int.Parse(((NumberResult)answer.Data).Value!.ToString()!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(lines.Total.Value, (await session.Engine.AnswerAsync(session.Context, new() { Resource = "order-lines" })).Total!.Value);
+        var saved = await session.Engine.SaveQuestionAsync(session.Context, new("Tenant " + source, new() { Resource = "orders" }, null, false));
+        var other = session.As();
+        await session.Engine.EnterAsync(other, "2");
+        Assert.DoesNotContain(await session.Engine.SavedQuestionsAsync(other), item => item.Id == saved.Id);
+        await Assert.ThrowsAsync<KalvatoException>(() => session.Engine.RemoveQuestionAsync(other, saved.Id));
+        await session.Engine.RemoveQuestionAsync(session.Context, saved.Id);
+
         using var file = new MemoryStream();
         Assert.Equal(numbers.Count, await session.Engine.ExportAsync(session.Context, orders, new() { Columns = ["Number"] }, file));
         Assert.DoesNotContain(theirs.Number, Encoding.UTF8.GetString(file.ToArray()));

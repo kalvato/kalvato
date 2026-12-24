@@ -31,7 +31,7 @@ public class DashboardTests(Databases databases)
 
     private static PeriodRequest Days(int days) => new(To.AddDays(1 - days), To);
 
-    private Task<Session> OpenAsync(Source source, params string[] roles) => Session.OpenAsync(databases, source, panel => panel.AddResourcesFromAssemblyContaining<Orders>(), roles);
+    private Task<Session> OpenAsync(Source source, params string[] roles) => Session.OpenAsync(databases, source, panel => panel.AddResource<Orders>().AddResource<Customers>().AddResource<Products>().AddResource<Categories>().AddResource<ClosedTags>().AddDashboard<Overview>(), roles);
 
     private static async Task<T> LoadAsync<T>(Session session, string widget, int days = 30, KalvatoContext? context = null) =>
         (T)(await session.Engine.WidgetAsync(context ?? session.Context, "overview", widget, Days(days)))!;

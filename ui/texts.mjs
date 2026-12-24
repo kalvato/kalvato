@@ -23,7 +23,7 @@ for (const file of files('ui/src/**/*.{ts,tsx}')) {
 }
 
 const isMessage = /^(?:[A-Z][^"]* [^"]*|\{\w+\}[^"]* [^"]*|'\{\w+\}'[^"]* [^"]*)$/
-for (const file of files('src/{Kalvato.Core,Kalvato.AspNetCore,Kalvato.EntityFrameworkCore,Kalvato.Identity,Kalvato.Sql}/**/*.cs').filter((file) => !/[\\/](obj|bin)[\\/]/.test(file))) {
+for (const file of files('src/{Kalvato.Core,Kalvato.Ask,Kalvato.AspNetCore,Kalvato.EntityFrameworkCore,Kalvato.Identity,Kalvato.Sql}/**/*.cs').filter((file) => !/[\\/](obj|bin)[\\/]/.test(file))) {
   const code = read(file).replace(/^\s*\/\/.*$/gm, '')
   // Messages reach the user through Text.Get, through an exception, or as the result of a check.
   const places = /Text\.(?:Get|Inside)\([^"();]*?|KalvatoException\.\w+\(|FailureReason\.\w+, |message = |problem = |(?:return|\?|:|=>) \(?|\] = \[/.source

@@ -1,7 +1,7 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDownRight, ArrowUpRight, ChartLine, Table2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { request, type ChartData, type Dashboard, type NumberData, type TableData, type Widget } from '../api'
+import { request, type Answer, type ChartData, type Dashboard, type Meta, type NumberData, type Question, type SavedQuestion, type TableData, type Widget } from '../api'
 import { formatNumber } from '../lib/format'
 import { Link, navigate, recordPath, useRoute } from '../lib/router'
 import { cx, t } from '../lib/text'
@@ -19,6 +19,7 @@ export default function DashboardPage({ name }: { name: string }) {
     queryFn: ({ signal }) => request<Dashboard>('GET', `dashboards/${encodeURIComponent(name)}`, undefined, signal),
   })
   const { path, query } = useRoute()
+  const hasQuestions = useQueryClient().getQueryData<Meta>(['meta'])?.hasQuestions
   useTitle(data?.title)
   if (error) return <Failure error={error} retry={refetch} />
   if (!data) return <Loading />
@@ -37,6 +38,7 @@ export default function DashboardPage({ name }: { name: string }) {
       {data.widgets.length === 0 && <p className="text-muted">{t('There is nothing here yet.')}</p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data.widgets.map((widget) => <Guard key={widget.name}><WidgetCard dashboard={data} widget={widget} period={widget.hasPeriod ? period : {}} /></Guard>)}
+        {hasQuestions && <Questions dashboard={data.name} />}
       </div>
     </>
   )
@@ -101,21 +103,54 @@ function WidgetCard({ dashboard, widget, period }: { dashboard: Dashboard; widge
         )}
       </div>
       <div className={cx('mt-1 flex-1 transition-opacity', isPlaceholderData && 'opacity-60')}>
-        {error ? <Failure error={error} retry={refetch} /> : !data ? <Loading /> : show(data.data)}
+        {error ? <Failure error={error} retry={refetch} /> : !data ? <Loading /> : <Result data={data.data} widget={widget} asTable={asTable} />}
       </div>
     </section>
   )
+}
 
-  function show(result: unknown): ReactNode {
-    if (widget.kind === 'number') return <NumberWidget data={result as NumberData} widget={widget} />
-    if (widget.kind === 'table') return <TableWidget data={result as TableData} widget={widget} />
-    if (widget.kind === 'custom') return <CustomWidget data={result} widget={widget} />
-    const chart = result as ChartData
-    const isEmpty = !chart.series.some((series) => series.values.some((value) => value !== 0))
-    if (isEmpty) return <p className="flex h-40 items-center justify-center text-muted">{t('No data for this period.')}</p>
-    if (asTable) return <ChartTable data={chart} widget={widget} />
-    return <div className="mt-3">{widget.kind === 'pie' ? <PieChart data={chart} widget={widget} /> : chart.unit ? <TimeChart data={chart} widget={widget} /> : <BarChart data={chart} widget={widget} />}</div>
-  }
+/** Draws the data of a widget or of an answer. */
+export function Result({ data, widget, asTable = false }: { data: unknown; widget: Widget; asTable?: boolean }): ReactNode {
+  if (widget.kind === 'number') return <NumberWidget data={data as NumberData} widget={widget} />
+  if (widget.kind === 'table') return <TableWidget data={data as TableData} widget={widget} />
+  if (widget.kind === 'custom') return <CustomWidget data={data} widget={widget} />
+  const chart = data as ChartData
+  const isEmpty = !chart.series.some((series) => series.values.some((value) => value !== 0))
+  if (isEmpty) return <p className="flex h-40 items-center justify-center text-muted">{t('No data for this period.')}</p>
+  if (asTable) return <ChartTable data={chart} widget={widget} />
+  return <div className="mt-3">{widget.kind === 'pie' ? <PieChart data={chart} widget={widget} /> : chart.unit ? <TimeChart data={chart} widget={widget} /> : <BarChart data={chart} widget={widget} />}</div>
+}
+
+/** An answer looks like a widget. */
+export const answerWidget = ({ question, currency, decimals }: Answer, title: string): Widget =>
+  ({ name: title, title, kind: question.show, span: question.show === 'table' ? 4 : question.show === 'number' ? 1 : 2, currency, decimals, lowerIsBetter: false, hasPeriod: false, resource: question.resource })
+
+/** The address of a question. It holds the whole question, so that it can be kept and sent to others. */
+export const questionPath = (question: Question) => `-/ask?q=${encodeURIComponent(JSON.stringify(question))}`
+
+/** Questions that people put on this dashboard. Each one keeps its own period. */
+function Questions({ dashboard }: { dashboard: string }) {
+  const { data = [] } = useQuery({
+    queryKey: ['questions', dashboard],
+    queryFn: ({ signal }) => request<SavedQuestion[]>('GET', `ask/saved?dashboard=${encodeURIComponent(dashboard)}`, undefined, signal),
+  })
+  return data.map((item) => <Guard key={item.id}><QuestionCard item={item} /></Guard>)
+}
+
+function QuestionCard({ item }: { item: SavedQuestion }) {
+  const { data, error, refetch } = useQuery({
+    queryKey: ['answer', JSON.stringify(item.question)],
+    queryFn: ({ signal }) => request<Answer>('POST', 'ask/answer', item.question, signal),
+  })
+  const span = item.question.show === 'table' ? 4 : item.question.show === 'number' ? 1 : 2
+  return (
+    <section aria-label={item.name} className={cx('flex h-full min-w-0 flex-col rounded-xl border border-line bg-surface p-5', spans[span])}>
+      <h2 className={item.question.show === 'number' ? 'text-muted' : 'font-heading font-semibold'}><Link to={questionPath(item.question)} className="hover:text-accent">{item.name}</Link></h2>
+      <div className="mt-1 flex-1">
+        {error ? <Failure error={error} retry={refetch} /> : !data ? <Loading /> : <Result data={data.data} widget={answerWidget(data, item.name)} />}
+      </div>
+    </section>
+  )
 }
 
 function NumberWidget({ data, widget }: { data: NumberData; widget: Widget }) {

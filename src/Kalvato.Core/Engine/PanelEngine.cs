@@ -49,7 +49,8 @@ public sealed partial class PanelEngine(Panel panel)
             return false;
         }
 
-        if ((context.ReadOnly && ability != Ability.View) || (context.Origin == Origin.Agent && !IsForAgents(resource, ability)))
+        if ((context.ReadOnly && ability != Ability.View) || (context.Origin == Origin.Agent && !IsForAgents(resource, ability))
+            || (context.Origin == Origin.Question && !(resource.Primary ?? resource).InQuestions))
         {
             return false;
         }

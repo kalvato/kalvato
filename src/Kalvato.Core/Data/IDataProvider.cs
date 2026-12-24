@@ -85,7 +85,7 @@ public sealed record EntityQuery(EntityModel Entity)
     /// <summary>Rows to skip.</summary>
     public int Skip { get; init; }
 
-    /// <summary>The most rows to return.</summary>
+    /// <summary>The most rows to return. For totals, the most groups, with the highest first total first.</summary>
     public int? Take { get; init; }
 
     /// <summary>Reads only rows that are linked from one parent row.</summary>

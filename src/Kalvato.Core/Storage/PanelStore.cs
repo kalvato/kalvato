@@ -151,6 +151,20 @@ internal static class StoreTables
         create index ix_agent_call_user on kalvato.agent_call (panel, user_id, id);
         create index ix_agent_call_time on kalvato.agent_call (created_at);
         """,
+        """
+        create table kalvato.question (
+            id {uuid} not null primary key,
+            panel {string:100} not null,
+            tenant {string:200} null,
+            user_id {string:450} not null,
+            name {string:100} not null,
+            question {text} not null,
+            dashboard {string:200} null,
+            is_shared {bool} not null,
+            created_at {time} not null
+        );
+        create index ix_question_panel on kalvato.question (panel, user_id);
+        """,
     ];
 
     public static string Write(string step, bool sqlServer)

@@ -25,6 +25,10 @@ public sealed class ApiTests(Databases databases)
         var meta = await client.GetFromJsonAsync<JsonElement>("/admin/api/meta", TestContext.Current.CancellationToken);
         Assert.Contains(meta.GetProperty("resources").EnumerateArray(), item => item.GetProperty("name").GetString() == "orders");
 
+        // Questions are a package of their own. Without it, there is nothing to call.
+        Assert.False(meta.GetProperty("hasQuestions").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/admin/api/ask/answer", new { resource = "orders" }, TestContext.Current.CancellationToken)).StatusCode);
+
         var schema = await client.GetFromJsonAsync<JsonElement>("/admin/api/resources/orders", TestContext.Current.CancellationToken);
         Assert.Equal("badge", schema.GetProperty("columns").EnumerateArray().Single(column => column.GetProperty("name").GetString() == "Status").GetProperty("kind").GetString());
 

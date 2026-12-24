@@ -52,7 +52,8 @@ internal sealed class SqlWriter(Dialect dialect)
         var totals = aggregates.Select(aggregate => Total(root, query.Entity, aggregate)).ToList();
         var where = Where(root, query);
         var by = keys.Count == 0 ? "" : $" group by {string.Join(", ", keys)}";
-        return $"select {string.Join(", ", keys.Concat(totals))} from {Source(query.Entity)} {root}{_joinSql}{where}{by}";
+        var limit = query.Take is not { } most ? "" : $" order by {totals[0]} desc" + (_isPostgres ? $" limit {Number(most)}" : $" offset 0 rows fetch next {Number(most)} rows only");
+        return $"select {string.Join(", ", keys.Concat(totals))} from {Source(query.Entity)} {root}{_joinSql}{where}{by}{limit}";
     }
 
     public string Insert(EntityModel entity, IReadOnlyDictionary<string, object?> values, bool keepKey)

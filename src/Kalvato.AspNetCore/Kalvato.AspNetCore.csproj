@@ -12,6 +12,7 @@
     <PackageReference Include="Markdig" />
     <InternalsVisibleTo Include="Kalvato.AspNetCore.Tests" />
     <InternalsVisibleTo Include="Kalvato.Identity" />
+    <InternalsVisibleTo Include="Kalvato.Ask" />
     <InternalsVisibleTo Include="Kalvato.Mcp" />
     <EmbeddedResource Include="$(UiDist)**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Visible="false" />
     <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
