@@ -1,15 +1,16 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDownRight, ArrowUpRight, ChartLine, Table2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { request, type Answer, type ChartData, type Dashboard, type Meta, type NumberData, type Question, type SavedQuestion, type TableData, type Widget } from '../api'
-import { formatNumber } from '../lib/format'
+import { request, type ActivityData, type Answer, type ChartData, type Dashboard, type Meta, type NumberData, type Question, type SavedQuestion, type TableData, type Widget } from '../api'
+import { formatAgo, formatDateTime, formatNumber } from '../lib/format'
 import { Link, navigate, recordPath, useRoute } from '../lib/router'
 import { cx, t } from '../lib/text'
 import { useTitle } from '../lib/title'
 import { Slot, useWidget } from '../plugins'
 import { Cell, FileSource } from '../ui/Cell'
-import { Button, Failure, Guard, Loading, Select } from '../ui/parts'
-import { BarChart, ChartTable, PieChart, showNumber, showShort, Spark, TimeChart } from './charts'
+import { kinds } from '../record/History'
+import { Button, Failure, Guard, Icon, Loading, Select } from '../ui/parts'
+import { BarChart, ChartTable, Heatmap, PieChart, showNumber, showShort, Spark, TimeChart } from './charts'
 
 type Period = { from?: string; to?: string }
 
@@ -85,17 +86,19 @@ function WidgetCard({ dashboard, widget, period }: { dashboard: Dashboard; widge
   const { data, error, isPlaceholderData, refetch } = useQuery({
     queryKey: ['widget', dashboard.name, widget.name, period],
     queryFn: ({ signal }) => request<{ data: unknown }>('POST', `dashboards/${encodeURIComponent(dashboard.name)}/widgets/${encodeURIComponent(widget.name)}`, period, signal),
+    enabled: widget.kind !== 'note',
     placeholderData: keepPreviousData,
     refetchInterval: dashboard.refreshSeconds ? dashboard.refreshSeconds * 1000 : false,
   })
-  const isChart = ['line', 'bar', 'pie'].includes(widget.kind)
+  const isChart = ['line', 'bar', 'pie', 'area', 'heatmap'].includes(widget.kind)
   return (
     <section aria-label={widget.title} className={cx('flex h-full min-w-0 flex-col rounded-xl border border-line bg-surface p-5', spans[widget.span])}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 className={widget.kind === 'number' ? 'text-muted' : 'font-heading font-semibold'}>{widget.title}</h2>
-          {widget.text && <p className="text-xs text-muted">{widget.text}</p>}
+          {widget.text && widget.kind !== 'note' && <p className="text-xs text-muted">{widget.text}</p>}
         </div>
+        {widget.icon && <Icon name={widget.icon} className="mt-0.5 size-4.5 shrink-0 text-muted" />}
         {isChart && (
           <Button look="quiet" square className="-me-2 -mt-1.5" aria-label={asTable ? t('Show as chart') : t('Show as table')} title={asTable ? t('Show as chart') : t('Show as table')} onClick={() => setAsTable(!asTable)}>
             {asTable ? <ChartLine aria-hidden className="size-4" /> : <Table2 aria-hidden className="size-4" />}
@@ -103,8 +106,16 @@ function WidgetCard({ dashboard, widget, period }: { dashboard: Dashboard; widge
         )}
       </div>
       <div className={cx('mt-1 flex-1 transition-opacity', isPlaceholderData && 'opacity-60')}>
-        {error ? <Failure error={error} retry={refetch} /> : !data ? <Loading /> : <Result data={data.data} widget={widget} asTable={asTable} />}
+        {widget.kind === 'note' ? <div className="flex flex-col gap-2">{widget.text?.split(/\n\s*\n/).map((part, index) => <p key={index} className="whitespace-pre-line">{part}</p>)}</div>
+          : error ? <Failure error={error} retry={refetch} /> : !data ? <Loading /> : <Result data={data.data} widget={widget} asTable={asTable} />}
       </div>
+      {widget.links && (
+        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+          {widget.links.map(({ label, address }) => (
+            <li key={address}>{/^[a-z]+:/i.test(address) ? <a href={address} rel="noreferrer" className="font-medium underline decoration-control underline-offset-4 hover:decoration-current">{label}</a> : <Link to={address} className="font-medium underline decoration-control underline-offset-4 hover:decoration-current">{label}</Link>}</li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }
@@ -113,12 +124,14 @@ function WidgetCard({ dashboard, widget, period }: { dashboard: Dashboard; widge
 export function Result({ data, widget, asTable = false }: { data: unknown; widget: Widget; asTable?: boolean }): ReactNode {
   if (widget.kind === 'number') return <NumberWidget data={data as NumberData} widget={widget} />
   if (widget.kind === 'table') return <TableWidget data={data as TableData} widget={widget} />
+  if (widget.kind === 'feed') return <Feed data={data as TableData} widget={widget} />
+  if (widget.kind === 'activity') return <Activity data={data as ActivityData} />
   if (widget.kind === 'custom') return <CustomWidget data={data} widget={widget} />
   const chart = data as ChartData
   const isEmpty = !chart.series.some((series) => series.values.some((value) => value !== 0))
   if (isEmpty) return <p className="flex h-40 items-center justify-center text-muted">{t('No data for this period.')}</p>
   if (asTable) return <ChartTable data={chart} widget={widget} />
-  return <div className="mt-3">{widget.kind === 'pie' ? <PieChart data={chart} widget={widget} /> : chart.unit ? <TimeChart data={chart} widget={widget} /> : <BarChart data={chart} widget={widget} />}</div>
+  return <div className="mt-3">{widget.kind === 'pie' ? <PieChart data={chart} widget={widget} /> : widget.kind === 'heatmap' ? <Heatmap data={chart} widget={widget} /> : chart.unit ? <TimeChart data={chart} widget={widget} /> : <BarChart data={chart} widget={widget} />}</div>
 }
 
 /** An answer looks like a widget. */
@@ -176,8 +189,66 @@ function NumberWidget({ data, widget }: { data: NumberData; widget: Widget }) {
           {t('Before: {value}', { value: showShort(before, widget) })}
         </p>
       )}
+      {data.goal !== undefined && data.goal !== null && <Goal now={now} goal={Number(data.goal)} widget={widget} />}
       {data.points && <div className="mt-auto pt-3"><Spark points={data.points} /></div>}
     </div>
+  )
+}
+
+function Goal({ now, goal, widget }: { now: number; goal: number; widget: Widget }) {
+  const part = goal ? now / goal : 0
+  const text = t('{part} of {goal}', { part: formatNumber(part, { style: 'percent', maximumFractionDigits: 0 }), goal: showShort(goal, widget) })
+  return (
+    <div className="mt-3">
+      <div role="progressbar" aria-label={t('Goal')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.max(0, Math.min(1, part)) * 100)} aria-valuetext={text} className="h-1.5 overflow-hidden rounded-full bg-line">
+        <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(0, Math.min(1, part)) * 100}%` }} />
+      </div>
+      <p aria-hidden className="mt-1 text-xs text-muted">{text}</p>
+    </div>
+  )
+}
+
+const nothing = () => <p className="flex h-40 items-center justify-center text-muted">{t('There is nothing here yet.')}</p>
+const When = ({ at }: { at: string }) => <time dateTime={at} title={formatDateTime(at)} className="shrink-0 text-xs whitespace-nowrap text-muted">{formatAgo(at)}</time>
+
+/** The newest records. The first column is the time. */
+function Feed({ data: { columns, rows }, widget }: { data: TableData; widget: Widget }) {
+  if (!rows.length) return nothing()
+  const time = columns.find((column) => column.relative)
+  const rest = columns.filter((column) => column !== time)
+  return (
+    <FileSource value={`resources/${widget.resource}`}>
+      <ul className="mt-2 divide-y divide-line">
+        {rows.map((row) => (
+          <li key={row.key} className="py-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <Link to={recordPath(widget.resource!, row.key)} className="min-w-0 truncate font-medium hover:text-accent">{row.title}</Link>
+              {time && row.values[time.name] ? <When at={String(row.values[time.name])} /> : null}
+            </div>
+            {rest.length > 0 && <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">{rest.map((column) => <Cell key={column.name} column={column} record={row} />)}</div>}
+          </li>
+        ))}
+      </ul>
+    </FileSource>
+  )
+}
+
+function Activity({ data }: { data: ActivityData }) {
+  if (!data.length) return nothing()
+  return (
+    <ul className="mt-2 divide-y divide-line">
+      {data.map((entry, index) => (
+        <li key={index} className="py-2.5">
+          <div className="flex items-baseline justify-between gap-3">
+            {entry.kind === 'removed'
+              ? <span className="min-w-0 truncate font-medium">{entry.title}</span>
+              : <Link to={recordPath(entry.resource, entry.key)} className="min-w-0 truncate font-medium hover:text-accent">{entry.title}</Link>}
+            <When at={entry.at} />
+          </div>
+          <p className="mt-0.5 text-muted">{[entry.label, t(kinds[entry.kind].label), entry.user].filter(Boolean).join(' · ')}</p>
+        </li>
+      ))}
+    </ul>
   )
 }
 

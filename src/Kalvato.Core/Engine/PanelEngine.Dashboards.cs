@@ -1,6 +1,7 @@
 using System.Globalization;
 using Kalvato.Dashboards;
 using Kalvato.Data;
+using Kalvato.History;
 using Kalvato.Languages;
 using Kalvato.Resources;
 
@@ -11,7 +12,14 @@ public sealed record DashboardSchema(string Name, [property: Translated] string 
 
 /// <summary>What the browser knows about a widget.</summary>
 public sealed record WidgetSchema(
-    string Name, [property: Translated] string Title, WidgetKind Kind, [property: Translated] string? Text, int Span, string? Currency, int? Decimals, string? Component, bool LowerIsBetter, bool HasPeriod, string? Resource);
+    string Name, [property: Translated] string Title, WidgetKind Kind, [property: Translated] string? Text, int Span, string? Currency, int? Decimals, string? Component, bool LowerIsBetter, bool HasPeriod, string? Resource)
+{
+    /// <summary>The name of a Lucide icon.</summary>
+    public string? Icon { get; init; }
+
+    /// <summary>The links below the widget.</summary>
+    public IReadOnlyList<WidgetLink>? Links { get; init; }
+}
 
 /// <summary>The period of a dashboard.</summary>
 /// <param name="From">The first day.</param>
@@ -22,7 +30,21 @@ public sealed record PeriodRequest(DateOnly? From = null, DateOnly? To = null);
 /// <param name="Value">The number.</param>
 /// <param name="Previous">The number of the period before.</param>
 /// <param name="Points">The number for each step of the period.</param>
-public sealed record NumberResult(object? Value, object? Previous, IReadOnlyList<double>? Points);
+public sealed record NumberResult(object? Value, object? Previous, IReadOnlyList<double>? Points)
+{
+    /// <summary>The number to reach. Null without a goal.</summary>
+    public object? Goal { get; init; }
+}
+
+/// <summary>A change in the list of activity.</summary>
+/// <param name="Resource">The name of the resource, for the address of the record.</param>
+/// <param name="Label">What the record is.</param>
+/// <param name="Key">The key of the record.</param>
+/// <param name="Title">The name of the record at that time.</param>
+/// <param name="Kind">What happened.</param>
+/// <param name="User">Who did it.</param>
+/// <param name="At">When it happened.</param>
+public sealed record ActivityEntry(string Resource, [property: Translated] string Label, string Key, string Title, HistoryKind Kind, string? User, DateTime At);
 
 /// <summary>The data of a chart.</summary>
 /// <param name="Labels">The names of the steps or bars. Dates are written as year, month and day.</param>
@@ -76,7 +98,11 @@ public sealed partial class PanelEngine
             {
                 widgets.Add(new WidgetSchema(
                     widget.Name, widget.Title, widget.Kind, widget.Text, widget.Span, widget.Currency, widget.Decimals, widget.Component,
-                    widget.LowerIsBetter, widget.DatePath is not null || widget.Load is not null, widget.Resource?.Name));
+                    widget.LowerIsBetter, widget.DatePath is not null || (widget.Load is not null && widget.Kind is not (WidgetKind.Activity or WidgetKind.Note)), widget.Resource?.Name)
+                {
+                    Icon = widget.Icon,
+                    Links = widget.Links.Count == 0 ? null : widget.Links,
+                });
             }
         }
 
@@ -103,20 +129,45 @@ public sealed partial class PanelEngine
         }
 
         // Without a period on the page, a number counts everything and a chart shows the last days.
-        var limits = dashboard.Days is not null || request.From is not null || widget.Kind is WidgetKind.Line;
+        var limits = dashboard.Days is not null || request.From is not null || widget.Kind is WidgetKind.Line or WidgetKind.Area;
+        if (widget.Kind == WidgetKind.Activity)
+        {
+            return await ActivityAsync(context, widget);
+        }
+
         if (widget.Load is { } load)
         {
-            return await load(new WidgetContext(context, from, to));
+            return await WithGoalAsync(await load(new WidgetContext(context, from, to)));
         }
 
         var resource = widget.Resource!;
         var condition = widget.Condition?.Invoke(context);
         return widget.Kind switch
         {
-            WidgetKind.Table => await TableAsync(context, resource, widget, condition, limits ? (from, to) : null),
-            WidgetKind.Number => await NumberAsync(context, resource, widget, condition, limits ? (from, to) : null),
-            _ => await ChartAsync(context, resource, new ChartQuery(widget.Measure, widget.DatePath, widget.Unit, widget.GroupPath, widget.SeriesPath, widget.Limit), condition, limits || widget.GroupPath is null ? (from, to) : null),
+            WidgetKind.Table or WidgetKind.Feed => await TableAsync(context, resource, widget, condition, limits ? (from, to) : null),
+            WidgetKind.Number => await WithGoalAsync(await NumberAsync(context, resource, widget, condition, limits ? (from, to) : null)),
+            WidgetKind.Heatmap when widget.GroupPath is null => await ChartAsync(context, resource, new ChartQuery(widget.Measure, widget.DatePath, DateUnit.Day, null, null, 0), condition, (from, to)),
+            _ => await ChartAsync(context, resource, new ChartQuery(widget.Measure, widget.DatePath, widget.Unit, widget.GroupPath, widget.SeriesPath, widget.Limit) { MaxSeries = widget.Kind == WidgetKind.Heatmap ? 12 : MaxSeries }, condition, limits || widget.GroupPath is null ? (from, to) : null),
         };
+
+        async Task<object?> WithGoalAsync(object? result) =>
+            result is NumberResult number && widget.Goal is { } goal ? number with { Goal = ValueCodec.ToJson(await goal(new WidgetContext(context, from, to))) } : result;
+    }
+
+    /// <summary>The newest changes of several resources. A resource whose history the user may not read is left out.</summary>
+    private async Task<IReadOnlyList<ActivityEntry>> ActivityAsync(KalvatoContext context, WidgetDefinition widget)
+    {
+        var entries = new List<ActivityEntry>();
+        foreach (var resource in widget.Resources!)
+        {
+            if (await CanAsync(context, resource, Ability.View) && await CanAsync(context, resource, Ability.History))
+            {
+                var changes = await ListHistoryAsync(context, new ResourceView(resource, null), new HistoryRequest());
+                entries.AddRange(changes.Entries.Take(widget.Limit).Select(entry => new ActivityEntry(resource.Name, resource.Label, entry.Key, entry.Title, entry.Kind, entry.User, entry.At)));
+            }
+        }
+
+        return [.. entries.OrderByDescending(entry => entry.At).Take(widget.Limit)];
     }
 
     private static DateOnly Today(KalvatoContext context) =>
@@ -150,7 +201,20 @@ public sealed partial class PanelEngine
             return false;
         }
 
-        return widget.Resource is not { } resource || (await CanAsync(context, resource, Ability.View) && (widget.Kind == WidgetKind.Table
+        if (widget.Resources is { } resources)
+        {
+            foreach (var item in resources)
+            {
+                if (await CanAsync(context, item, Ability.View) && await CanAsync(context, item, Ability.History))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return widget.Resource is not { } resource || (await CanAsync(context, resource, Ability.View) && (widget.Kind is WidgetKind.Table or WidgetKind.Feed
             || await AllVisibleAsync(context, resource.Entity, new[] { widget.Measure.Path, widget.DatePath, widget.GroupPath, widget.SeriesPath }.OfType<string>())));
     }
 
@@ -186,6 +250,9 @@ public sealed partial class PanelEngine
     {
         /// <summary>The most groups that the database may return. A chart with more is refused.</summary>
         public int? MaxGroups { get; init; }
+
+        /// <summary>The most values of the second property. The rest is added up.</summary>
+        public int MaxSeries { get; init; } = PanelEngine.MaxSeries;
 
         /// <summary>True when the limit counts without the bar that adds up the rest, as in "the top 5".</summary>
         public bool KeepsLimit { get; init; }
@@ -223,7 +290,7 @@ public sealed partial class PanelEngine
     {
         var canAdd = query.Measure.Function is AggregateFunction.Sum or AggregateFunction.Count;
         var (names, find, _) = query.SeriesPath is { } path
-            ? Top(rows, 1, MaxSeries, query.Measure.Function, DataPath.Resolve(entity, path), keepOrder: true)
+            ? Top(rows, 1, query.MaxSeries, query.Measure.Function, DataPath.Resolve(entity, path), keepOrder: true)
             : ([null!], _ => 0, false);
         var values = names.Select(_ => new double[labels.Count]).ToList();
         foreach (var row in rows)

@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Kalvato.Data;
 using Kalvato.Engine;
+using Kalvato.Languages;
 using Kalvato.Resources;
 
 namespace Kalvato.Dashboards;
@@ -43,7 +44,27 @@ public enum WidgetKind
 
     /// <summary>A component of a plugin.</summary>
     Custom,
+
+    /// <summary>Filled lines over time, on top of each other.</summary>
+    Area,
+
+    /// <summary>Squares that are darker where there is more.</summary>
+    Heatmap,
+
+    /// <summary>The newest records, with the time of each one.</summary>
+    Feed,
+
+    /// <summary>What people changed.</summary>
+    Activity,
+
+    /// <summary>A text, with links.</summary>
+    Note,
 }
+
+/// <summary>A link on a widget.</summary>
+/// <param name="Label">The text of the link.</param>
+/// <param name="Address">A page of the panel, such as <c>orders?tab=to-pay</c>, or a complete address.</param>
+public sealed record WidgetLink([property: Translated] string Label, string Address);
 
 /// <summary>A dashboard after setup.</summary>
 public sealed class DashboardDefinition
@@ -104,6 +125,16 @@ public sealed class WidgetDefinition
 
     /// <summary>True when a lower number is better, such as for refunds.</summary>
     public bool LowerIsBetter { get; internal set; }
+
+    /// <summary>The name of a Lucide icon.</summary>
+    public string? Icon { get; internal set; }
+
+    /// <summary>The links, in order.</summary>
+    public List<WidgetLink> Links { get; } = [];
+
+    internal Func<WidgetContext, Task<decimal>>? Goal { get; set; }
+
+    internal IReadOnlyList<ResourceDefinition>? Resources { get; set; }
 
     internal ResourceDefinition? Resource { get; set; }
 
@@ -176,7 +207,54 @@ public sealed class DashboardBuilder
 
     /// <summary>Adds the first records of a resource.</summary>
     /// <typeparam name="T">The entity of the resource.</typeparam>
-    public DashboardBuilder Table<T>(string title, Action<TableBuilder<T>>? table = null, Action<WidgetBuilder<T>>? configure = null) where T : class
+    public DashboardBuilder Table<T>(string title, Action<TableBuilder<T>>? table = null, Action<WidgetBuilder<T>>? configure = null) where T : class =>
+        AddList(WidgetKind.Table, title, 2, table, configure);
+
+    /// <summary>Adds the newest records of a resource, each with its time.</summary>
+    /// <typeparam name="T">The entity of the resource.</typeparam>
+    /// <param name="title">The heading.</param>
+    /// <param name="date">The time of a record.</param>
+    /// <param name="table">The values to show below the title of a record.</param>
+    /// <param name="configure">Further settings.</param>
+    /// <example><c>d.Feed&lt;Order&gt;("Latest orders", o => o.PlacedAt, t => t.Column(o => o.Customer.Name))</c></example>
+    public DashboardBuilder Feed<T>(string title, Expression<Func<T, object?>> date, Action<TableBuilder<T>>? table = null, Action<WidgetBuilder<T>>? configure = null) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(date);
+        return AddList(
+            WidgetKind.Feed, title, 1,
+            list =>
+            {
+                list.Column(date).Ago();
+                table?.Invoke(list);
+                list.DefaultSort(date, descending: true);
+            },
+            configure);
+    }
+
+    /// <summary>Adds the newest changes that people made. Everyone sees only changes of records they may read the history of.</summary>
+    /// <param name="title">The heading.</param>
+    /// <param name="rows">The most changes to show.</param>
+    /// <param name="entities">The entities to follow. Without them it follows every resource of the panel.</param>
+    public DashboardBuilder Activity(string title, int rows = 8, params Type[] entities)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        Add<Row>(WidgetKind.Activity, title, 1, widget => widget.Rows(rows), _ => Task.FromResult<object?>(null));
+        Definition.Widgets[^1].Resources = entities.Length == 0 ? [.. _panel.Resources] : [.. entities.Select(Find)];
+        return this;
+    }
+
+    /// <summary>Adds a text, for example a welcome or a few links.</summary>
+    /// <param name="title">The heading.</param>
+    /// <param name="text">The text. An empty line starts a new paragraph.</param>
+    /// <param name="configure">Further settings, such as <c>Icon</c> and <c>Link</c>.</param>
+    public DashboardBuilder Note(string title, string text, Action<WidgetBuilder<Row>>? configure = null)
+    {
+        Add(WidgetKind.Note, title, 1, configure, _ => Task.FromResult<object?>(null));
+        Definition.Widgets[^1].Text = text;
+        return this;
+    }
+
+    private DashboardBuilder AddList<T>(WidgetKind kind, string title, int span, Action<TableBuilder<T>>? table, Action<WidgetBuilder<T>>? configure) where T : class
     {
         var primary = Find(typeof(T));
         var list = new ResourceDefinition(primary.Entity, primary.Provider, primary.Name, primary.Form.Type)
@@ -200,7 +278,7 @@ public sealed class DashboardBuilder
         }
 
         Defaults.Complete(list);
-        Add(WidgetKind.Table, title, 2, configure);
+        Add(kind, title, span, configure);
         Definition.Widgets[^1].Resource = list;
         return this;
     }
@@ -240,6 +318,16 @@ public sealed class DashboardBuilder
         if (widget is { Kind: WidgetKind.Line, DatePath: null })
         {
             throw new KalvatoConfigurationException($"The chart '{title}' needs On with a date, or By with a value to compare.");
+        }
+
+        if (widget is { Kind: WidgetKind.Area, DatePath: null } or { Kind: WidgetKind.Area, GroupPath: not null })
+        {
+            throw new KalvatoConfigurationException($"The chart '{title}' shows areas over time. It needs On with a date, and Series instead of By.");
+        }
+
+        if (widget is { Kind: WidgetKind.Heatmap, GroupPath: null, DatePath: null } or { Kind: WidgetKind.Heatmap, GroupPath: not null, SeriesPath: null } or { Kind: WidgetKind.Heatmap, GroupPath: null, SeriesPath: not null })
+        {
+            throw new KalvatoConfigurationException($"The chart '{title}' needs On with a date for a square per day, or By and Series for a square per pair of values.");
         }
 
         if (widget is { Kind: WidgetKind.Bar or WidgetKind.Pie, DatePath: null, GroupPath: null })
@@ -326,6 +414,33 @@ public sealed class WidgetBuilder<T> where T : class
 
     /// <summary>Draws a pie. Use it for a few parts of one whole.</summary>
     public WidgetBuilder<T> Pie() => Set(widget => (widget.Kind, widget.Limit) = (WidgetKind.Pie, Math.Min(widget.Limit, 5)));
+
+    /// <summary>Fills the lines and puts them on top of each other, so the edge shows the total.</summary>
+    public WidgetBuilder<T> Area() => Set(widget => widget.Kind = WidgetKind.Area);
+
+    /// <summary>Draws squares that are darker where there is more: one for each day with <c>On</c>, or one for each pair of values with <c>By</c> and <c>Series</c>.</summary>
+    public WidgetBuilder<T> Heatmap() => Set(widget => widget.Kind = WidgetKind.Heatmap);
+
+    /// <summary>Shows how far a number is from a goal.</summary>
+    public WidgetBuilder<T> Goal(decimal goal) => Goal(_ => Task.FromResult(goal));
+
+    /// <summary>Shows how far a number is from a goal that your own code decides.</summary>
+    public WidgetBuilder<T> Goal(Func<WidgetContext, Task<decimal>> goal)
+    {
+        ArgumentNullException.ThrowIfNull(goal);
+        return _widget.Kind == WidgetKind.Number
+            ? Set(widget => widget.Goal = goal)
+            : throw new KalvatoConfigurationException($"The widget '{_widget.Title}' has no goal, because only a number has one.");
+    }
+
+    /// <summary>Shows an icon beside the heading.</summary>
+    /// <param name="lucideIcon">The name of a Lucide icon.</param>
+    public WidgetBuilder<T> Icon(string lucideIcon) => Set(widget => widget.Icon = lucideIcon);
+
+    /// <summary>Adds a link below the widget.</summary>
+    /// <param name="label">The text of the link.</param>
+    /// <param name="address">A page of the panel, such as <c>orders?tab=to-pay</c>, or a complete address.</param>
+    public WidgetBuilder<T> Link(string label, string address) => Set(widget => widget.Links.Add(new WidgetLink(label, address)));
 
     /// <summary>Shows values as money.</summary>
     /// <param name="currency">An ISO code, for example "USD".</param>

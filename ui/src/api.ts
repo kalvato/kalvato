@@ -331,7 +331,7 @@ export type StartCommand = { resource: string; resourceLabel: string; name?: str
 export type Widget = {
   name: string
   title: string
-  kind: 'number' | 'line' | 'bar' | 'pie' | 'table' | 'custom'
+  kind: 'number' | 'line' | 'bar' | 'pie' | 'table' | 'custom' | 'area' | 'heatmap' | 'feed' | 'activity' | 'note'
   text?: string
   /** Columns out of four. */
   span: number
@@ -339,12 +339,15 @@ export type Widget = {
   decimals?: number
   component?: string
   lowerIsBetter: boolean
+  icon?: string
+  links?: { label: string; address: string }[]
   hasPeriod: boolean
   resource?: string
 }
 export type Dashboard = { name: string; title: string; days?: number; refreshSeconds?: number; widgets: Widget[] }
 export type DateUnit = 'day' | 'month' | 'year'
-export type NumberData = { value?: Value; previous?: Value; points?: number[] }
+export type NumberData = { value?: Value; previous?: Value; points?: number[]; goal?: Value }
+export type ActivityData = { resource: string; label: string; key: string; title: string; kind: ChangeKind; user?: string; at: string }[]
 export type ChartData = { labels: string[]; unit?: DateUnit; hasOther?: boolean; series: { name?: string; values: number[] }[] }
 export type TableData = { columns: Column[]; rows: RecordData[] }
 

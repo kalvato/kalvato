@@ -11,8 +11,8 @@ test('tabs show a part of the list and stay in the address', async ({ page }) =>
 })
 
 test('a card moves to another column with a drag and with the menu', async ({ page }) => {
-  // All columns fit, and the drop is near the top, so the drag does not have to scroll.
-  await page.setViewportSize({ width: 1900, height: 900 })
+  // All columns and cards fit, because a page that scrolls between press and move puts another card below the pointer.
+  await page.setViewportSize({ width: 1900, height: 3200 })
   await page.goto('orders?view=board')
   const pending = page.getByRole('region', { name: 'Pending' })
   const cancelled = page.getByRole('region', { name: 'Cancelled' })

@@ -9,7 +9,7 @@ import { t } from '../lib/text'
 import { Badge, Button, Dialog, Failure, Loading, Select } from '../ui/parts'
 import { toast } from '../ui/toast'
 
-const kinds: Record<ChangeKind, { label: string; tone: Tone }> = {
+export const kinds: Record<ChangeKind, { label: string; tone: Tone }> = {
   created: { label: 'Added', tone: 'success' }, // texts
   updated: { label: 'Changed', tone: 'info' }, // texts
   deleted: { label: 'Deleted', tone: 'warning' }, // texts

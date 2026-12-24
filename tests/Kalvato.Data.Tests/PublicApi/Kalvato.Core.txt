@@ -71,10 +71,13 @@ abstract class Kalvato.Dashboards.Dashboard
   new()
   virtual string Name { get; }
 sealed class Kalvato.Dashboards.DashboardBuilder
+  DashboardBuilder Activity(string title, int rows = 8, Type[] entities)
   DashboardBuilder Chart<T>(string title, Action<WidgetBuilder<T>> configure)
   DashboardBuilder Custom(string title, string component, Func<WidgetContext, Task<object>> load = null, Action<WidgetBuilder<Row>> configure = null)
+  DashboardBuilder Feed<T>(string title, Expression<Func<T, object>> date, Action<TableBuilder<T>> table = null, Action<WidgetBuilder<T>> configure = null)
   DashboardBuilder Icon(string lucideIcon)
   DashboardBuilder Menu(string group, int order = 0)
+  DashboardBuilder Note(string title, string text, Action<WidgetBuilder<Row>> configure = null)
   DashboardBuilder Number(string title, Func<WidgetContext, Task<decimal>> load, Action<WidgetBuilder<Row>> configure = null)
   DashboardBuilder Number<T>(string title, Action<WidgetBuilder<T>> configure = null)
   DashboardBuilder Period(int days = 30)
@@ -93,12 +96,18 @@ sealed class Kalvato.Dashboards.DashboardDefinition
   string Name { get; init; }
   string Title { get; }
 sealed class Kalvato.Dashboards.WidgetBuilder<T>
+  WidgetBuilder<T> Area()
   WidgetBuilder<T> Average(Expression<Func<T, object>> path)
   WidgetBuilder<T> Bar()
   WidgetBuilder<T> By(Expression<Func<T, object>> path, int limit = 8)
   WidgetBuilder<T> Count()
   WidgetBuilder<T> Decimals(int decimals)
+  WidgetBuilder<T> Goal(Func<WidgetContext, Task<decimal>> goal)
+  WidgetBuilder<T> Goal(decimal goal)
+  WidgetBuilder<T> Heatmap()
+  WidgetBuilder<T> Icon(string lucideIcon)
   WidgetBuilder<T> Line()
+  WidgetBuilder<T> Link(string label, string address)
   WidgetBuilder<T> LowerIsBetter()
   WidgetBuilder<T> Max(Expression<Func<T, object>> path)
   WidgetBuilder<T> Min(Expression<Func<T, object>> path)
@@ -119,6 +128,7 @@ sealed class Kalvato.Dashboards.WidgetContext : IEquatable<WidgetContext>
   KalvatoContext Context { get; init; }
   new(KalvatoContext Context, DateOnly From, DateOnly To)
 sealed class Kalvato.Dashboards.WidgetDefinition
+  List<WidgetLink> Links { get; }
   WidgetKind Kind { get; set; }
   bool LowerIsBetter { get; }
   int Span { get; }
@@ -126,16 +136,26 @@ sealed class Kalvato.Dashboards.WidgetDefinition
   new()
   string Component { get; }
   string Currency { get; }
+  string Icon { get; }
   string Name { get; init; }
   string Text { get; }
   string Title { get; init; }
 enum Kalvato.Dashboards.WidgetKind
+  Activity = 9
+  Area = 6
   Bar = 2
   Custom = 5
+  Feed = 8
+  Heatmap = 7
   Line = 1
+  Note = 10
   Number = 0
   Pie = 3
   Table = 4
+sealed class Kalvato.Dashboards.WidgetLink : IEquatable<WidgetLink>
+  new(string Label, string Address)
+  string Address { get; init; }
+  string Label { get; init; }
 sealed class Kalvato.Data.Aggregate : IEquatable<Aggregate>
   AggregateFunction Function { get; init; }
   new(AggregateFunction Function, string Path = null)
@@ -326,6 +346,15 @@ sealed class Kalvato.Engine.ActionSchema : IEquatable<ActionSchema>
   string Icon { get; init; }
   string Label { get; init; }
   string Name { get; init; }
+sealed class Kalvato.Engine.ActivityEntry : IEquatable<ActivityEntry>
+  DateTime At { get; init; }
+  HistoryKind Kind { get; init; }
+  new(string Resource, string Label, string Key, string Title, HistoryKind Kind, string User, DateTime At)
+  string Key { get; init; }
+  string Label { get; init; }
+  string Resource { get; init; }
+  string Title { get; init; }
+  string User { get; init; }
 sealed class Kalvato.Engine.AgentCall : IEquatable<AgentCall>
   DateTime CreatedAt { get; init; }
   new(string Id, string Tool, string Resource, string ResourceLabel, string Key, string Details, string State, string Message, string User, string Token, DateTime CreatedAt)
@@ -603,6 +632,7 @@ sealed class Kalvato.Engine.NotificationResult : IEquatable<NotificationResult>
 sealed class Kalvato.Engine.NumberResult : IEquatable<NumberResult>
   IReadOnlyList<double> Points { get; init; }
   new(object Value, object Previous, IReadOnlyList<double> Points)
+  object Goal { get; init; }
   object Previous { get; init; }
   object Value { get; init; }
 sealed class Kalvato.Engine.OptionResult : IEquatable<OptionResult>
@@ -880,6 +910,7 @@ sealed class Kalvato.Engine.ViewSchema : IEquatable<ViewSchema>
   string Field { get; init; }
   string Type { get; init; }
 sealed class Kalvato.Engine.WidgetSchema : IEquatable<WidgetSchema>
+  IReadOnlyList<WidgetLink> Links { get; init; }
   WidgetKind Kind { get; init; }
   bool HasPeriod { get; init; }
   bool LowerIsBetter { get; init; }
@@ -888,6 +919,7 @@ sealed class Kalvato.Engine.WidgetSchema : IEquatable<WidgetSchema>
   new(string Name, string Title, WidgetKind Kind, string Text, int Span, string Currency, int? Decimals, string Component, bool LowerIsBetter, bool HasPeriod, string Resource)
   string Component { get; init; }
   string Currency { get; init; }
+  string Icon { get; init; }
   string Name { get; init; }
   string Resource { get; init; }
   string Text { get; init; }

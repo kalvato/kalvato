@@ -1,5 +1,6 @@
 using Kalvato.Dashboards;
 using Kalvato.Engine;
+using Kalvato.History;
 using Kalvato.Resources;
 using Kalvato.Sample.Shop.Data;
 using Microsoft.EntityFrameworkCore;
@@ -20,11 +21,32 @@ public sealed class Overview : Dashboard
         .Chart<Order>("By status", w => w.By(o => o.Status).On(o => o.PlacedAt))
         .Chart<Order>("By customer", w => w.By(o => o.Customer.Name, 3).On(o => o.PlacedAt).Pie())
         .Table<Order>("Newest", t => t.Column(o => o.Number).Column(o => o.Total), w => w.Rows(5))
-        .Number("Own", _ => Task.FromResult(42m));
+        .Number("Own", _ => Task.FromResult(42m), w => w.Goal(50).Icon("target").Link("All orders", "orders"))
+        .Chart<Order>("Areas", w => w.On(o => o.PlacedAt).Series(o => o.Status).Area())
+        .Chart<Order>("Days", w => w.On(o => o.PlacedAt, DateUnit.Month).Heatmap())
+        .Chart<Order>("Pairs", w => w.By(o => o.Customer.Name, 4).Series(o => o.Status).On(o => o.PlacedAt).Heatmap())
+        .Feed<Order>("Latest", o => o.PlacedAt, t => t.Column(o => o.Total), w => w.Rows(4))
+        .Activity("Changes", 3, typeof(Order), typeof(Customer))
+        .Note("Hello", "One.\n\nTwo.", w => w.Link("Orders", "orders"));
 }
 
 public class DashboardTests(Databases databases)
 {
+    private sealed class AreaByValue : Dashboard
+    {
+        public override void Configure(DashboardBuilder d) => d.Chart<Order>("Wrong", w => w.By(o => o.Status).Area());
+    }
+
+    private sealed class GoalOfChart : Dashboard
+    {
+        public override void Configure(DashboardBuilder d) => d.Chart<Order>("Wrong", w => w.On(o => o.PlacedAt).Goal(3));
+    }
+
+    private sealed class HalfPairs : Dashboard
+    {
+        public override void Configure(DashboardBuilder d) => d.Chart<Order>("Wrong", w => w.By(o => o.Status).Heatmap());
+    }
+
     public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
 
     private static readonly DateOnly To = DateOnly.FromDateTime(SampleData.LastDay);
@@ -104,6 +126,74 @@ public class DashboardTests(Databases databases)
         Assert.Equal(5, table.Rows.Count);
         Assert.Equal(["Number", "Total"], table.Columns.Select(column => column.Name));
         Assert.Equal(42m, own.Value);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
+    public async Task Areas_and_squares_add_up_to_the_total(Source source)
+    {
+        await using var session = await OpenAsync(source);
+        var total = (double)Read((await LoadAsync<NumberResult>(session, "orders", 60)).Value);
+
+        var areas = await LoadAsync<ChartResult>(session, "areas", 60);
+        var days = await LoadAsync<ChartResult>(session, "days", 60);
+        var pairs = await LoadAsync<ChartResult>(session, "pairs", 60);
+
+        Assert.Equal(total, areas.Series.Sum(series => series.Values.Sum()));
+        Assert.Equal((60, DateUnit.Day), (days.Labels.Count, days.Unit));
+        Assert.Equal(total, days.Series.Single().Values.Sum());
+        Assert.Equal(4, pairs.Labels.Count);
+        Assert.Equal(total, pairs.Series.Sum(series => series.Values.Sum()));
+        Assert.Null(pairs.Unit);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
+    public async Task Goal_note_and_feed_reach_the_browser(Source source)
+    {
+        await using var session = await OpenAsync(source);
+        var widgets = (await session.Engine.DashboardAsync(session.Context, "overview")).Widgets.ToDictionary(widget => widget.Name);
+
+        var own = await LoadAsync<NumberResult>(session, "own");
+        var feed = await LoadAsync<TableResult>(session, "latest");
+
+        Assert.Equal(50m, Read(own.Goal));
+        Assert.Null((await LoadAsync<NumberResult>(session, "orders")).Goal);
+        Assert.Equal(("target", "orders"), (widgets["own"].Icon, widgets["own"].Links!.Single().Address));
+        Assert.Equal(("One.\n\nTwo.", false), (widgets["hello"].Text, widgets["hello"].HasPeriod));
+        Assert.Equal(["PlacedAt", "Total"], feed.Columns.Select(column => column.Name));
+        Assert.Equal(4, feed.Rows.Count);
+        var times = feed.Rows.Select(row => DateTime.Parse(row.Values["PlacedAt"]!.ToString()!, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        Assert.Equal(times.OrderDescending(), times);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
+    public async Task Activity_shows_only_what_the_user_may_read(Source source)
+    {
+        await using var session = await OpenAsync(source, "Editor");
+        var view = await session.ViewAsync("customers");
+        var name = Guid.NewGuid().ToString("N");
+        var values = new { Name = name, Email = $"{name}@example.com", Country = "ZA" };
+        var key = await session.Engine.SaveAsync(session.Context, view, null, new() { Values = System.Text.Json.JsonSerializer.SerializeToElement(values).EnumerateObject().ToDictionary(item => item.Name, item => item.Value) });
+
+        var changes = await LoadAsync<IReadOnlyList<ActivityEntry>>(session, "changes");
+        var newest = changes.First(change => change.Resource == "customers");
+
+        Assert.InRange(changes.Count, 1, 3);
+        Assert.Equal((key, name, HistoryKind.Created), (newest.Key, newest.Title, newest.Kind));
+        Assert.Equal(changes.OrderByDescending(change => change.At).Select(change => change.At), changes.Select(change => change.At));
+    }
+
+    [Fact]
+    public async Task Wrong_widgets_are_refused_with_a_reason()
+    {
+        await CheckAsync<AreaByValue>("shows areas over time");
+        await CheckAsync<GoalOfChart>("only a number has one");
+        await CheckAsync<HalfPairs>("a square per day");
+
+        async Task CheckAsync<T>(string reason) where T : Dashboard, new()
+        {
+            var error = await Assert.ThrowsAsync<KalvatoConfigurationException>(() => Session.OpenAsync(databases, Source.PostgresEf, panel => panel.AddResource<Orders>().AddDashboard<T>()));
+            Assert.Contains(reason, error.Message, StringComparison.Ordinal);
+        }
     }
 
     [Theory, MemberData(nameof(Sources))]

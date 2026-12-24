@@ -59,7 +59,7 @@ export function monthOf(day: Date) {
   return { first, next, previous: plus(first, -1), days, title: dates({ month: 'long', year: 'numeric' }).format(first) }
 }
 
-function firstWeekday() {
+export function firstWeekday() {
   const place = new Intl.Locale(locale()).maximize() as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }
   return ((place.getWeekInfo?.() ?? place.weekInfo)?.firstDay ?? 1) % 7
 }

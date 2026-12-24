@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { ChartData, Widget } from '../api'
-import { formatNumber, formatStep } from '../lib/format'
+import { firstWeekday, formatDay, formatNumber, formatStep } from '../lib/format'
 import { cx, t } from '../lib/text'
 
 export type Money = Pick<Widget, 'currency' | 'decimals'>
@@ -59,12 +59,14 @@ const edge = { top: 8, bottom: 24, end: 12 }
 export function TimeChart({ data, widget }: { data: ChartData; widget: Widget }) {
   const [ref, width] = useWidth()
   const [active, setActive] = useState<number>()
-  const isBar = widget.kind === 'bar'
   const { labels, series, unit } = data
+  const isBar = widget.kind === 'bar'
+  const isArea = widget.kind === 'area' && series.length > 1
+  const isSum = isBar || isArea
   const count = labels.length
   const sums = labels.map((_, index) => series.reduce((sum, item) => sum + Math.max(0, item.values[index]), 0))
   const all = series.flatMap((item) => item.values)
-  const axis = ticks(Math.min(0, ...all), isBar ? Math.max(0, ...sums) : Math.max(0, ...all))
+  const axis = ticks(Math.min(0, ...all), isSum ? Math.max(0, ...sums) : Math.max(0, ...all))
   const names = axis.map((tick) => showShort(tick, widget))
   const start = Math.max(...names.map((name) => name.length)) * 6.6 + 12
   const [low, high] = [axis[0], axis[axis.length - 1]]
@@ -115,9 +117,9 @@ export function TimeChart({ data, widget }: { data: ChartData; widget: Widget })
               <text key={label} x={x(index)} y={height - 6} textAnchor={isBar || (index > 0 && index < count - 1) ? 'middle' : index ? 'end' : 'start'} className="fill-muted text-[11px]">{formatStep(label, unit)}</text>
             ))}
             {active !== undefined && !isBar && <line x1={x(active)} x2={x(active)} y1={edge.top} y2={height - edge.bottom} stroke="var(--kv-control)" />}
-            {isBar ? <Columns data={data} active={active} x={x} y={y} size={Math.min(24, Math.max(1, slot - 2))} /> : series.map((item, index) => (
+            {isBar ? <Columns data={data} active={active} x={x} y={y} size={Math.min(24, Math.max(1, slot - 2))} /> : isArea ? <Areas data={data} active={active} x={x} y={y} /> : series.map((item, index) => (
               <g key={index}>
-                {series.length === 1 && low === 0 && <path d={`${path(item.values)}L${x(count - 1)},${y(0)}L${x(0)},${y(0)}Z`} fill={color(0, 1)} fillOpacity={0.08} />}
+                {series.length === 1 && low === 0 && count > 1 && <path d={`${path(item.values)}L${x(count - 1)},${y(0)}L${x(0)},${y(0)}Z`} fill={color(0, 1)} fillOpacity={widget.kind === 'area' ? 0.22 : 0.08} />}
                 <path d={path(item.values)} fill="none" stroke={color(index, series.length)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
                 {(active !== undefined || count === 1) && <circle cx={x(active ?? 0)} cy={y(item.values[active ?? 0])} r={4} fill={color(index, series.length)} stroke="var(--kv-surface)" strokeWidth={2} />}
               </g>
@@ -129,7 +131,7 @@ export function TimeChart({ data, widget }: { data: ChartData; widget: Widget })
             {series.map((item, index) => (series.length < 4 || item.values[active] !== 0) && (
               <Line key={index} mark={series.length > 1 && <Key index={index} count={series.length} />} name={series.length > 1 ? nameOf(item.name) : undefined} value={showNumber(item.values[active], widget)} />
             ))}
-            {isBar && series.length > 1 && <Line name={t('Total')} value={showNumber(sums[active], widget)} />}
+            {isSum && series.length > 1 && <Line name={t('Total')} value={showNumber(sums[active], widget)} />}
           </Tip>
         )}
       </div>
@@ -166,6 +168,81 @@ function Columns({ data: { labels, series }, active, x, y, size }: { data: Chart
       </g>
     )
   })
+}
+
+/** Filled lines on top of each other. A thin gap in the color of the page keeps them apart. */
+function Areas({ data: { labels, series }, active, x, y }: { data: ChartData; active?: number; x: (index: number) => number; y: (value: number) => number }) {
+  const edges = series.reduce<number[][]>((list, item) => [...list, item.values.map((value, index) => list[list.length - 1][index] + Math.max(0, value))], [labels.map(() => 0)])
+  const line = (values: number[]) => values.map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`)
+  return (
+    <>
+      {series.map((_, index) => (
+        <path key={index} d={`M${[...line(edges[index + 1]), ...line(edges[index]).reverse()].join('L')}Z`} fill={color(index, series.length)} fillOpacity={0.75} stroke="var(--kv-surface)" strokeWidth={1.5} strokeLinejoin="round" />
+      ))}
+      {active !== undefined && series.map((item, index) => item.values[active] > 0 && (
+        <circle key={index} cx={x(active)} cy={y(edges[index + 1][active])} r={4} fill={color(index, series.length)} stroke="var(--kv-surface)" strokeWidth={2} />
+      ))}
+    </>
+  )
+}
+
+/** One color from light to dark. Nothing has a gray square, so it stays apart from a little. */
+const shade = (value: number, most: number) =>
+  value <= 0 ? 'var(--kv-hover)' : `color-mix(in oklab, var(--kv-accent) ${[25, 45, 70, 100][Math.min(3, Math.floor((value / most) * 4))]}%, var(--kv-surface))`
+
+/** A square for each day, or for each pair of values. */
+export function Heatmap({ data, widget }: { data: ChartData; widget: Widget }) {
+  const [active, setActive] = useState<string>()
+  const { labels, series, unit } = data
+  const most = Math.max(...series.flatMap((item) => item.values)) || 1
+  const square = (name: string, value: number) => ({
+    style: { background: shade(value, most) },
+    title: `${name}: ${showNumber(value, widget)}`,
+    onPointerEnter: () => setActive(`${name}: ${showNumber(value, widget)}`),
+  })
+  const isTime = !!unit
+  const first = isTime ? (new Date(labels[0] + 'T00:00:00').getDay() - firstWeekday() + 7) % 7 : 0
+  const months = labels.map((label, index) => ({ label, column: Math.floor((first + index) / 7) + 2 })).filter(({ label }) => label.endsWith('-01'))
+  const weekday = (row: number) => formatDay(new Date(2026, 1, 1 + ((firstWeekday() + row) % 7)), { weekday: 'short' })
+  return (
+    <div onPointerLeave={() => setActive(undefined)}>
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={widget.title}>
+        {isTime ? (
+          <div role="img" aria-label={widget.title} className="grid w-max gap-[3px] text-[11px] text-muted" style={{ gridTemplateRows: 'auto repeat(7, 0.875rem)', gridAutoColumns: '0.875rem', gridTemplateColumns: 'auto' }}>
+            {months.map(({ label, column }) => <span key={label} className="w-0 whitespace-nowrap" style={{ gridRow: 1, gridColumn: column }}>{formatDay(new Date(label + 'T00:00:00'), { month: 'short' })}</span>)}
+            {[0, 2, 4, 6].map((row) => <span key={row} className="pe-1.5 leading-3.5" style={{ gridRow: row + 2, gridColumn: 1 }}>{weekday(row)}</span>)}
+            {labels.map((label, index) => (
+              <span key={label} className="rounded-[3px]" {...square(formatStep(label, unit, true), series[0].values[index])} style={{ background: shade(series[0].values[index], most), gridRow: ((first + index) % 7) + 2, gridColumn: Math.floor((first + index) / 7) + 2 }} />
+            ))}
+          </div>
+        ) : (
+          <table className="w-full border-separate border-spacing-[3px] text-xs">
+            <thead><tr><td />{series.map((item, index) => <th key={index} scope="col" className="px-1 pb-1 text-center font-normal text-muted">{nameOf(item.name)}</th>)}</tr></thead>
+            <tbody>
+              {labels.map((label, index) => (
+                <tr key={label}>
+                  <th scope="row" className="max-w-32 truncate pe-2 text-start font-normal">{t(label)}</th>
+                  {series.map((item, place) => (
+                    <td key={place} className="h-8 rounded-[3px] p-0 text-center" {...square(`${t(label)}, ${nameOf(item.name)}`, item.values[index])}>
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-ink tabular-nums">{showShort(item.values[index], widget)}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div className="mt-3 flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted">
+        <span className="text-ink">{active}</span>
+        <span aria-hidden className="flex items-center gap-[3px]">
+          <span className="me-1">0</span>
+          {[0, 0.1, 0.3, 0.6, 1].map((part) => <span key={part} className="size-3 rounded-[3px]" style={{ background: shade(part * most, most) }} />)}
+          <span className="ms-1">{showShort(most, widget)}</span>
+        </span>
+      </div>
+    </div>
+  )
 }
 
 /** Horizontal bars, so long names stay readable. */
