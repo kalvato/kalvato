@@ -15,3 +15,6 @@ Thumbs.db
 kalvato-files/
 ui/test-results/
 ui/playwright-report/
+website/.samples/
+website/.vitepress/dist/
+website/.vitepress/cache/

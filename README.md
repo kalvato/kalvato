@@ -293,6 +293,17 @@ Start a database for the sample with `docker compose up -d`. Then start the samp
 dotnet run --project samples/Kalvato.Sample.Shop
 ```
 
+With `--Demo=true`, the sample becomes a public demo: every visitor gets a shop with its own database and files, and it is deleted when nobody uses it. [Demo.cs](samples/Kalvato.Sample.Shop/Demo.cs) needs PostgreSQL, and a user who may create databases.
+
+The documentation site is in [website](website). `npm run samples` compiles every example in it, and `npm run dev` shows the site:
+
+```sh
+cd website
+npm ci
+npm run samples
+npm run dev
+```
+
 ## License
 
 MIT
