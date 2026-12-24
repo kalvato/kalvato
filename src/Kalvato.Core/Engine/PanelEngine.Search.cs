@@ -126,7 +126,7 @@ public sealed partial class PanelEngine
             await FindAsync(Filter.Where(title.Text, FilterOperator.StartsWith, text));
         }
 
-        if (hits.Count < HitsPerResource && Search(text, searched) is { } anywhere)
+        if (hits.Count < HitsPerResource && Search(text, searched, resource) is { } anywhere)
         {
             await FindAsync(anywhere);
         }

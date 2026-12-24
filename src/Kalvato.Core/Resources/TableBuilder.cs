@@ -114,14 +114,18 @@ public sealed class ColumnBuilder<T> : TableBuilder<T> where T : class
     public ColumnBuilder<T> Sortable() => Stored("sorted", column => column.IsSortable = true);
 
     /// <summary>Makes the search box look in this column.</summary>
-    public ColumnBuilder<T> Searchable()
+    /// <param name="fromStart">
+    /// Finds only texts that start with the search text. Use it on very large tables, for example for an order number: the database can then use
+    /// an index, while a search inside of texts reads every row.
+    /// </param>
+    public ColumnBuilder<T> Searchable(bool fromStart = false)
     {
         if (_column.Path?.Property is not { } property || (property.Type != typeof(string) && !Defaults.IsWholeNumber(property.Type)))
         {
             throw new KalvatoConfigurationException($"Only text and whole numbers can be searched, not '{_column.Name}'.");
         }
 
-        return Set(column => column.IsSearchable = true);
+        return Set(column => (column.IsSearchable, column.SearchesStart) = (true, fromStart && property.Type == typeof(string)));
     }
 
     /// <summary>Starts hidden. The user can turn the column on.</summary>

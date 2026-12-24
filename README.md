@@ -114,6 +114,26 @@ Ctrl+K, or Cmd+K on a Mac, finds records, pages and actions from anywhere. It lo
 
 The single keys can be turned off in the user menu.
 
+### Large tables
+
+Lists stay fast on large tables when the columns that people sort by have an index. With one million orders on an ordinary computer, a list sorted by an indexed column came back in 0.14 to 0.29 seconds, on PostgreSQL and SQL Server. Kalvato stops counting at 100,000 records and shows an estimate.
+
+A search for text anywhere inside a column reads every row, which took between 0.6 and 7 seconds in the same test. For such a table, search only from the start of a text, and leave out columns of linked records:
+
+```csharp
+t.Column(o => o.Number).Searchable(fromStart: true)
+```
+
+SQL Server then uses the normal index of the column. PostgreSQL needs this one:
+
+```sql
+create extension if not exists pg_trgm;
+create index on orders using gin (lower(number) gin_trgm_ops);   -- with EF Core
+create index on orders using gin (number gin_trgm_ops);          -- without EF Core
+```
+
+The search then took less than 0.1 seconds.
+
 ### Live updates
 
 An open list, record or dashboard shows new data on its own when somebody else changes something. A form that is being filled in stays as it is. Changes made on the same server show up at once, and changes from another server, or from your own code with `UseKalvatoHistory`, after about two seconds. The server only says which resources changed, and only names those that the user may open. A hidden browser tab is not connected.

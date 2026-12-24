@@ -159,7 +159,7 @@ public sealed partial class PanelEngine
     private const int MaxAnswerRows = 100;
 
     /// <summary>The most different values that a question may group by. Beyond this, a chart says nothing and the database works for nothing.</summary>
-    private const int MaxGroups = 2000;
+    internal int MaxGroups { get; set; } = 2000;
 
     private const int MaxQuestions = 100;
 

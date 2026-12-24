@@ -71,6 +71,33 @@ public sealed class QuestionTests(Databases databases)
     }
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task The_largest_groups_are_found_among_very_many(Source source)
+    {
+        await using var shop = await OpenShopAsync(source);
+        var question = new QuestionRequest { Resource = "orders", Show = AnswerKind.Bar, Measure = AggregateFunction.Sum, Of = "Total", GroupBy = "Customer.Name", Limit = 3 };
+        var all = (ChartResult)(await AskAsync(shop, question)).Data;
+        shop.Engine.MaxGroups = 5;
+        var few = (ChartResult)(await AskAsync(shop, question)).Data;
+        Assert.Equal(all.Labels, few.Labels);
+        Assert.Equal(all.Series[0].Values, few.Series[0].Values, (left, right) => Math.Abs(left - right) < 0.01);
+
+        // Two values at once cannot be cut off without telling something wrong. An average has no rest, and customers without a limit come last.
+        await Assert.ThrowsAsync<KalvatoException>(() => AskAsync(shop, question with { SplitBy = "Status" }));
+        var limits = (ChartResult)(await shop.Engine.AnswerAsync(shop.As("Finance"), new() { Resource = "customers", Show = AnswerKind.Bar, Measure = AggregateFunction.Average, Of = "CreditLimit", GroupBy = "Name", Limit = 3 })).Data;
+        var customers = await shop.Services.GetRequiredService<ShopDb>().Customers.AsNoTracking().Where(c => c.CreditLimit != null).ToListAsync(Stop);
+        Assert.Equal(customers.GroupBy(c => c.Name).Select(g => (double)g.Average(c => c.CreditLimit!.Value)).OrderDescending().Take(3), limits.Series[0].Values, (left, right) => Math.Abs(left - right) < 0.01);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
+    public async Task Search_from_the_start_finds_only_the_start(Source source)
+    {
+        await using var session = await Session.OpenAsync(databases, source, panel => panel.AddResource<NumberedOrders>());
+        Assert.Equal("SO-1023", Assert.Single((await session.ListAsync("orders", new() { Search = " so-1023 " })).Rows).Title);
+        Assert.Empty((await session.ListAsync("orders", new() { Search = "1023" })).Rows);
+        Assert.NotEmpty((await session.ListAsync("orders", new() { Search = "before call" })).Rows);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task A_field_that_the_user_cannot_read_is_never_used(Source source)
     {
         await using var shop = await OpenShopAsync(source);
@@ -299,6 +326,11 @@ public sealed class QuestionTests(Databases databases)
     {
         using var file = typeof(QuestionTests).Assembly.GetManifestResourceStream("questions.json")!;
         return [.. JsonNode.Parse(file)!.AsArray().Select(item => (item!["ask"]!.GetValue<string>(), item["expect"]!.AsObject()))];
+    }
+
+    private sealed class NumberedOrders : Resource<Order>
+    {
+        public override void Configure(ResourceBuilder<Order> r) => r.Title(o => o.Number).Table(t => t.Column(o => o.Number).Searchable(fromStart: true).Column(o => o.Notes).Searchable());
     }
 
     private sealed class HiddenCustomers : Resource<Customer>

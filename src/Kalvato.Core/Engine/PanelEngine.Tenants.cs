@@ -26,7 +26,7 @@ public sealed partial class PanelEngine
         }
 
         var title = DataPath.Resolve(tenants.Entity, tenants.TitlePath);
-        return await FindTenantsAsync(context, string.IsNullOrWhiteSpace(search) ? null : Search(search, [title]), 50);
+        return await FindTenantsAsync(context, string.IsNullOrWhiteSpace(search) ? null : Search(search, [title], null), 50);
     }
 
     /// <summary>

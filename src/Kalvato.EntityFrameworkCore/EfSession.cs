@@ -106,8 +106,16 @@ internal sealed class EfSession(DbContext context) : IDataSession
         var select = Expression.Lambda(Expression.NewArrayInit(typeof(object), values), group);
         if (query.Take is { } most)
         {
-            var order = Expression.Lambda(Total(group, query.Entity, aggregates[0]), group);
-            grouped = Call(grouped, nameof(Queryable.OrderByDescending), [group.Type, order.ReturnType], Expression.Quote(order));
+            // PostgreSQL would put groups without a value first.
+            var total = Total(group, query.Entity, aggregates[0]);
+            var order = Expression.Lambda(total, group);
+            var isEmpty = Expression.Lambda(total.Type.IsValueType && Nullable.GetUnderlyingType(total.Type) is null ? Expression.Constant(false) : Expression.Equal(total, Expression.Constant(null, total.Type)), group);
+            if (isEmpty.Body is not ConstantExpression)
+            {
+                grouped = Call(grouped, nameof(Queryable.OrderBy), [group.Type, typeof(bool)], Expression.Quote(isEmpty));
+            }
+
+            grouped = Call(grouped, isEmpty.Body is ConstantExpression ? nameof(Queryable.OrderByDescending) : nameof(Queryable.ThenByDescending), [group.Type, order.ReturnType], Expression.Quote(order));
             grouped = Call(grouped, nameof(Queryable.Take), [group.Type], Expression.Constant(most));
         }
 

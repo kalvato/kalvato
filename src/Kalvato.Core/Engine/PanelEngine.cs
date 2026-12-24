@@ -221,7 +221,7 @@ public sealed partial class PanelEngine(Panel panel)
                 }
             }
 
-            filter = Filter.All(filter, Search(search, searched));
+            filter = Filter.All(filter, Search(search, searched, target));
         }
 
         var query = new EntityQuery(entity)
@@ -343,7 +343,7 @@ public sealed partial class PanelEngine(Panel panel)
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
-            filters.Add(Search(request.Search, [.. columns.Where(column => column.IsSearchable).Select(column => column.Path!)]));
+            filters.Add(Search(request.Search, [.. columns.Where(column => column.IsSearchable).Select(column => column.Path!)], resource));
         }
 
         foreach (var (name, value) in request.Filters ?? new Dictionary<string, JsonElement>())
@@ -398,8 +398,16 @@ public sealed partial class PanelEngine(Panel panel)
         return new EntityQuery(resource.Entity) { Filter = Filter.All(filters), Sort = [.. sort.DistinctBy(item => item.Path)], Via = view.Via };
     }
 
-    private static Filter? Search(string text, IReadOnlyList<DataPath> paths)
+    private static Filter? Search(string text, IReadOnlyList<DataPath> paths, ResourceDefinition? resource)
     {
+        // An index can find the start of a text. For anything else, the database has to read every row.
+        var starts = paths.Where(path => resource?.Table.Columns.Any(column => column.SearchesStart && column.Name == path.Text) == true).ToList();
+        if (starts.Count > 0)
+        {
+            var others = paths.Except(starts).ToList();
+            return Filter.Any(starts.Select(path => Filter.Where(path.Text, FilterOperator.StartsWith, text.Trim())).Append(others.Count == 0 ? null : Search(text, others, null)));
+        }
+
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(8);
         return Filter.All(words.Select(word => Filter.Any(paths.Select(path =>
             path.Type == typeof(string) ? Filter.Where(path.Text, FilterOperator.Contains, word)

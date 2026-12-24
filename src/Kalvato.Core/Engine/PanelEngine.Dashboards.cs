@@ -199,9 +199,17 @@ public sealed partial class PanelEngine
         if (query.GroupPath is { } groupPath)
         {
             var group = DataPath.Resolve(entity, groupPath);
-            var rows = await MeasureAsync(context, resource, where, [new(groupPath), .. query.SeriesPath is null ? [] : new[] { new Grouping(query.SeriesPath) }], query.Measure, query.MaxGroups);
-            var bars = Top(rows, 0, query.Limit + (query.KeepsLimit && rows.Select(row => row[0]).Distinct().Count() > query.Limit ? 1 : 0), query.Measure.Function, group, keepOrder: Choice.For(group.Property!) is not null || Defaults.IsNumber(group.Type) || group.Type == typeof(bool));
-            return Pivot(entity, query, rows, bars.Labels, row => bars.Find(row[0]), null) with { HasOther = bars.HasOther };
+            var rows = await MeasureAsync(context, resource, where, [new(groupPath), .. query.SeriesPath is null ? [] : new[] { new Grouping(query.SeriesPath) }], query.Measure, query.MaxGroups, query.SeriesPath is null);
+            var bars = Top(rows, 0, query.Limit + (query.KeepsLimit && query.Measure.Function is (AggregateFunction.Sum or AggregateFunction.Count) && rows.Select(row => row[0]).Distinct().Count() > query.Limit ? 1 : 0), query.Measure.Function, group, keepOrder: Choice.For(group.Property!) is not null || Defaults.IsNumber(group.Type) || group.Type == typeof(bool));
+            var chart = Pivot(entity, query, rows, bars.Labels, row => bars.Find(row[0]), null) with { HasOther = bars.HasOther };
+            if (rows.Count > query.MaxGroups && bars.HasOther)
+            {
+                // Only the largest groups came back. What is missing belongs to the last bar.
+                var all = await MeasureAsync(context, resource, where, [], query.Measure);
+                chart = chart with { Series = [chart.Series[0] with { Values = [.. chart.Series[0].Values.SkipLast(1), Number(all[0][0]) - chart.Series[0].Values.SkipLast(1).Sum()] }] };
+            }
+
+            return chart;
         }
 
         var (from, to) = period!.Value;
@@ -263,7 +271,7 @@ public sealed partial class PanelEngine
     }
 
     /// <summary>Runs a total with every rule that hides records from this user.</summary>
-    private async Task<IReadOnlyList<object?[]>> MeasureAsync(KalvatoContext context, ResourceDefinition resource, Filter? condition, IReadOnlyList<Grouping> groups, Aggregate measure, int? most = null)
+    private async Task<IReadOnlyList<object?[]>> MeasureAsync(KalvatoContext context, ResourceDefinition resource, Filter? condition, IReadOnlyList<Grouping> groups, Aggregate measure, int? most = null, bool keepsLargest = false)
     {
         await RequireAsync(context, resource, Ability.View);
         if (!await AllVisibleAsync(context, resource.Entity, groups.Select(group => group.Path).Append(measure.Path!).Where(path => path is not null)))
@@ -278,7 +286,7 @@ public sealed partial class PanelEngine
 
         var query = new EntityQuery(resource.Entity) { Filter = Filter.All(Scope(context, resource), condition), Take = groups.Count == 0 || most is null ? null : most + 1 };
         var rows = await RunAsync(context, resource, false, session => session.AggregateAsync(query, groups, [measure], context.CancellationToken));
-        return rows.Count > most ? throw KalvatoException.Invalid("There are too many different values for a chart. Pick another value, or show the records in a table.") : rows;
+        return rows.Count > most && !keepsLargest ? throw KalvatoException.Invalid("There are too many different values for a chart. Pick another value, or show the records in a table.") : rows;
     }
 
     /// <summary>The records of some days. The last day counts as a whole.</summary>

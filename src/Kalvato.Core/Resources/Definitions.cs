@@ -353,6 +353,9 @@ public sealed class ColumnDefinition
     /// <summary>True when the search box looks in this column.</summary>
     public bool IsSearchable { get; internal set; }
 
+    /// <summary>True when the search only finds texts that start with the search text.</summary>
+    public bool SearchesStart { get; internal set; }
+
     /// <summary>True when the column starts hidden and the user can turn it on.</summary>
     public bool IsHidden { get; internal set; }
 
