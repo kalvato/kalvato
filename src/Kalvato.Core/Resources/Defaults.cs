@@ -1,4 +1,5 @@
 using Kalvato.Data;
+using Kalvato.Forms;
 
 namespace Kalvato.Resources;
 
@@ -91,9 +92,42 @@ internal static class Defaults
             AddColumns(resource);
         }
 
+        if (resource.Form.Fields.Count == 0)
+        {
+            FormDefaults.Fill(resource.Form);
+        }
+
+        foreach (var field in resource.Form.Fields)
+        {
+            if (field.Navigation is { Kind: NavigationKind.Collection } && field.Kind != FieldKind.Repeater)
+            {
+                throw new KalvatoConfigurationException($"'{field.Name}' on the form of {entity.Name} is a one-to-many link. Use form.Repeater to edit its records.");
+            }
+
+            if (field.Items?.Fields.Exists(item => item.HoldsMany) == true)
+            {
+                throw new KalvatoConfigurationException($"The repeater '{field.Name}' holds another list. Give {field.Navigation!.Target.Name} its own resource instead.");
+            }
+
+            if (field.Items is { Fields.Count: 0 })
+            {
+                FormDefaults.Fill(field.Items);
+            }
+        }
+
         if (resource.Entries.Count == 0)
         {
             AddEntries(resource);
+        }
+
+        foreach (var column in table.Columns.Concat(resource.Entries))
+        {
+            MatchField(resource, column);
+        }
+
+        foreach (var action in resource.Actions.Where(action => action.Form is { Fields.Count: 0 }))
+        {
+            FormDefaults.Fill(action.Form!);
         }
 
         if (table.DefaultSort.Count == 0 && entity.Key.Count > 0)
@@ -101,6 +135,37 @@ internal static class Defaults
             var created = entity.Properties.FirstOrDefault(p => IsDate(p.Type) && p.IsIndexed && p.Name.StartsWith("Created", StringComparison.OrdinalIgnoreCase));
             table.DefaultSort.Add(new(created?.Name ?? entity.Key[0], Descending: true));
         }
+    }
+
+    /// <summary>A value that is entered as Markdown or uploaded as a file should also be shown that way.</summary>
+    private static void MatchField(ResourceDefinition resource, ColumnDefinition column)
+    {
+        if (column.Path is not { Navigations.Count: 0 } || resource.Form.Find(column.Name) is not { } field)
+        {
+            return;
+        }
+
+        if (column.Kind is DisplayKind.Text or DisplayKind.Json)
+        {
+            column.Kind = field.Kind switch
+            {
+                FieldKind.RichText => DisplayKind.RichText,
+                FieldKind.Markdown => DisplayKind.Markdown,
+                FieldKind.Tags => DisplayKind.Tags,
+                FieldKind.KeyValue => DisplayKind.KeyValue,
+                FieldKind.File => DisplayKind.File,
+                FieldKind.Image => DisplayKind.Image,
+                FieldKind.Color => DisplayKind.Color,
+                _ => column.Kind,
+            };
+        }
+
+        if (field.Kind == FieldKind.Money && column.Kind == DisplayKind.Number)
+        {
+            (column.Kind, column.Currency) = (DisplayKind.Money, field.Currency);
+        }
+
+        column.Choices ??= field.Choices;
     }
 
     private static void AddEntries(ResourceDefinition resource)
@@ -114,6 +179,7 @@ internal static class Defaults
         foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             // A column that was already set up knows best how its value looks.
+            resource.ViewLayout.Children.Add(new LayoutNode { Kind = LayoutKind.Field, Field = path });
             resource.Entries.Add(resource.Table.Columns.Find(column => column.Name == path) ?? Column(resource, DataPath.Resolve(entity, path)));
         }
     }

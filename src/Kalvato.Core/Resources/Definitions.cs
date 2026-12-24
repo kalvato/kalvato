@@ -1,4 +1,6 @@
+using Kalvato.Actions;
 using Kalvato.Data;
+using Kalvato.Forms;
 
 namespace Kalvato.Resources;
 
@@ -98,10 +100,15 @@ public delegate ValueTask<bool> AccessRule(KalvatoContext context);
 /// <summary>A condition on records that depends on who is asking.</summary>
 public delegate Filter? RecordRule(KalvatoContext context);
 
+internal delegate Task ChangeHook(FormState state, IDataSession session, string? key);
+
+/// <summary>Code that writes the records of a custom SELECT statement.</summary>
+internal sealed record WriteHandlers(Func<FormState, IDataSession, string?, Task<object>>? Create, ChangeHook? Update, ChangeHook? Delete);
+
 /// <summary>A resource after setup: one entity with its pages and rules.</summary>
 public sealed class ResourceDefinition
 {
-    internal ResourceDefinition(EntityModel entity, IDataProvider provider, string name)
+    internal ResourceDefinition(EntityModel entity, IDataProvider provider, string name, Type? type = null)
     {
         Entity = entity;
         Provider = provider;
@@ -109,6 +116,7 @@ public sealed class ResourceDefinition
         Label = Names.Label(entity.Name);
         PluralLabel = Names.Plural(Label);
         TitlePath = DefaultTitle(entity);
+        Form = new(entity, type == typeof(Row) ? null : type ?? entity.ClrType);
     }
 
     /// <summary>The name used in addresses, for example "orders".</summary>
@@ -147,7 +155,40 @@ public sealed class ResourceDefinition
     /// <summary>The values on the page of a record.</summary>
     public List<ColumnDefinition> Entries { get; } = [];
 
+    /// <summary>How the values on the page of a record are placed.</summary>
+    public LayoutNode ViewLayout { get; } = new() { Kind = LayoutKind.Grid, Columns = 3 };
+
+    /// <summary>The form for adding and changing records.</summary>
+    public FormDefinition Form { get; }
+
+    /// <summary>The buttons that run C# code.</summary>
+    public List<ActionDefinition> Actions { get; } = [];
+
+    /// <summary>True when the form opens beside the list.</summary>
+    public bool EditInPanel { get; internal set; }
+
+    /// <summary>True when the table holds one record.</summary>
+    public bool IsSingle { get; internal set; }
+
+    /// <summary>True when a record can be copied.</summary>
+    public bool CanDuplicate { get; internal set; }
+
+    /// <summary>The date or flag that marks a deleted record.</summary>
+    public PropertyModel? SoftDelete { get; internal set; }
+
     internal IDataProvider Provider { get; }
+
+    internal Dictionary<string, List<AccessRule>> EditRestrictions { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal List<Func<object, KalvatoContext, Task<IDictionary<string, string[]>?>>> Validators { get; } = [];
+
+    internal List<ChangeHook> BeforeSave { get; } = [];
+
+    internal List<ChangeHook> AfterSave { get; } = [];
+
+    internal List<ChangeHook> BeforeDelete { get; } = [];
+
+    internal WriteHandlers? Writer { get; set; }
 
     /// <summary>For a list on another page: the resource whose rules also apply.</summary>
     internal ResourceDefinition? Primary { get; init; }
@@ -235,6 +276,24 @@ public enum DisplayKind
 
     /// <summary>Structured data.</summary>
     Json,
+
+    /// <summary>Formatted text, stored as HTML.</summary>
+    RichText,
+
+    /// <summary>Formatted text, stored as Markdown.</summary>
+    Markdown,
+
+    /// <summary>A list of short texts.</summary>
+    Tags,
+
+    /// <summary>Names with values.</summary>
+    KeyValue,
+
+    /// <summary>An uploaded file.</summary>
+    File,
+
+    /// <summary>A display that a plugin registered in the browser.</summary>
+    Custom,
 }
 
 /// <summary>One column of a list.</summary>
@@ -281,6 +340,12 @@ public sealed class ColumnDefinition
 
     /// <summary>The totals under the column.</summary>
     public List<AggregateFunction> Totals { get; } = [];
+
+    /// <summary>True when the value can be changed in the list.</summary>
+    public bool IsEditable { get; internal set; }
+
+    /// <summary>The name of a display that a plugin registered in the browser.</summary>
+    public string? Component { get; internal set; }
 
     internal Func<RecordData, object?>? Compute { get; init; }
 

@@ -109,7 +109,7 @@ public sealed class Panel
         {
             var (provider, entity) = await FindSourceAsync(resource, models, services, cancellationToken);
             var name = resource.Name ?? Names.Slug(Names.Plural(resource.SourceQuery is null ? entity.Name : resource.EntityType.Name));
-            var definition = new ResourceDefinition(entity, provider, name);
+            var definition = new ResourceDefinition(entity, provider, name, resource.EntityType);
             resource.Apply(definition);
             definitions.Add(definition);
         }
@@ -200,7 +200,7 @@ public sealed class Panel
         foreach (var relation in definition.Relations)
         {
             var primary = Find(relation.Navigation.Target);
-            var related = new ResourceDefinition(relation.Navigation.Target, definition.Provider, primary?.Name ?? Names.Slug(relation.Navigation.Target.Name)) { Primary = primary };
+            var related = new ResourceDefinition(relation.Navigation.Target, definition.Provider, primary?.Name ?? Names.Slug(relation.Navigation.Target.Name), primary?.Form.Type) { Primary = primary };
             if (primary is not null)
             {
                 (related.Label, related.PluralLabel, related.TitlePath, related.Icon) = (primary.Label, primary.PluralLabel, primary.TitlePath, primary.Icon);
@@ -215,10 +215,38 @@ public sealed class Panel
                 related.Table.DefaultSort.AddRange(primary.Table.DefaultSort);
             }
 
+            if (primary is not null)
+            {
+                Inherit(related, primary);
+            }
+
             Defaults.Complete(related);
             related.Table.PageSize = Math.Min(related.Table.PageSize, 10);
             relation.Related = related;
             AddRestrictions(related);
+        }
+    }
+
+    /// <summary>A list on another page works like the resource itself, except where the page says otherwise.</summary>
+    private static void Inherit(ResourceDefinition related, ResourceDefinition primary)
+    {
+        if (related.Form.Fields.Count == 0)
+        {
+            related.Form.Fields.AddRange(primary.Form.Fields);
+            related.Form.Layout.Children.AddRange(primary.Form.Layout.Children);
+            related.Form.Layout.Columns = primary.Form.Layout.Columns;
+        }
+
+        related.Actions.AddRange(primary.Actions.Where(action => action.NeedsRecord && !related.Actions.Exists(item => item.Name == action.Name)));
+        related.SoftDelete ??= primary.SoftDelete;
+        related.Writer ??= primary.Writer;
+        related.Validators.InsertRange(0, primary.Validators);
+        related.BeforeSave.InsertRange(0, primary.BeforeSave);
+        related.AfterSave.InsertRange(0, primary.AfterSave);
+        related.BeforeDelete.InsertRange(0, primary.BeforeDelete);
+        foreach (var (name, rules) in primary.EditRestrictions)
+        {
+            related.EditRestrictions.TryAdd(name, rules);
         }
     }
 

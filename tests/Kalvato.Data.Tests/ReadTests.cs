@@ -27,7 +27,8 @@ public class ReadTests(Databases databases)
         Assert.Equal("SO-1200", first.Rows[0].Title);
         Assert.Equal("SO-1190", second.Rows[0].Title);
         Assert.True(first.HasMore);
-        Assert.Equal(new TotalCount(200, true), first.Total);
+        // Other tests in this database add orders of their own.
+        Assert.True(first.Total is { IsExact: true, Value: >= 200 });
         Assert.Empty(first.Rows.Select(row => row.Key).Intersect(second.Rows.Select(row => row.Key)));
     }
 

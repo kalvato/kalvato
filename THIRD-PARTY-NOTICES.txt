@@ -18,6 +18,35 @@ TanStack Query
   Copyright (c) 2021-present Tanner Linsley
   MIT License
 
+CodeMirror and Lezer
+  Copyright (C) 2018-2021 by Marijn Haverbeke and others
+  MIT License
+  @lezer/json: Copyright (C) 2020 by Marijn Haverbeke, Arun Srinivasan, and others
+
+ProseMirror, OrderedMap, rope-sequence, style-mod, crelt and w3c-keyname
+  Copyright (C) 2015-2020 by Marijn Haverbeke and others
+  MIT License
+
+@marijn/find-cluster-break
+  Copyright (C) 2024 by Marijn Haverbeke
+  MIT License
+
+Tiptap
+  Copyright (c) 2025, Tiptap GmbH
+  MIT License
+
+Floating UI
+  Copyright (c) 2021-present Floating UI contributors
+  MIT License
+
+fast-equals
+  Copyright (c) 2025 Tony Quetano
+  MIT License
+
+linkifyjs
+  Copyright (c) 2024 Nick Frasser
+  MIT License
+
 Lucide
   ISC License
 

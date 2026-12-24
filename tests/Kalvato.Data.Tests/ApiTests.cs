@@ -67,6 +67,65 @@ public sealed class ApiTests(Databases databases)
     }
 
     [Fact]
+    public async Task Upload_is_checked_saved_and_served_safely()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Kalvato", "1");
+        byte[] picture = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+        var fake = await UploadAsync(client, "page.png", "<script>alert(1)</script>"u8.ToArray());
+        var page = await UploadAsync(client, "page.html", "<p>"u8.ToArray());
+        var good = await UploadAsync(client, "My photo.png", picture);
+        var value = (await good.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("value").GetString();
+        var product = new Dictionary<string, object?>
+        {
+            ["Name"] = "With photo",
+            ["Sku"] = Guid.NewGuid().ToString("N")[..12],
+            ["Price"] = "5",
+            ["Stock"] = 1,
+            ["Category"] = "3",
+            ["Photo"] = value,
+        };
+        var key = (await PostAsync(client, "resources/products/records", new { values = product })).GetProperty("key").GetString();
+        var file = await client.GetAsync($"/admin/api/resources/products/records/{key}/files/Photo", TestContext.Current.CancellationToken);
+        product["Photo"] = "../../appsettings.json";
+        product["Sku"] = "other";
+        var forged = await client.PostAsJsonAsync("/admin/api/resources/products/records", new { values = product }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, fake.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, page.StatusCode);
+        Assert.Equal(picture, await file.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("image/png", file.Content.Headers.ContentType!.MediaType);
+        Assert.Contains("sandbox", file.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Contains("my-photo.png", file.Content.Headers.ContentDisposition!.ToString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, forged.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Hello **you**", "<strong>you</strong>", null)]
+    [InlineData("<script>alert(1)</script>", null, "<script")]
+    [InlineData("[x](javascript:alert(1))", null, "javascript:")]
+    public async Task Markdown_becomes_safe_html(string text, string? contains, string? without)
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Kalvato", "1");
+
+        var html = (await PostAsync(client, "markdown", new { text })).GetProperty("html").GetString()!;
+
+        Assert.Contains(contains ?? "", html);
+        Assert.True(without is null || !html.Contains(without, StringComparison.OrdinalIgnoreCase), html);
+    }
+
+    private static Task<HttpResponseMessage> UploadAsync(HttpClient client, string name, byte[] content)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/admin/api/resources/products/uploads?field=Photo") { Content = new ByteArrayContent(content) };
+        request.Headers.Add("X-File-Name", Uri.EscapeDataString(name));
+        return client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Request_from_another_site_is_refused()
     {
         await using var app = await StartAsync();
@@ -92,6 +151,7 @@ public sealed class ApiTests(Databases databases)
         builder.WebHost.UseTestServer();
         builder.Services.AddDbContext<ShopDb>(options => options.UseNpgsql(connection));
         builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<Files.IFileStore>(new Files.LocalFileStore(Path.Combine(Path.GetTempPath(), "kalvato-test-files")));
         builder.Services.AddKalvato(panel => panel.AddEntityFramework<ShopDb>().AddResource<Orders>().AddResource<Products>());
         var app = builder.Build();
         app.MapKalvato();

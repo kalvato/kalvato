@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Kalvato.Engine;
+using Kalvato.Resources;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -36,6 +37,9 @@ internal static class PanelApi
                 .Select(resource => new { resource.Name, Label = resource.PluralLabel, resource.Icon, resource.Group }),
         });
 
+        Map(api, "POST", "/markdown", panel, async request =>
+            new { html = request.Http.RequestServices.GetRequiredService<Files.IHtmlCleaner>().FromMarkdown((await request.ReadAsync<MarkdownRequest>()).Text ?? "") });
+
         // The same requests work on a resource and on the linked records of one record.
         foreach (var prefix in new[] { "/resources/{resource}", "/resources/{resource}/records/{parent}/relations/{relation}" })
         {
@@ -44,6 +48,30 @@ internal static class PanelApi
                 await request.Engine.ListAsync(request.Context, view, await request.ReadAsync<ListRequest>()));
             MapView(api, "GET", prefix + "/records/{key}", panel, async (request, view) =>
                 await request.Engine.GetAsync(request.Context, view, request.Route("key")));
+            MapView(api, "POST", prefix + "/form", panel, async (request, view) =>
+                await request.Engine.FormAsync(request.Context, view, await request.ReadAsync<FormRequest>()));
+            MapView(api, "POST", prefix + "/form/options", panel, async (request, view) =>
+                await request.Engine.FieldOptionsAsync(request.Context, view, await request.ReadAsync<FormRequest>()));
+            MapView(api, "POST", prefix + "/uploads", panel, FileApi.UploadAsync);
+            MapView(api, "GET", prefix + "/records/{key}/files/{field}", panel, FileApi.DownloadAsync);
+            MapView(api, "POST", prefix + "/records", panel, async (request, view) =>
+                new { key = await request.Engine.SaveAsync(request.Context, view, null, await request.ReadAsync<SaveRequest>()) });
+            MapView(api, "PUT", prefix + "/records/{key}", panel, async (request, view) =>
+                new { key = await request.Engine.SaveAsync(request.Context, view, request.Route("key"), await request.ReadAsync<SaveRequest>()) });
+            foreach (var ability in new[] { Ability.Delete, Ability.Restore, Ability.ForceDelete })
+            {
+                MapView(api, "POST", $"{prefix}/{JsonNamingPolicy.CamelCase.ConvertName(ability.ToString())}", panel, async (request, view) =>
+                    await request.Engine.ChangeAsync(request.Context, view, ability, await request.ReadAsync<BulkRequest>()));
+            }
+
+            MapView(api, "POST", prefix + "/actions/{action}", panel, async (request, view) =>
+                await request.Engine.RunActionAsync(request.Context, view, request.Route("action"), await request.ReadAsync<BulkRequest>()));
+            MapView(api, "POST", prefix + "/attach", panel, async (request, view) =>
+                await request.Engine.LinkAsync(request.Context, view, (await request.ReadAsync<BulkRequest>()).Keys ?? [], link: true));
+            MapView(api, "POST", prefix + "/detach", panel, async (request, view) =>
+                await request.Engine.LinkAsync(request.Context, view, (await request.ReadAsync<BulkRequest>()).Keys ?? [], link: false));
+            MapView(api, "POST", prefix + "/attach/options", panel, async (request, view) =>
+                await request.Engine.AttachOptionsAsync(request.Context, view, (await request.ReadAsync<OptionsRequest>()).Search));
             MapView(api, "POST", prefix + "/options/{navigation}", panel, async (request, view) =>
             {
                 var body = await request.ReadAsync<OptionsRequest>();
@@ -95,6 +123,8 @@ internal static class PanelApi
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "The request could not be read.");
         }
     });
+
+    private sealed record MarkdownRequest(string? Text);
 
     private sealed record OptionsRequest(string? Search, IReadOnlyList<string>? Keys);
 }

@@ -1,5 +1,6 @@
 using Kalvato;
 using Kalvato.AspNetCore;
+using Kalvato.Files;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
@@ -30,6 +31,11 @@ public static class KalvatoServiceCollectionExtensions
         services.AddAuthorization();
         services.TryAddSingleton<PanelRegistry>();
         services.TryAddScoped<IPolicyEvaluator, PolicyEvaluator>();
+        services.AddDataProtection();
+        services.TryAddSingleton<IUploadSigner, UploadSigner>();
+        services.TryAddSingleton<IHtmlCleaner, HtmlCleaner>();
+        services.TryAddSingleton<IFileStore>(provider =>
+            new LocalFileStore(Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "kalvato-files")));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, PanelStartupCheck>());
         return services;
     }

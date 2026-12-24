@@ -41,6 +41,7 @@ export function formatTime(value: string) {
 export function formatValue(value: Value, column: Shape): string {
   if (value === null || value === undefined || value === '') return ''
   if (Array.isArray(value)) return value.map((item) => formatValue(item, column)).join(', ')
+  if (typeof value === 'object') return JSON.stringify(value)
   const choice = column.choices?.find((item) => String(item.value) === String(value))
   if (choice) return choice.label
   if (typeof value === 'boolean') return value ? t('Yes') : t('No')

@@ -28,7 +28,7 @@ export function FilterBar({ schema, source, state, change }: {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="contents">
       {schema.filters.map((filter) => (
         <FilterButton key={filter.name} filter={filter} source={source} value={state.filters[filter.name]} set={(value) => set(filter.name, value)} />
       ))}

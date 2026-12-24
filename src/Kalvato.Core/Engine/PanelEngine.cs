@@ -151,7 +151,7 @@ public sealed partial class PanelEngine(Panel panel)
         var resource = view.Resource;
         var columns = await VisibleAsync(context, resource, resource.Entries);
         var reader = await ReaderAsync(context, resource, columns);
-        var row = await FindAsync(context, view, key, reader.Paths);
+        var row = await FindAsync(context, view, key, reader.Paths, await CanSeeTrashAsync(context, resource) ? Trash.Both : Trash.Hide);
         return reader.Read(row);
     }
 
@@ -161,8 +161,9 @@ public sealed partial class PanelEngine(Panel panel)
     /// <param name="navigation">The link that is being set.</param>
     /// <param name="search">Text to look for.</param>
     /// <param name="keys">Returns only these records, to show the names of picked values.</param>
+    /// <param name="where">A further condition on the records.</param>
     public async Task<IReadOnlyList<OptionResult>> OptionsAsync(
-        KalvatoContext context, ResourceDefinition resource, NavigationModel navigation, string? search, IReadOnlyList<string>? keys = null)
+        KalvatoContext context, ResourceDefinition resource, NavigationModel navigation, string? search, IReadOnlyList<string>? keys = null, Filter? where = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(resource);
@@ -181,7 +182,8 @@ public sealed partial class PanelEngine(Panel panel)
             title = DataPath.Resolve(entity, entity.Key[0]);
         }
 
-        Filter? filter = target is null ? null : Scope(context, target);
+        // A picked record that was deleted since then still needs its name.
+        var filter = Filter.All(target is null ? null : Scope(context, target, keys is null ? Trash.Hide : Trash.Both), where);
         if (keys is not null)
         {
             var wanted = keys.Select(key => ValueCodec.ReadKey(entity, key)).OfType<IReadOnlyList<object>>().Select(key => KeyFilter(entity, key)).ToList();
@@ -216,24 +218,32 @@ public sealed partial class PanelEngine(Panel panel)
         Filter.All(entity.Key.Zip(key, (name, value) => Filter.Where(name, FilterOperator.Equal, value)))!;
 
     /// <summary>The conditions that hide records from this user, wherever they are read.</summary>
-    internal Filter? Scope(KalvatoContext context, ResourceDefinition resource) => Filter.All(
+    internal Filter? Scope(KalvatoContext context, ResourceDefinition resource, Trash trash = Trash.Hide) =>
+        Filter.All(TrashFilter(resource, trash), RuleScope(context, resource));
+
+    private static Filter? RuleScope(KalvatoContext context, ResourceDefinition resource) => Filter.All(
     [
         .. resource.Scopes.Select(rule => rule(context)),
         .. resource.RecordRules.Where(rule => rule.Ability == Ability.View).Select(rule => rule.Rule(context)),
-        resource.Primary is null ? null : Scope(context, resource.Primary),
+        resource.Primary is null ? null : RuleScope(context, resource.Primary),
     ]);
+
+    /// <summary>Whoever can restore records or delete them for good can also see the deleted ones.</summary>
+    private async Task<bool> CanSeeTrashAsync(KalvatoContext context, ResourceDefinition resource) =>
+        (Supports(resource, Ability.Restore) && await CanAsync(context, resource, Ability.Restore))
+        || (Supports(resource, Ability.ForceDelete) && await CanAsync(context, resource, Ability.ForceDelete));
 
     private static Task<T> RunAsync<T>(KalvatoContext context, ResourceDefinition resource, bool transaction, Func<IDataSession, Task<T>> work) =>
         resource.Provider.RunAsync(context.Services, transaction, work, context.CancellationToken);
 
-    private async Task<object?[]> FindAsync(KalvatoContext context, ResourceView view, string key, IReadOnlyList<string> paths)
+    private async Task<object?[]> FindAsync(KalvatoContext context, ResourceView view, string key, IReadOnlyList<string> paths, Trash trash = Trash.Hide)
     {
         var entity = view.Resource.Entity;
         var values = ValueCodec.ReadKey(entity, key) ?? throw KalvatoException.NotFound();
         var query = new EntityQuery(entity)
         {
             Select = paths,
-            Filter = Filter.All(KeyFilter(entity, values), Scope(context, view.Resource)),
+            Filter = Filter.All(KeyFilter(entity, values), Scope(context, view.Resource, trash)),
             Via = view.Via,
             Take = 1,
         };
@@ -279,7 +289,12 @@ public sealed partial class PanelEngine(Panel panel)
     private async Task<EntityQuery> QueryAsync(KalvatoContext context, ResourceView view, ListRequest request, IReadOnlyList<ColumnDefinition> columns)
     {
         var resource = view.Resource;
-        var filters = new List<Filter?> { Scope(context, resource) };
+        if (request.Trashed && !await CanSeeTrashAsync(context, resource))
+        {
+            throw KalvatoException.Forbidden();
+        }
+
+        var filters = new List<Filter?> { Scope(context, resource, request.Trashed ? Trash.Only : Trash.Hide) };
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
@@ -488,18 +503,24 @@ public sealed partial class PanelEngine(Panel panel)
     {
         var showsTitle = await AllVisibleAsync(context, resource.Entity, [resource.TitlePath]);
         var abilities = new List<(string Name, Filter? Condition)>();
-        if (!resource.Entity.IsReadOnly)
+        foreach (var ability in new[] { Ability.Update, Ability.Delete, Ability.Restore, Ability.ForceDelete })
         {
-            foreach (var ability in new[] { Ability.Update, Ability.Delete })
+            if (Supports(resource, ability) && await CanAsync(context, resource, ability))
             {
-                if (await CanAsync(context, resource, ability))
-                {
-                    abilities.Add((JsonNamingPolicy.CamelCase.ConvertName(ability.ToString()), RecordCondition(context, resource, ability)));
-                }
+                var trash = ability is Ability.Restore or Ability.ForceDelete ? Trash.Only : Trash.Hide;
+                abilities.Add((JsonNamingPolicy.CamelCase.ConvertName(ability.ToString()), Filter.All(TrashFilter(resource, trash), RecordCondition(context, resource, ability))));
             }
         }
 
-        return new RecordReader(resource, columns, showsTitle, abilities, group);
+        foreach (var action in resource.Actions.Where(action => action.NeedsRecord))
+        {
+            if (await CanRunAsync(context, action))
+            {
+                abilities.Add(("action:" + action.Name, Filter.All(TrashFilter(resource, Trash.Hide), action.Condition?.Invoke(context))));
+            }
+        }
+
+        return new RecordReader(context, resource, columns, showsTitle, abilities, group);
     }
 
     /// <summary>The condition a record must meet for an ability.</summary>
@@ -512,6 +533,7 @@ public sealed partial class PanelEngine(Panel panel)
     /// <summary>Knows which values to load for a set of columns, and turns rows into records.</summary>
     private sealed class RecordReader
     {
+        private readonly KalvatoContext _context;
         private readonly ResourceDefinition _resource;
         private readonly IReadOnlyList<ColumnDefinition> _columns;
         private readonly bool _showsTitle;
@@ -519,8 +541,9 @@ public sealed partial class PanelEngine(Panel panel)
         private readonly string? _group;
 
         public RecordReader(
-            ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, bool showsTitle, IReadOnlyList<(string Name, Filter? Condition)> abilities, string? group)
+            KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, bool showsTitle, IReadOnlyList<(string Name, Filter? Condition)> abilities, string? group)
         {
+            _context = context;
             (_resource, _columns, _showsTitle, _abilities, _group) = (resource, columns, showsTitle, abilities, group);
             var paths = new List<string>(resource.Entity.Key) { resource.TitlePath };
             paths.AddRange(group is null ? [] : [group]);
@@ -547,6 +570,14 @@ public sealed partial class PanelEngine(Panel panel)
         private static IReadOnlyList<string> ForeignKey(ColumnDefinition column) =>
             column.Path is { Navigations: [{ HoldsForeignKey: true } navigation] } && navigation.TargetKey.SequenceEqual(navigation.Target.Key) ? navigation.LocalKey : [];
 
+        private object? Show(ColumnDefinition column, object? value) => (column.Kind, value) switch
+        {
+            (DisplayKind.RichText or DisplayKind.Markdown, string text) => Html(_context, text, column.Kind == DisplayKind.Markdown),
+            (DisplayKind.Tags, string text) => Forms.FieldCodec.ReadTags(text),
+            (DisplayKind.KeyValue, string text) => Forms.FieldCodec.ReadObject(text),
+            _ => ValueCodec.ToJson(value),
+        };
+
         public RecordResult Read(object?[] row)
         {
             var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
@@ -562,7 +593,7 @@ public sealed partial class PanelEngine(Panel panel)
             Dictionary<string, string>? related = null;
             foreach (var column in _columns)
             {
-                shown[column.Name] = ValueCodec.ToJson(column.Path is null ? column.Compute!(data) : values[column.Path.Text]);
+                shown[column.Name] = Show(column, column.Path is null ? column.Compute!(data) : values[column.Path.Text]);
                 if (column.DescriptionPath is { } description)
                 {
                     shown[description] = ValueCodec.ToJson(values[description]);

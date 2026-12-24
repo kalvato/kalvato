@@ -1,11 +1,17 @@
 import { Check, X } from 'lucide-react'
+import { createContext, use } from 'react'
+import { fileAddress, fileName } from '../lib/files'
+import { displayFor } from '../plugins'
 import type { Column, RecordData } from '../api'
 import { formatValue } from '../lib/format'
 import { Link, recordPath } from '../lib/router'
 import { cx, t } from '../lib/text'
 import { Badge, Icon } from './parts'
 
-const linkClass = 'text-accent underline-offset-4 hover:underline'
+/** The address of the list that the records come from. Files are loaded from there. */
+export const FileSource = createContext('')
+
+const linkClass = 'underline decoration-control/50 underline-offset-4 hover:text-accent hover:decoration-current'
 
 /** Shows one value of a record. */
 export function Cell({ column, record, full = false }: { column: Column; record: RecordData; full?: boolean }) {
@@ -23,8 +29,9 @@ export function Cell({ column, record, full = false }: { column: Column; record:
 
 function Content({ column, record, full }: { column: Column; record: RecordData; full: boolean }) {
   const value = record.values[column.name]
+  const source = use(FileSource)
   if (value === null || value === undefined || value === '') {
-    return <span className="text-muted" aria-label={t('Empty')}>{full ? '–' : ''}</span>
+    return <span className="text-muted">{full && <span aria-hidden>–</span>}<span className="sr-only">{t('Empty')}</span></span>
   }
 
   const text = formatValue(value, column)
@@ -60,7 +67,33 @@ function Content({ column, record, full }: { column: Column; record: RecordData;
       )
     }
     case 'image':
-      return <img src={String(value)} alt="" loading="lazy" className={cx('rounded-md object-cover', full ? 'max-h-64' : 'size-9')} />
+      return <img src={fileAddress(source, record.key, column.name, String(value))} alt="" loading="lazy" className={cx('rounded-md object-cover', full ? 'max-h-64' : 'size-9')} />
+    case 'file':
+      return <a href={fileAddress(source, record.key, column.name, String(value))} target="_blank" rel="noreferrer" className={linkClass}>{fileName(String(value))}</a>
+    case 'tags':
+      return <span className="inline-flex flex-wrap gap-1">{(Array.isArray(value) ? value : [value]).map((item) => <span key={String(item)} className="token">{String(item)}</span>)}</span>
+    case 'keyValue':
+      return full ? (
+        <table>
+          <tbody>
+            {Object.entries(value as object).map(([name, item]) => (
+              <tr key={name} className="border-b border-line last:border-0">
+                <th scope="row" className="py-1 pe-6 text-start font-medium">{name}</th>
+                <td className="py-1 wrap-anywhere">{typeof item === 'string' ? item : JSON.stringify(item)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <span className="line-clamp-2 max-w-md">{Object.entries(value as object).map(([name, item]) => `${name}: ${item}`).join(', ')}</span>
+    case 'richText':
+    case 'markdown':
+      // The server has already removed everything unsafe from this HTML.
+      return full ? <div className="prose" dangerouslySetInnerHTML={{ __html: String(value) }} />
+        : <span className="line-clamp-2 max-w-md">{new DOMParser().parseFromString(String(value), 'text/html').body.textContent}</span>
+    case 'custom': {
+      const Custom = displayFor(column.component ?? '')
+      return Custom ? <Custom column={column} record={record} value={value} full={full} /> : <span>{text}</span>
+    }
     case 'color':
       return (
         <span className="inline-flex items-center gap-2">

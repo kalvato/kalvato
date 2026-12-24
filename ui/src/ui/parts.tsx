@@ -1,6 +1,6 @@
 import { ChevronDown, LoaderCircle } from 'lucide-react'
 import {
-  useEffect, useId, useLayoutEffect, useRef, useState,
+  Component, useEffect, useId, useLayoutEffect, useRef, useState,
   type ButtonHTMLAttributes, type CSSProperties, type ReactNode,
 } from 'react'
 import { address, type Choice, type Tone } from '../api'
@@ -22,8 +22,8 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: key
 
 export function buttonClass(look: keyof typeof looks = 'plain', square = false) {
   return cx(
-    'inline-flex min-h-9 items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors disabled:opacity-60',
-    square ? 'size-9' : 'px-3 py-1.5',
+    'inline-flex min-h-8.5 items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors disabled:opacity-60',
+    square ? 'size-8.5' : 'px-3 py-1',
     looks[look],
   )
 }
@@ -40,14 +40,15 @@ export function Button({ look = 'plain', busy, square, className, children, disa
 export function Badge({ choice, tone, children }: { choice?: Choice; tone?: Tone; children?: ReactNode }) {
   return (
     <span className={cx('badge', `tone-${choice?.tone ?? tone ?? 'neutral'}`)}>
-      {choice?.icon && <Icon name={choice.icon} className="size-3" />}
+      {choice?.icon && <Icon name={choice.icon} className="size-4" />}
+      {!choice?.icon && (choice ?? tone) && <span aria-hidden className="dot" />}
       {choice?.label ?? children}
     </span>
   )
 }
 
 /** A button that opens a small panel. Escape or a click outside closes it. */
-export function Popover({ button, label, children, look = 'plain', square, align = 'start', className, disabled }: {
+export function Popover({ button, label, children, look = 'plain', square, align = 'start', className, disabled, id: buttonId, describedBy, invalid }: {
   button: ReactNode
   /** The name for screen readers, when the button shows only an icon. */
   label?: string
@@ -57,6 +58,9 @@ export function Popover({ button, label, children, look = 'plain', square, align
   align?: 'start' | 'end'
   className?: string
   disabled?: boolean
+  id?: string
+  describedBy?: string
+  invalid?: boolean
 }) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -94,7 +98,7 @@ export function Popover({ button, label, children, look = 'plain', square, align
 
   return (
     <>
-      <button ref={trigger} type="button" popoverTarget={id} aria-label={label} title={label} aria-expanded={open} disabled={disabled} className={cx(buttonClass(look, square), className)}>
+      <button ref={trigger} id={buttonId} type="button" popoverTarget={id} aria-describedby={describedBy} data-invalid={invalid || undefined} aria-label={label} title={label} aria-expanded={open} disabled={disabled} className={cx(buttonClass(look, square), className)}>
         {button}
       </button>
       <div
@@ -112,7 +116,7 @@ export function Popover({ button, label, children, look = 'plain', square, align
 
 /** A dialog in the middle or at the side of the page. The browser keeps the focus inside and returns it afterwards. */
 export function Dialog({ title, onClose, children, footer, side = false, wide = false }: {
-  title: string
+  title: ReactNode
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
@@ -137,10 +141,10 @@ export function Dialog({ title, onClose, children, footer, side = false, wide = 
       }}
       className={cx(
         'flex-col bg-raised text-ink shadow-2xl open:flex',
-        side ? 'ms-auto me-0 my-0 h-dvh max-h-none w-full max-w-lg border-s border-line' : cx('m-auto w-[calc(100%-2rem)] rounded-2xl border border-line', wide ? 'max-w-3xl' : 'max-w-lg'),
+        side ? 'ms-auto me-0 my-0 h-dvh max-h-none w-full max-w-2xl border-s border-line' : cx('m-auto w-[calc(100%-2rem)] rounded-2xl border border-line', wide ? 'max-w-3xl' : 'max-w-lg'),
       )}
     >
-      <h2 id={id} className="px-6 pt-5 pb-3 font-heading text-lg font-bold">{title}</h2>
+      <h2 id={id} className="px-6 pt-5 pb-3 font-heading text-lg font-semibold">{title}</h2>
       <div className="flex-1 overflow-auto px-6 pt-1 pb-5">{children}</div>
       {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">{footer}</div>}
     </dialog>
@@ -180,6 +184,19 @@ export function Failure({ error, retry }: { error: Error; retry?: () => void }) 
       {retry && <Button onClick={retry}>{t('Try again')}</Button>}
     </div>
   )
+}
+
+/** Keeps the menu usable when a page breaks. */
+export class Guard extends Component<{ children: ReactNode }, { error?: Error }> {
+  state: { error?: Error } = {}
+
+  static getDerivedStateFromError = (error: Error) => ({ error })
+
+  render() {
+    return this.state.error
+      ? <Failure error={new Error(t('This page could not be shown.'))} retry={() => this.setState({ error: undefined })} />
+      : this.props.children
+  }
 }
 
 /** Waits until typing stops. */

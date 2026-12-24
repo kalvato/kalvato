@@ -11,7 +11,7 @@ export function ListPage({ schema }: { schema: Schema }) {
       state={state}
       change={change}
       opens={schema.name}
-      heading={<h1 className="font-heading text-2xl font-bold">{schema.pluralLabel}</h1>}
+      heading={<h1 className="font-heading text-2xl font-semibold">{schema.pluralLabel}</h1>}
     />
   )
 }

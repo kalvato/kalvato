@@ -13,6 +13,8 @@ export type ListState = {
   groupBy?: string
   page: number
   pageSize?: number
+  /** Shows the deleted records instead. */
+  trashed?: boolean
 }
 
 const empty: ListState = { search: '', filters: {}, page: 1 }
@@ -35,6 +37,7 @@ export function readState(query: URLSearchParams): ListState {
     groupBy: query.get('group') ?? undefined,
     page: Math.max(1, Number(query.get('page')) || 1),
     pageSize: Number(query.get('size')) || undefined,
+    trashed: query.has('deleted') || undefined,
   }
 }
 
@@ -47,6 +50,7 @@ export function writeState(state: ListState) {
   if (state.groupBy) query.set('group', state.groupBy)
   if (state.page > 1) query.set('page', String(state.page))
   if (state.pageSize) query.set('size', String(state.pageSize))
+  if (state.trashed) query.set('deleted', '1')
   const text = query.toString()
   return text ? '?' + text : ''
 }
@@ -86,6 +90,7 @@ export function toRequest(state: ListState, schema: Schema) {
     where: state.where?.items.length ? state.where : undefined,
     sort: state.sort,
     groupBy: state.groupBy,
+    trashed: state.trashed,
     page: state.page,
     pageSize: state.pageSize ?? schema.pageSize,
   }

@@ -4,24 +4,35 @@ import { address } from '../api'
 const changed = 'kalvato:navigate'
 
 function subscribe(listener: () => void) {
-  addEventListener('popstate', listener)
+  const back = () => {
+    if (!mayLeave()) return history.pushState(null, '', shown)
+    shown = location.href
+    listener()
+  }
+  addEventListener('popstate', back)
   addEventListener(changed, listener)
   return () => {
-    removeEventListener('popstate', listener)
+    removeEventListener('popstate', back)
     removeEventListener(changed, listener)
   }
 }
 
-let blocker: (() => boolean) | undefined
+const blockers = new Set<() => boolean>()
+const mayLeave = () => [...blockers].every((ask) => ask())
 
 /** Asks before leaving a page with unsaved changes. The function returns false to stay. */
-export function setBlocker(ask: (() => boolean) | undefined) {
-  blocker = ask
+export function addBlocker(ask: () => boolean) {
+  blockers.add(ask)
+  return () => void blockers.delete(ask)
 }
 
+/** The address of the last page that was shown, to return to when someone stays on a page. */
+let shown = location.href
+
 export function navigate(to: string, { replace = false } = {}) {
-  if (!replace && blocker && !blocker()) return
+  if (!replace && !mayLeave()) return
   history[replace ? 'replaceState' : 'pushState'](null, '', address(to || '.'))
+  shown = location.href
   dispatchEvent(new Event(changed))
   if (!replace) scrollTo(0, 0)
 }
@@ -56,4 +67,5 @@ export function Link({ to, onClick, ...rest }: { to: string } & AnchorHTMLAttrib
   )
 }
 
+export const editPath = (resource: string, key: string) => `${recordPath(resource, key)}/edit`
 export const recordPath = (resource: string, key: string) => `${resource}/${encodeURIComponent(key)}`

@@ -1,82 +1,116 @@
-import { useQuery } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Ellipsis, Pencil, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { ActionMenu } from '../actions/Menu'
+import { actionsFor, refresh, useActions } from '../actions/useActions'
 import { request, type RecordData, type Relation, type Schema } from '../api'
-import { Link } from '../lib/router'
-import { cx, t } from '../lib/text'
+import { FormDialog } from '../form/RecordForm'
+import { editPath, navigate } from '../lib/router'
+import { t } from '../lib/text'
 import { useTitle } from '../lib/title'
 import { List } from '../list/List'
 import { listPath, useLocalState } from '../list/state'
-import { Cell } from '../ui/Cell'
-import { Failure, Loading } from '../ui/parts'
+import { Cell, FileSource } from '../ui/Cell'
+import { Layout } from '../ui/Layout'
+import { Button, Failure, Icon, Loading } from '../ui/parts'
+import { Tabs } from '../ui/Tabs'
+import { toast } from '../ui/toast'
+import { Heading } from './Pages'
 
 export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
-  const source = `resources/${schema.name}/records/${encodeURIComponent(id)}`
+  const list = `resources/${schema.name}`
+  const source = `${list}/records/${encodeURIComponent(id)}`
+  const client = useQueryClient()
+  const [editing, setEditing] = useState(false)
   const { data, error, refetch } = useQuery({
-    queryKey: ['record', schema.name, id],
+    queryKey: ['record', list, id],
     queryFn: ({ signal }) => request<RecordData>('GET', source, undefined, signal),
+  })
+  const actions = useActions(list, (action) => {
+    // The page of a record that is gone would only show an error.
+    if (action.name === 'forceDelete' || action.name === 'delete') navigate(listPath(schema.name))
   })
   useTitle(data && `${data.title}, ${schema.pluralLabel}`)
   if (error) return <Failure error={error} retry={refetch} />
   if (!data) return <Loading />
 
+  const all = actionsFor(schema, data, 'page')
+  const shown = all.filter((action) => schema.actions.includes(action)).slice(0, 2)
+  const run = (action: (typeof all)[number]) => actions.run(action, { keys: [id], count: 1 })
+  const isDeleted = data.abilities.includes('restore') || data.abilities.includes('forceDelete')
+  const entries = new Map(schema.entries.map((entry) => [entry.name, entry]))
+
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <nav aria-label={t('You are here')} className="mb-1 flex items-center gap-1 text-muted">
-          <Link to={listPath(schema.name)} className="rounded hover:text-ink hover:underline">{schema.pluralLabel}</Link>
-          <ChevronRight aria-hidden className="size-4 rtl:rotate-180" />
-          <span>{schema.label}</span>
-        </nav>
-        <h1 className="font-heading text-2xl font-bold wrap-anywhere">{data.title}</h1>
-      </header>
-      <dl className="grid gap-x-8 gap-y-5 rounded-xl border border-line bg-surface p-6 sm:grid-cols-2 xl:grid-cols-3">
-        {schema.entries.map((column) => (
-          <div key={column.name} className={cx('min-w-0', (column.kind === 'json' || String(data.values[column.name] ?? '').length > 120) && 'col-span-full')}>
-            <dt className="mb-0.5 text-xs text-muted">{column.label}</dt>
-            <dd><Cell column={column} record={data} full /></dd>
-          </div>
+      <Heading schema={schema} title={data.title}>
+        {shown.map((action) => (
+          <Button key={action.name} onClick={() => run(action)}>{action.icon && <Icon name={action.icon} />}{action.label}</Button>
         ))}
-      </dl>
+        {data.abilities.includes('update') && (
+          <Button look="primary" onClick={() => (schema.editInPanel ? setEditing(true) : navigate(editPath(schema.name, id)))}><Pencil aria-hidden className="size-4" />{t('Edit')}</Button>
+        )}
+        <ActionMenu
+          label={t('More')}
+          button={<Ellipsis aria-hidden className="size-4" />}
+          entries={[
+            ...(schema.duplicate && schema.abilities.includes('create') ? [{ label: t('Duplicate'), icon: 'copy', run: () => navigate(`${schema.name}/new?copy=${encodeURIComponent(id)}`) }] : []),
+            ...all.filter((action) => !shown.includes(action)).map((action) => ({ label: action.label, icon: action.icon, danger: action.tone === 'danger', run: () => run(action) })),
+          ]}
+        />
+      </Heading>
+      {isDeleted && (
+        <p className="tone-warning flex items-center gap-3 rounded-xl border border-(--tone)/30 bg-(--tone)/8 px-4 py-3">
+          <Trash2 aria-hidden className="size-4 text-(--tone)" />{t('This record is deleted.')}
+        </p>
+      )}
+      <FileSource value={list}>
+        <Layout
+          node={schema.viewLayout}
+          span={(name) => {
+            const entry = entries.get(name)
+            const isLong = entry && (['json', 'richText', 'markdown', 'keyValue'].includes(entry.kind) || String(data.values[name] ?? '').length > 120)
+            return isLong ? 0 : 1
+          }}
+          render={(name) => {
+            const entry = entries.get(name)
+            return entry && (
+              <dl>
+                <dt className="mb-0.5 text-xs text-muted">{entry.label}</dt>
+                <dd><Cell column={entry} record={data} full /></dd>
+              </dl>
+            )
+          }}
+        />
+      </FileSource>
       {schema.relations.length > 0 && <Relations key={id} relations={schema.relations} source={source} />}
+      {actions.dialog}
+      {editing && (
+        <FormDialog
+          side
+          title={t('Edit {name}', { name: data.title })}
+          target={{ source: list, id }}
+          submit={t('Save')}
+          onClose={() => setEditing(false)}
+          send={async (body) => {
+            await request('PUT', source, body)
+            toast(t('Saved.'))
+            setEditing(false)
+            await refresh(client)
+          }}
+        />
+      )}
     </div>
   )
 }
 
 function Relations({ relations, source }: { relations: Relation[]; source: string }) {
-  const id = useId()
-  const [active, setActive] = useState(relations[0])
-  const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const isRtl = getComputedStyle(event.currentTarget).direction === 'rtl'
-    const step = event.key === (isRtl ? 'ArrowLeft' : 'ArrowRight') ? 1 : event.key === (isRtl ? 'ArrowRight' : 'ArrowLeft') ? -1 : 0
-    if (!step) return
-    const next = (relations.indexOf(active) + step + relations.length) % relations.length
-    setActive(relations[next])
-    ;(event.currentTarget.children[next] as HTMLElement).focus()
-  }
-
+  const [name, setName] = useState(relations[0].name)
+  const active = relations.find((relation) => relation.name === name) ?? relations[0]
   return (
     <section>
-      <div role="tablist" aria-label={t('Linked records')} onKeyDown={move} className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
-        {relations.map((relation) => (
-          <button
-            key={relation.name}
-            type="button"
-            role="tab"
-            id={`${id}-${relation.name}`}
-            aria-selected={relation === active}
-            aria-controls={id}
-            tabIndex={relation === active ? 0 : -1}
-            onClick={() => setActive(relation)}
-            className={cx('-mb-px border-b-2 px-3 py-2 font-medium whitespace-nowrap outline-offset-[-2px]', relation === active ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink')}
-          >
-            {relation.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={id} aria-labelledby={`${id}-${active.name}`}>
+      <Tabs label={t('Linked records')} tabs={relations} active={active.name} onChange={setName}>
         <RelationList key={active.name} relation={active} source={`${source}/relations/${active.name}`} />
-      </div>
+      </Tabs>
     </section>
   )
 }

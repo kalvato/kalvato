@@ -13,15 +13,15 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const isForm = body instanceof FormData
+export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const isFile = body instanceof Blob
   let response: Response
   try {
     response = await fetch(address('api/' + path), {
       method,
       signal,
-      headers: { Accept: 'application/json', 'X-Kalvato': '1', ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }) },
-      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+      headers: { Accept: 'application/json', 'X-Kalvato': '1', ...(body === undefined || isFile ? {} : { 'Content-Type': 'application/json' }), ...headers },
+      body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
     })
   } catch (error) {
     if (signal?.aborted) throw error
@@ -39,13 +39,13 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path
   return data as T
 }
 
-export type Value = string | number | boolean | null | undefined | Value[]
+export type Value = string | number | boolean | null | undefined | Value[] | { [name: string]: Value }
 export type Ability = 'view' | 'create' | 'update' | 'delete' | 'restore' | 'forceDelete' | 'export' | 'import'
 export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info'
 export type Choice = { value: string | number; label: string; tone: Tone; icon?: string }
 export type Kind =
   | 'text' | 'number' | 'money' | 'date' | 'dateTime' | 'time' | 'boolean'
-  | 'badge' | 'icon' | 'image' | 'color' | 'link' | 'json'
+  | 'badge' | 'icon' | 'image' | 'color' | 'link' | 'json' | 'richText' | 'markdown' | 'tags' | 'keyValue' | 'file' | 'custom'
 export type ValueType = 'text' | 'boolean' | 'date' | 'dateTime' | 'time' | 'integer' | 'number' | 'choice'
 
 export type Column = {
@@ -63,6 +63,8 @@ export type Column = {
   linksTo?: string
   /** Calculated in C#, so the database cannot filter by it. */
   computed: boolean
+  editable: boolean
+  component?: string
 }
 
 export type FilterInfo = {
@@ -91,6 +93,81 @@ export type Schema = {
   emptyText?: string
   entries: Column[]
   relations: Relation[]
+  viewLayout: LayoutNode
+  actions: Action[]
+  /** The form opens beside the list. */
+  editInPanel: boolean
+  single: boolean
+  duplicate: boolean
+  keepsDeleted: boolean
+  attach: boolean
+}
+
+export type Action = {
+  name: string
+  label: string
+  icon?: string
+  tone: Tone
+  places: ('row' | 'page' | 'bulk' | 'list')[]
+  confirm?: string
+  hasForm: boolean
+}
+
+export type LayoutNode = {
+  kind: 'field' | 'section' | 'grid' | 'tabs' | 'tab' | 'steps' | 'step' | 'callout'
+  field?: string
+  title?: string
+  text?: string
+  icon?: string
+  tone: Tone
+  columns: number
+  collapsed: boolean
+  children: LayoutNode[]
+}
+
+export type FieldKind =
+  | 'text' | 'longText' | 'number' | 'money' | 'select' | 'checkbox' | 'toggle' | 'radio' | 'buttons' | 'date' | 'dateTime' | 'time'
+  | 'file' | 'image' | 'richText' | 'markdown' | 'tags' | 'keyValue' | 'color' | 'code' | 'repeater' | 'hidden' | 'custom'
+
+export type Field = {
+  name: string
+  label: string
+  kind: FieldKind
+  type: ValueType | 'key'
+  help?: string
+  placeholder?: string
+  prefix?: string
+  suffix?: string
+  currency?: string
+  decimals?: number
+  choices?: Choice[]
+  required: boolean
+  readOnly: boolean
+  maxLength?: number
+  min?: number
+  max?: number
+  /** Columns of the form. Zero is the whole width. */
+  span: number
+  language?: string
+  many: boolean
+  linked: boolean
+  createsIn?: string
+  extensions?: string[]
+  maxBytes?: number
+  component?: string
+  utc: boolean
+  items?: FormSchema
+  minItems?: number
+  maxItems?: number
+}
+
+export type Values = Record<string, Value>
+export type FormSchema = { layout: LayoutNode; fields: Field[]; values: Values; live: string[] }
+export type Item = { key?: string | null; values: Values }
+export type BulkResult = {
+  changed: number
+  skipped: number
+  result?: { message?: string; tone: Tone; open?: string; file?: { name: string; contentType: string; content: string } }
 }
 
 export type RecordData = {
@@ -99,7 +176,8 @@ export type RecordData = {
   values: Record<string, Value>
   links?: Record<string, string>
   related?: Record<string, string>
-  abilities: Ability[]
+  /** What this person can do with the record. An action is called "action:name". */
+  abilities: string[]
   group?: Value
 }
 

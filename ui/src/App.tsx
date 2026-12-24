@@ -8,8 +8,10 @@ import { useStored } from './lib/store'
 import { cx, t } from './lib/text'
 import { setBrand, useTitle } from './lib/title'
 import { ListPage } from './list/ListPage'
+import { EditPage, NewPage, SinglePage } from './record/Pages'
 import { RecordPage } from './record/RecordPage'
-import { Button, Failure, Icon, Loading } from './ui/parts'
+import { Button, Failure, Guard, Icon, Loading } from './ui/parts'
+import { Toasts } from './ui/toast'
 
 export function App() {
   const { data, error, refetch } = useQuery({ queryKey: ['meta'], queryFn: ({ signal }) => request<Meta>('GET', 'meta', undefined, signal) })
@@ -56,17 +58,17 @@ function Shell({ meta }: { meta: Meta }) {
       </a>
       <div className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2 lg:hidden">
         <Button look="quiet" square aria-label={t('Menu')} aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen(true)}><MenuIcon aria-hidden className="size-5" /></Button>
-        <span className="font-heading font-bold">{meta.name}</span>
+        <span className="font-heading font-semibold">{meta.name}</span>
       </div>
       {isMenuOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setIsMenuOpen(false)} />}
       <div className={cx(
-        'z-40 flex w-64 shrink-0 flex-col border-e border-line bg-surface max-lg:fixed max-lg:inset-y-0 max-lg:start-0 lg:sticky lg:top-0 lg:h-dvh',
+        'z-40 flex w-60 shrink-0 flex-col border-e border-line bg-side max-lg:fixed max-lg:inset-y-0 max-lg:start-0 lg:sticky lg:top-0 lg:h-dvh',
         !isMenuOpen && 'max-lg:hidden',
       )}>
         <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
           <Link to="" className="flex min-w-0 items-center gap-2.5 rounded">
             <img src={mark} alt="" className="h-6 w-auto" />
-            <span className="truncate font-heading text-base font-bold">{meta.name}</span>
+            <span className="truncate font-heading text-base font-semibold">{meta.name}</span>
           </Link>
           <Button look="quiet" square aria-label={t('Close menu')} className="ms-auto lg:hidden" onClick={() => setIsMenuOpen(false)}><X aria-hidden className="size-5" /></Button>
         </div>
@@ -76,11 +78,12 @@ function Shell({ meta }: { meta: Meta }) {
           <ThemeButton />
         </div>
       </div>
-      <main ref={main} id="content" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:p-8">
-        <div className="mx-auto max-w-7xl">
-          <Page key={parts[0]} meta={meta} parts={parts} />
+      <main ref={main} id="content" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:px-8 sm:py-6">
+        <div className="max-w-[100rem]">
+          <Guard key={path}><Page key={parts[0]} meta={meta} parts={parts} /></Guard>
         </div>
       </main>
+      <Toasts />
     </div>
   )
 }
@@ -90,17 +93,17 @@ function Navigation({ meta, active }: { meta: Meta; active?: string }) {
   return (
     <nav aria-label={t('Main')} className="flex-1 overflow-y-auto px-3 pb-4">
       {groups.map((group) => (
-        <div key={group} className="mb-4">
-          {group && <h2 className="px-2 pb-1 text-xs font-medium text-muted">{group}</h2>}
+        <div key={group} className="mt-5 first:mt-1">
+          {group && <h2 className="px-2 pb-1.5 text-xs text-muted">{group}</h2>}
           <ul>
             {meta.resources.filter((item) => (item.group ?? '') === group).map((item) => (
               <li key={item.name}>
                 <Link
                   to={item.name}
                   aria-current={item.name === active ? 'page' : undefined}
-                  className={cx('flex min-h-9 items-center gap-2.5 rounded-lg px-2 outline-offset-[-2px]', item.name === active ? 'bg-accent/10 font-medium text-accent' : 'hover:bg-hover')}
+                  className={cx('flex min-h-8 items-center gap-2.5 rounded-lg px-2 outline-offset-[-2px]', item.name === active ? 'bg-ink/7 font-medium' : 'hover:bg-ink/4')}
                 >
-                  <Icon name={item.icon ?? 'table-2'} className={item.name === active ? '' : 'text-muted'} />
+                  <Icon name={item.icon ?? 'table-2'} className={item.name === active ? 'text-accent' : 'text-muted'} />
                   <span className="truncate">{item.label}</span>
                 </Link>
               </li>
@@ -132,22 +135,22 @@ function ThemeButton() {
   )
 }
 
-function Page({ meta, parts: [resource, record] }: { meta: Meta; parts: string[] }) {
+function Page({ meta, parts: [resource, record, page] }: { meta: Meta; parts: string[] }) {
   if (!resource) return <Home meta={meta} />
-  return <ResourcePage name={resource} record={record} />
+  return <ResourcePage name={resource} record={record} page={page} />
 }
 
 function Home({ meta }: { meta: Meta }) {
   useTitle(undefined)
   return (
     <>
-      <h1 className="mb-6 font-heading text-2xl font-bold">{meta.name}</h1>
+      <h1 className="mb-6 font-heading text-2xl font-semibold">{meta.name}</h1>
       {meta.resources.length === 0 && <p className="text-muted">{t('There is nothing you can open yet.')}</p>}
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="max-w-2xl border-t border-line">
         {meta.resources.map((item) => (
-          <li key={item.name}>
-            <Link to={item.name} className="flex items-center gap-3 rounded-xl border border-line bg-surface p-4 font-medium hover:border-accent">
-              <Icon name={item.icon ?? 'table-2'} className="size-5 text-accent" />
+          <li key={item.name} className="border-b border-line">
+            <Link to={item.name} className="flex items-center gap-3 px-2 py-3 font-medium hover:bg-hover">
+              <Icon name={item.icon ?? 'table-2'} className="text-muted" />
               {item.label}
             </Link>
           </li>
@@ -157,7 +160,7 @@ function Home({ meta }: { meta: Meta }) {
   )
 }
 
-function ResourcePage({ name, record }: { name: string; record?: string }) {
+function ResourcePage({ name, record, page }: { name: string; record?: string; page?: string }) {
   const { data, error, refetch } = useQuery({
     queryKey: ['schema', name],
     queryFn: ({ signal }) => request<Schema>('GET', `resources/${encodeURIComponent(name)}`, undefined, signal),
@@ -165,5 +168,8 @@ function ResourcePage({ name, record }: { name: string; record?: string }) {
   useTitle(record ? undefined : data?.pluralLabel)
   if (error) return <Failure error={error} retry={refetch} />
   if (!data) return <Loading />
-  return record ? <RecordPage key={record} schema={data} id={record} /> : <ListPage schema={data} />
+  if (record === 'new') return <NewPage key="new" schema={data} />
+  if (record && page === 'edit') return <EditPage key={record} schema={data} id={record} />
+  if (record) return <RecordPage key={record} schema={data} id={record} />
+  return data.single ? <SinglePage schema={data} /> : <ListPage schema={data} />
 }

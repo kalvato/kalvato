@@ -12,3 +12,6 @@ ui/dist/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+kalvato-files/
+ui/test-results/
+ui/playwright-report/

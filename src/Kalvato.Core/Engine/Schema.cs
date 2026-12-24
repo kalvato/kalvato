@@ -1,4 +1,6 @@
+using Kalvato.Actions;
 using Kalvato.Data;
+using Kalvato.Forms;
 using Kalvato.Resources;
 
 namespace Kalvato.Engine;
@@ -44,12 +46,36 @@ public sealed record ResourceSchema
 
     /// <summary>Lists of linked records on the page of a record.</summary>
     public required IReadOnlyList<RelationSchema> Relations { get; init; }
+
+    /// <summary>How the values on the page of a record are placed.</summary>
+    public required LayoutNode ViewLayout { get; init; }
+
+    /// <summary>The buttons that run C# code.</summary>
+    public required IReadOnlyList<ActionSchema> Actions { get; init; }
+
+    /// <summary>True when the form opens beside the list.</summary>
+    public bool EditInPanel { get; init; }
+
+    /// <summary>True when the table holds one record.</summary>
+    public bool Single { get; init; }
+
+    /// <summary>True when a record can be copied.</summary>
+    public bool Duplicate { get; init; }
+
+    /// <summary>True when deleted records are kept.</summary>
+    public bool KeepsDeleted { get; init; }
+
+    /// <summary>True when existing records can be attached to this list.</summary>
+    public bool Attach { get; init; }
 }
 
 /// <summary>Describes a column to the browser.</summary>
 public sealed record ColumnSchema(
     string Name, string Label, DisplayKind Kind, string Type, bool Sortable, bool Searchable, bool Hidden,
-    string? Currency, int? Decimals, string? Description, IReadOnlyList<Choice>? Choices, string? LinksTo, bool Computed);
+    string? Currency, int? Decimals, string? Description, IReadOnlyList<Choice>? Choices, string? LinksTo, bool Computed, bool Editable, string? Component);
+
+/// <summary>Describes an action to the browser.</summary>
+public sealed record ActionSchema(string Name, string Label, string? Icon, Tone Tone, IReadOnlyList<ActionPlace> Places, string? Confirm, bool HasForm);
 
 /// <summary>Describes a filter to the browser.</summary>
 public sealed record FilterSchema(string Name, string Label, FilterKind Kind, string? Type, IReadOnlyList<Choice>? Choices, string? OptionsFrom);
@@ -92,6 +118,17 @@ public sealed partial class PanelEngine
             }
         }
 
+        var entries = await ColumnsAsync(context, resource, resource.Entries);
+        var actions = new List<ActionSchema>();
+        foreach (var action in resource.Actions)
+        {
+            if (await CanRunAsync(context, action))
+            {
+                actions.Add(new ActionSchema(
+                    action.Name, action.Label, action.Icon, action.Tone, [.. Enum.GetValues<ActionPlace>().Where(place => action.Places.HasFlag(place))], action.Confirm, action.Form is not null));
+            }
+        }
+
         return new ResourceSchema
         {
             Name = resource.Name,
@@ -105,8 +142,16 @@ public sealed partial class PanelEngine
             DefaultSort = resource.Table.DefaultSort,
             PageSize = resource.Table.PageSize,
             EmptyText = resource.Table.EmptyText,
-            Entries = await ColumnsAsync(context, resource, resource.Entries),
+            Entries = entries,
             Relations = relations,
+            ViewLayout = resource.ViewLayout.Only(entries.Select(entry => entry.Name).ToHashSet(StringComparer.OrdinalIgnoreCase)),
+            Actions = actions,
+            EditInPanel = resource.EditInPanel || view.Via is not null,
+            Single = resource.IsSingle,
+            Duplicate = resource.CanDuplicate,
+            KeepsDeleted = resource.SoftDelete is not null,
+            Attach = view is { Via.Navigation.Kind: NavigationKind.ManyToMany, ParentResource: { } parent }
+                && Supports(parent, Ability.Update) && await CanAsync(context, parent, Ability.Update),
         };
     }
 
@@ -124,11 +169,20 @@ public sealed partial class PanelEngine
         return abilities;
     }
 
-    private static bool Supports(ResourceDefinition resource, Ability ability) => ability == Ability.View;
+    private static bool Supports(ResourceDefinition resource, Ability ability) => ability switch
+    {
+        Ability.View => true,
+        Ability.Create => !resource.Entity.IsReadOnly || resource.Writer?.Create is not null,
+        Ability.Update => !resource.Entity.IsReadOnly || resource.Writer?.Update is not null,
+        Ability.Delete => !resource.Entity.IsReadOnly || resource.Writer?.Delete is not null,
+        Ability.Restore or Ability.ForceDelete => !resource.Entity.IsReadOnly && resource.SoftDelete is not null,
+        _ => false,
+    };
 
     private async Task<IReadOnlyList<ColumnSchema>> ColumnsAsync(KalvatoContext context, ResourceDefinition resource, IEnumerable<ColumnDefinition> columns)
     {
         var result = new List<ColumnSchema>();
+        var canUpdate = Supports(resource, Ability.Update) && await CanAsync(context, resource, Ability.Update);
         foreach (var column in await VisibleAsync(context, resource, columns))
         {
             string? linksTo = null;
@@ -144,7 +198,8 @@ public sealed partial class PanelEngine
 
             result.Add(new ColumnSchema(
                 column.Name, column.Label, column.Kind, column.Path is null ? "text" : TypeName(column.Path.Type), column.IsSortable, column.IsSearchable, column.IsHidden,
-                column.Currency, column.Decimals, column.DescriptionPath, column.Choices, linksTo, column.Path is null));
+                column.Currency, column.Decimals, column.DescriptionPath, column.Choices, linksTo, column.Path is null,
+                column.IsEditable && canUpdate && resource.Form.Find(column.Name) is not null, column.Component));
         }
 
         return result;

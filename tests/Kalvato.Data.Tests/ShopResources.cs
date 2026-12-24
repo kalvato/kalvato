@@ -51,6 +51,7 @@ public sealed class Products : Resource<Product>
     public override void Configure(ResourceBuilder<Product> r)
     {
         r.Table(t => t.Column(p => p.Name).Searchable().Sortable().Column(p => p.Sku).Filter(p => p.Tags).Filter("Has tags", _ => p => p.Tags.Any()));
+        r.Form(f => f.Field(p => p.Name).Field(p => p.Sku).Field(p => p.Price).Field(p => p.Stock).Field(p => p.Category).Field(p => p.Photo).Image());
         r.Relation(p => p.Tags);
     }
 }

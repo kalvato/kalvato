@@ -18,6 +18,9 @@ public sealed record ListRequest
     /// <summary>The order.</summary>
     public IReadOnlyList<Sort>? Sort { get; init; }
 
+    /// <summary>True to show only deleted records.</summary>
+    public bool Trashed { get; init; }
+
     /// <summary>A path to group by.</summary>
     public string? GroupBy { get; init; }
 

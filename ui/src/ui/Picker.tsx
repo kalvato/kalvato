@@ -6,20 +6,22 @@ import { cx, t } from '../lib/text'
 import { useDelayed } from './parts'
 
 /** Names of picked records. The server returns only records that this person may see. */
-export function useNames(source: string, keys: string[]) {
-  const { data } = useQuery({
-    queryKey: ['options', source, 'names', keys],
-    queryFn: ({ signal }) => request<Option[]>('POST', source, { keys }, signal),
+export function useNames(source: string, keys: string[], body?: object) {
+  const { data, isFetching } = useQuery({
+    queryKey: ['options', source, 'names', keys, body],
+    queryFn: ({ signal }) => request<Option[]>('POST', source, { ...body, keys }, signal),
     enabled: keys.length > 0,
     placeholderData: keepPreviousData,
   })
-  return (key: string) => data?.find((item) => item.value === key)?.label ?? key
+  return (key: string) => data?.find((item) => item.value === key)?.label ?? (isFetching ? '…' : key)
 }
 
 /** A search box with a list below it. Arrow keys move through the list and Enter picks. */
-export function Picker({ source, options, value, onChange, multiple, autoFocus, label }: {
+export function Picker({ source, body, options, value, onChange, multiple, autoFocus, label }: {
   /** Address of the options on the server. Leave out when all options are given. */
   source?: string
+  /** Sent along with the search text. */
+  body?: object
   options?: Option[]
   value: string[]
   onChange: (value: string[]) => void
@@ -33,8 +35,8 @@ export function Picker({ source, options, value, onChange, multiple, autoFocus, 
   const list = useRef<HTMLUListElement>(null)
   const delayed = useDelayed(search, 200)
   const { data, isPending, error } = useQuery({
-    queryKey: ['options', source, delayed],
-    queryFn: ({ signal }) => request<Option[]>('POST', source!, { search: delayed }, signal),
+    queryKey: ['options', source, delayed, body],
+    queryFn: ({ signal }) => request<Option[]>('POST', source!, { ...body, search: delayed }, signal),
     enabled: source !== undefined,
     placeholderData: keepPreviousData,
   })

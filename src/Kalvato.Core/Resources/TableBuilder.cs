@@ -168,6 +168,35 @@ public sealed class ColumnBuilder<T> : TableBuilder<T> where T : class
         column.LinkNeeds = [.. needs.Select(need => DataPath.Resolve(Resource.Entity, DataPath.FromExpression(need)).Text)];
     });
 
+    /// <summary>Shows formatted text that is stored as HTML. The server removes anything unsafe.</summary>
+    public ColumnBuilder<T> RichText() => Set(column => column.Kind = DisplayKind.RichText);
+
+    /// <summary>Shows formatted text that is stored as Markdown.</summary>
+    public ColumnBuilder<T> Markdown() => Set(column => column.Kind = DisplayKind.Markdown);
+
+    /// <summary>Shows a list of short texts.</summary>
+    public ColumnBuilder<T> Tags() => Set(column => column.Kind = DisplayKind.Tags);
+
+    /// <summary>Shows names with values, stored as a JSON object.</summary>
+    public ColumnBuilder<T> KeyValue() => Set(column => column.Kind = DisplayKind.KeyValue);
+
+    /// <summary>Links to an uploaded file.</summary>
+    public ColumnBuilder<T> File() => Set(column => column.Kind = DisplayKind.File);
+
+    /// <summary>Uses a display that a plugin registered in the browser.</summary>
+    public ColumnBuilder<T> Custom(string component) => Set(column => (column.Kind, column.Component) = (DisplayKind.Custom, component));
+
+    /// <summary>Lets the user change the value in the list. The control and its rules come from the form.</summary>
+    public ColumnBuilder<T> Editable()
+    {
+        if (_column.Path is not { Navigations.Count: 0, Property: { IsReadOnly: false, IsKey: false } })
+        {
+            throw new KalvatoConfigurationException($"'{_column.Name}' cannot be changed in the list, because it is calculated or belongs to another record.");
+        }
+
+        return Set(column => column.IsEditable = true);
+    }
+
     /// <summary>Shows a second value in smaller text below.</summary>
     public ColumnBuilder<T> Description(Expression<Func<T, object?>> path) =>
         Set(column => column.DescriptionPath = DataPath.Resolve(Resource.Entity, DataPath.FromExpression(path)).Text);

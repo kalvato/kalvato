@@ -1,14 +1,20 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, Search, X } from 'lucide-react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, Link2, Plus, Search, Trash2, X } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ActionMenu, type MenuEntry } from '../actions/Menu'
+import { actionsFor, refresh, standard, useActions, type Selection } from '../actions/useActions'
 import { request, type Column, type ListData, type RecordData, type Schema } from '../api'
 import { formatNumber, formatValue, isNumeric } from '../lib/format'
-import { isPlainClick, Link, navigate, recordPath } from '../lib/router'
+import { FormDialog } from '../form/RecordForm'
+import { editPath, isPlainClick, Link, navigate, recordPath } from '../lib/router'
 import { useStored } from '../lib/store'
 import { cx, t } from '../lib/text'
-import { Cell } from '../ui/Cell'
-import { Button, Failure, Loading, Popover, Select, useDelayed } from '../ui/parts'
+import { Cell, FileSource } from '../ui/Cell'
+import { Picker } from '../ui/Picker'
+import { Button, Dialog, Failure, Icon, Loading, Popover, Select, useDelayed } from '../ui/parts'
+import { toast } from '../ui/toast'
 import { FilterBar } from './Filters'
+import { canEditInline, InlineEdit } from './InlineEdit'
 import { isFiltered, toRequest, type ListState } from './state'
 
 /** A list with search, filters, sorting, grouping, totals and pages. */
@@ -29,16 +35,60 @@ export function List({ schema, source, state, change, heading, opens }: {
   })
   const [chosen, setChosen] = useStored<Record<string, boolean>>(`columns:${source.replace(/\/records\/[^/]+/, '')}`, {})
   const columns = schema.columns.filter((column) => chosen[column.name] ?? !column.hidden)
+  const client = useQueryClient()
+  const [picked, setPicked] = useState<{ keys: string[]; all: boolean }>(nothing)
+  const [form, setForm] = useState<{ id?: string; copyOf?: string; title: string }>()
+  const [isAttaching, setIsAttaching] = useState(false)
+  const { page: _, pageSize: __, sort: ___, groupBy: ____, ...scope } = toRequest(state, schema)
+  const scopeText = JSON.stringify(scope)
+  // Records that the new search hides must not stay picked.
+  useEffect(() => setPicked(nothing), [scopeText])
+  const actions = useActions(source, () => setPicked(nothing))
+
+  const can = (ability: Schema['abilities'][number]) => schema.abilities.includes(ability)
+  const seesDeleted = schema.keepsDeleted && (can('restore') || can('forceDelete'))
+  const bulk = [
+    ...(state.trashed ? [] : schema.actions.filter((action) => action.places.includes('bulk'))),
+    ...(state.trashed
+      ? [...(can('restore') ? [standard.restore] : []), ...(can('forceDelete') ? [standard.forceDelete] : [])]
+      : [...(schema.attach ? [standard.detach] : []), ...(can('delete') ? [schema.keepsDeleted ? standard.trash : standard.delete] : [])]),
+  ]
+  const selection: Selection = picked.all ? { all: toRequest(state, schema), count: data?.total.value ?? 0 } : { keys: picked.keys, count: picked.keys.length }
+  const title = t('New {name}', { name: schema.label.toLowerCase() })
+  // A linked record has no page of its own here, so its form opens beside the list.
+  const isPanel = schema.editInPanel || !opens
+  const add = (copyOf?: string) => (isPanel ? setForm({ title, copyOf }) : navigate(`${schema.name}/new${copyOf ? `?copy=${encodeURIComponent(copyOf)}` : ''}`))
+  const menuFor = (record: RecordData): MenuEntry[] => [
+    ...(record.abilities.includes('update') ? [{ label: t('Edit'), icon: 'pencil', run: () => (isPanel ? setForm({ id: record.key, title: t('Edit {name}', { name: record.title }) }) : navigate(editPath(schema.name, record.key))) }] : []),
+    ...(schema.duplicate && can('create') && !state.trashed ? [{ label: t('Duplicate'), icon: 'copy', run: () => add(record.key) }] : []),
+    ...actionsFor(schema, record, 'row').map((action) => ({ label: action.label, icon: action.icon, danger: action.tone === 'danger', run: () => actions.run(action, { keys: [record.key], count: 1 }) })),
+  ]
+  const buttons = !state.trashed && (
+    <>
+      {schema.actions.filter((action) => action.places.includes('list')).map((action) => (
+        <Button key={action.name} onClick={() => actions.run(action, { count: 0 })}>{action.icon && <Icon name={action.icon} />}{action.label}</Button>
+      ))}
+      {schema.attach && <Button onClick={() => setIsAttaching(true)}><Link2 aria-hidden className="size-4" />{t('Attach')}</Button>}
+      {can('create') && <Button look={heading ? 'primary' : 'plain'} onClick={() => add()}><Plus aria-hidden className="size-4" />{title}</Button>}
+    </>
+  )
   const canSearch = schema.columns.some((column) => column.searchable)
 
   const filters = <FilterBar schema={schema} source={source} state={state} change={change} />
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      {heading}
+      {heading && <div className="flex flex-wrap items-center gap-x-6 gap-y-3">{heading}<div className="ms-auto flex flex-wrap gap-2">{buttons}</div></div>}
       <div className="flex flex-wrap items-center gap-2">
-        {canSearch ? <SearchBox value={state.search} onChange={(search) => change({ search })} /> : filters}
-        <div className="ms-auto flex gap-2">
+        {canSearch && <SearchBox value={state.search} onChange={(search) => change({ search })} />}
+        {filters}
+        <div className="ms-auto flex flex-wrap gap-2">
+          {!heading && buttons}
+          {seesDeleted && (
+            <Button square aria-label={t('Deleted records')} title={t('Deleted records')} aria-pressed={!!state.trashed} look={state.trashed ? 'primary' : 'plain'} onClick={() => change({ trashed: state.trashed ? undefined : true })}>
+              <Trash2 aria-hidden className="size-4" />
+            </Button>
+          )}
           {schema.groups.length > 0 && (
             <Select label={t('Group by')} value={state.groupBy ?? ''} onChange={(group) => change({ groupBy: group || undefined })}>
               <option value="">{t('No groups')}</option>
@@ -66,8 +116,23 @@ export function List({ schema, source, state, change, heading, opens }: {
           </Popover>
         </div>
       </div>
-      {canSearch && filters}
-      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      {state.trashed && <p className="text-muted">{t('These records are deleted. You can restore them.')}</p>}
+      {(picked.all || picked.keys.length > 0) && (
+        <div role="region" aria-label={t('Picked records')} className="flex flex-wrap items-center gap-2 rounded-xl bg-accent/8 px-3 py-1.5">
+          <p role="status" className="me-2 font-medium">{t('{count} picked', { count: formatNumber(selection.count) })}</p>
+          {!picked.all && data && data.total.value > picked.keys.length && picked.keys.length >= data.rows.length && (
+            <Button look="quiet" onClick={() => setPicked({ keys: [], all: true })}>{t('Pick all {count}', { count: formatNumber(data.total.value) })}</Button>
+          )}
+          <div className="ms-auto flex flex-wrap gap-2">
+            {bulk.map((action) => (
+              <Button key={action.name} onClick={() => actions.run(action, selection)} className={action.tone === 'danger' ? 'text-danger' : ''}>{action.icon && <Icon name={action.icon} />}{action.label}</Button>
+            ))}
+            <Button look="quiet" onClick={() => setPicked(nothing)}>{t('Clear')}</Button>
+          </div>
+        </div>
+      )}
+      <FileSource value={source}>
+      <div className="border-t border-line">
         {error ? <Failure error={error} retry={refetch} />
           : !data ? <Loading />
           : data.rows.length === 0 ? (
@@ -77,12 +142,60 @@ export function List({ schema, source, state, change, heading, opens }: {
             </div>
           ) : (
             <div className={cx('transition-opacity', isPlaceholderData && 'opacity-60')}>
-              <Table schema={schema} columns={columns} data={data} state={state} change={change} opens={opens} />
+              <Table schema={schema} columns={columns} data={data} state={state} change={change} opens={opens} source={source} menuFor={menuFor} picked={bulk.length ? picked : undefined} setPicked={setPicked} />
             </div>
           )}
         {data && data.rows.length > 0 && <Pager data={data} state={state} size={state.pageSize ?? schema.pageSize} change={change} />}
       </div>
+      </FileSource>
+      {actions.dialog}
+      {isAttaching && <AttachDialog source={source} label={schema.pluralLabel} onClose={() => setIsAttaching(false)} />}
+      {form && (
+        <FormDialog
+          side
+          title={form.title}
+          target={{ source, id: form.id, copyOf: form.copyOf }}
+          submit={form.id ? t('Save') : t('Create')}
+          onClose={() => setForm(undefined)}
+          send={async (body) => {
+            await request(form.id ? 'PUT' : 'POST', `${source}/records${form.id ? `/${encodeURIComponent(form.id)}` : ''}`, body)
+            toast(form.id ? t('Saved.') : t('{name} added.', { name: schema.label }))
+            setForm(undefined)
+            await refresh(client)
+          }}
+        />
+      )}
     </section>
+  )
+}
+
+type Picked = { keys: string[]; all: boolean }
+const nothing: Picked = { keys: [], all: false }
+
+/** Links records that already exist. */
+function AttachDialog({ source, label, onClose }: { source: string; label: string; onClose: () => void }) {
+  const client = useQueryClient()
+  const [keys, setKeys] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const attach = async () => {
+    setBusy(true)
+    try {
+      await request('POST', `${source}/attach`, { keys })
+      onClose()
+      await refresh(client)
+    } catch (error) {
+      toast((error as Error).message, 'danger')
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog
+      title={t('Attach {name}', { name: label.toLowerCase() })}
+      onClose={onClose}
+      footer={<><Button look="quiet" onClick={onClose}>{t('Cancel')}</Button><Button look="primary" busy={busy} disabled={!keys.length} onClick={() => void attach()}>{t('Attach')}</Button></>}
+    >
+      <Picker autoFocus multiple label={label} source={`${source}/attach/options`} value={keys} onChange={setKeys} />
+    </Dialog>
   )
 }
 
@@ -107,7 +220,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
   }, [value])
 
   return (
-    <div className="relative w-full max-w-sm">
+    <div className="relative w-full sm:w-64">
       <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
       <input
         ref={input}
@@ -129,13 +242,18 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
   )
 }
 
-function Table({ schema, columns, data, state, change, opens }: {
+function Table({ schema, columns, data, state, change, opens, source, menuFor, picked, setPicked }: {
   schema: Schema
   columns: Column[]
   data: ListData
   state: ListState
   change: (change: Partial<ListState>) => void
   opens?: string
+  source: string
+  menuFor: (record: RecordData) => MenuEntry[]
+  /** Leave out when there is nothing to do with several records. */
+  picked?: Picked
+  setPicked: (picked: Picked) => void
 }) {
   const body = useRef<HTMLTableSectionElement>(null)
   const sort = state.sort ?? schema.defaultSort
@@ -143,6 +261,18 @@ function Table({ schema, columns, data, state, change, opens }: {
   const group = state.groupBy ? schema.columns.find((column) => column.name === state.groupBy) : undefined
   // The first column leads to the record, unless it already leads somewhere else.
   const lead = columns.find((column) => !column.linksTo && column.kind !== 'link' && column.kind !== 'image' && column.kind !== 'boolean') ?? columns[0]
+
+  const keys = data.rows.map((row) => row.key)
+  const isPicked = (key: string) => !!picked && (picked.all || picked.keys.includes(key))
+  const pick = (list: string[], on: boolean) => {
+    // Leaving one out of everything keeps the rest of this page.
+    const old = picked!.all ? keys : picked!.keys
+    setPicked({ keys: on ? [...new Set([...old, ...list])] : old.filter((key) => !list.includes(key)), all: false })
+  }
+  const count = keys.filter(isPicked).length
+  const menus = data.rows.map(menuFor)
+  const hasMenu = menus.some((menu) => menu.length > 0)
+  const width = columns.length + (picked ? 1 : 0) + (hasMenu ? 1 : 0)
 
   const toggle = (column: Column) => {
     const current = sort.find((item) => item.path === column.name)
@@ -164,6 +294,18 @@ function Table({ schema, columns, data, state, change, opens }: {
       <table className="w-full border-collapse text-start">
         <thead>
           <tr className="border-b border-line">
+            {picked && (
+              <th scope="col" className="w-0 ps-3">
+                <input
+                  type="checkbox"
+                  aria-label={t('Pick every row on this page')}
+                  className="block size-4 accent-solid"
+                  checked={count === keys.length}
+                  ref={(box) => { if (box) box.indeterminate = count > 0 && count < keys.length }}
+                  onChange={(event) => pick(keys, event.target.checked)}
+                />
+              </th>
+            )}
             {columns.map((column) => {
               const sorted = sort.find((item) => item.path === column.name)
               return (
@@ -171,7 +313,7 @@ function Table({ schema, columns, data, state, change, opens }: {
                   key={column.name}
                   scope="col"
                   aria-sort={sorted ? (sorted.descending ? 'descending' : 'ascending') : undefined}
-                  className={cx('px-4 py-2 text-xs font-medium whitespace-nowrap text-muted', isNumeric(column) ? 'text-end' : 'text-start')}
+                  className={cx('px-3 py-2 text-xs font-medium whitespace-nowrap text-muted', isNumeric(column) ? 'text-end' : 'text-start')}
                 >
                   {column.sortable ? (
                     <button type="button" onClick={() => toggle(column)} className={cx('group inline-flex min-h-6 items-center gap-1 rounded hover:text-ink', sorted && 'text-ink', isNumeric(column) && 'flex-row-reverse')}>
@@ -183,6 +325,7 @@ function Table({ schema, columns, data, state, change, opens }: {
                 </th>
               )
             })}
+            {hasMenu && <th scope="col" className="w-0"><span className="sr-only">{t('Tools')}</span></th>}
           </tr>
         </thead>
         <tbody ref={body} onKeyDown={move}>
@@ -190,20 +333,30 @@ function Table({ schema, columns, data, state, change, opens }: {
             <Fragment key={record.key}>
               {state.groupBy && (index === 0 || String(data.rows[index - 1].group) !== String(record.group)) && (
                 <tr className="border-b border-line bg-hover">
-                  <th scope="colgroup" colSpan={columns.length} className="px-4 py-2 text-start font-medium">
+                  <th scope="colgroup" colSpan={width} className="px-4 py-2 text-start font-medium">
                     {(group ? formatValue(record.group, group) : String(record.group ?? '')) || t('Empty')}
                   </th>
                 </tr>
               )}
-              <Row record={record} columns={columns} lead={lead} opens={opens} />
+              <Row
+                record={record}
+                columns={columns}
+                lead={lead}
+                opens={opens}
+                source={source}
+                menu={hasMenu ? menus[index] : undefined}
+                isPicked={picked && isPicked(record.key)}
+                onPick={(on) => pick([record.key], on)}
+              />
             </Fragment>
           ))}
         </tbody>
         {hasTotals && (
           <tfoot>
             <tr className="border-t border-line">
+              {picked && <td />}
               {columns.map((column) => (
-                <td key={column.name} className={cx('px-4 py-3 align-top tabular-nums', isNumeric(column) && 'text-end')}>
+                <td key={column.name} className={cx('px-3 py-3 align-top tabular-nums', isNumeric(column) && 'text-end')}>
                   {Object.entries(data.totals[column.name] ?? {}).map(([name, value]) => (
                     <div key={name} className="whitespace-nowrap">
                       <span className="text-xs text-muted">{t(totals[name as keyof typeof totals])} </span>
@@ -212,6 +365,7 @@ function Table({ schema, columns, data, state, change, opens }: {
                   ))}
                 </td>
               ))}
+              {hasMenu && <td />}
             </tr>
           </tfoot>
         )}
@@ -222,24 +376,40 @@ function Table({ schema, columns, data, state, change, opens }: {
 
 const totals = { count: 'Count', sum: 'Sum', average: 'Average', min: 'Lowest', max: 'Highest' }
 
-function Row({ record, columns, lead, opens }: { record: RecordData; columns: Column[]; lead: Column; opens?: string }) {
+function Row({ record, columns, lead, opens, source, menu, isPicked, onPick }: {
+  record: RecordData
+  columns: Column[]
+  lead: Column
+  opens?: string
+  source: string
+  menu?: MenuEntry[]
+  isPicked?: boolean
+  onPick: (on: boolean) => void
+}) {
   const path = opens && recordPath(opens, record.key)
   return (
     <tr
-      className={cx('border-b border-line last:border-b-0', path && 'cursor-pointer hover:bg-hover has-[[data-lead]:focus-visible]:bg-hover')}
+      className={cx('border-b border-line last:border-b-0', isPicked && 'bg-accent/5', path && 'cursor-pointer hover:bg-hover has-[[data-lead]:focus-visible]:bg-hover')}
       onClick={(event) => {
         // A click on a link, a button or selected text is not a click on the row.
-        if (!path || !isPlainClick(event) || (event.target as Element).closest('a, button, input, label') || getSelection()?.toString()) return
+        if (!path || !isPlainClick(event) || (event.target as Element).closest('a, button, input, select, label, [popover], dialog') || getSelection()?.toString()) return
         navigate(path)
       }}
     >
+      {isPicked !== undefined && (
+        <td className="ps-3">
+          <input type="checkbox" aria-label={t('Pick {name}', { name: record.title })} className="block size-4 accent-solid" checked={isPicked} onChange={(event) => onPick(event.target.checked)} />
+        </td>
+      )}
       {columns.map((column) => (
-        <td key={column.name} className={cx('px-4 py-2.5 align-middle', column === lead && 'min-w-36', isNumeric(column) && 'text-end tabular-nums')}>
+        <td key={column.name} className={cx('px-3 py-2 align-middle', column === lead && 'min-w-36', isNumeric(column) && 'text-end tabular-nums')}>
           {column === lead && path
             ? <Link to={path} data-lead className="rounded font-medium"><Cell column={column} record={record} /><span className="sr-only">{record.values[column.name] ? '' : record.title}</span></Link>
+            : canEditInline(column, record) ? <InlineEdit column={column} record={record} source={source} />
             : <Cell column={column} record={record} />}
         </td>
       ))}
+      {menu && <td className="py-1 pe-2 text-end"><ActionMenu label={t('Tools for {name}', { name: record.title })} entries={menu} /></td>}
     </tr>
   )
 }
@@ -248,7 +418,7 @@ function Pager({ data, state, size, change }: { data: ListData; state: ListState
   const from = (state.page - 1) * size + 1
   const total = formatNumber(data.total.value, data.total.isExact ? {} : { notation: 'compact', maximumFractionDigits: 1 })
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-2 text-muted">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-3 py-2 text-muted">
       <p role="status">
         {t(data.total.isExact ? '{from} to {to} of {total}' : '{from} to {to} of about {total}', {
           from: formatNumber(from), to: formatNumber(from + data.rows.length - 1), total,

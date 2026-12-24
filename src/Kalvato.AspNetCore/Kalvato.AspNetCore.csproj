@@ -8,6 +8,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Kalvato.Core/Kalvato.Core.csproj" />
+    <PackageReference Include="HtmlSanitizer" />
+    <PackageReference Include="Markdig" />
     <InternalsVisibleTo Include="Kalvato.AspNetCore.Tests" />
     <EmbeddedResource Include="$(UiDist)**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Visible="false" />
     <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />

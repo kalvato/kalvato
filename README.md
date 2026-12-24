@@ -29,9 +29,25 @@ public sealed class OrderResource : Resource<Order>
             .Column(o => o.Total).Money("USD").Total()
             .Filter(o => o.Status)
             .DefaultSort(o => o.PlacedAt, descending: true));
+
+        r.Form(f => f
+            .Field(o => o.Number).Unique()
+            .Field(o => o.Customer).Select(canCreate: true)
+            .Field(o => o.PaidAt).VisibleWhen(o => o.Get(x => x.Status) == OrderStatus.Paid)
+            .Repeater(o => o.Lines, line => line.Field(l => l.Product).Field(l => l.Quantity)));
+
+        r.Action("Mark as paid", a => a.Icon("credit-card").When(_ => o => o.Status == OrderStatus.Pending).Run(async run =>
+        {
+            foreach (var order in run.Records)
+            {
+                await order.UpdateAsync(o => o.Set(x => x.Status, OrderStatus.Paid));
+            }
+        }));
     }
 }
 ```
+
+Forms check your data annotations and database limits, on the server and in the browser. When two people change the same field, the second one sees both values and picks. Uploads go to a folder or to any S3-compatible storage. All rules are plain C#, and every request checks them again.
 
 No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
 
@@ -49,6 +65,13 @@ dotnet test
 ```
 
 The database tests need PostgreSQL and SQL Server. Put the connection strings in `KALVATO_TEST_POSTGRES` and `KALVATO_TEST_SQLSERVER`. Tests for a database without a connection string are skipped. The tests create and delete their own databases, called `kalvato_test_net8` and so on.
+
+The browser tests need a running sample. `KALVATO_BROWSER` names an installed browser, such as `msedge` or `chrome`:
+
+```
+cd ui
+KALVATO_BROWSER=chrome npm run e2e
+```
 
 Start a database for the sample with `docker compose up -d`. Then start the sample and open http://localhost:5080/admin:
 
