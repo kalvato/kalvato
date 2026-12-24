@@ -11,7 +11,7 @@ export function t(text: string, values?: Record<string, string | number>) {
 const region = navigator.languages.find((item) => item.split('-')[0] === language.split('-')[0])
 export const locale = () => (language.includes('-') ? language : region ?? language)
 
-/** A label inside a sentence. English uses small letters there, other languages keep the label as it is. */
-export const inside = (label: string) => (language.startsWith('en') ? label.toLowerCase() : label)
+/** A label inside a sentence. These languages use small letters there. German keeps the capital, and others have none. */
+export const inside = (label: string) => (['en', 'es', 'fr', 'pt'].includes(language.split('-')[0].toLowerCase()) ? label.toLowerCase() : label)
 
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ')

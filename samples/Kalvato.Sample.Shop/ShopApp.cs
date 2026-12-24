@@ -100,8 +100,13 @@ public static class ShopApp
 
         void Connect(PanelBuilder panel)
         {
-            // The first file holds the texts of Kalvato, the second one the labels of this shop.
-            panel.AddLanguage("fa", "فارسی", "Languages/kalvato.fa.json");
+            // The texts of Kalvato come with it. The files hold the labels of this shop.
+            panel.AddLanguages();
+            panel.AddLanguage("es", "Español", "Languages/shop.es.json");
+            panel.AddLanguage("de", "Deutsch", "Languages/shop.de.json");
+            panel.AddLanguage("fr", "Français", "Languages/shop.fr.json");
+            panel.AddLanguage("pt", "Português", "Languages/shop.pt.json");
+            panel.AddLanguage("ar", "العربية", "Languages/shop.ar.json");
             panel.AddLanguage("fa", "فارسی", "Languages/shop.fa.json");
             if (builder.Configuration["Provider"] == "Sql")
             {

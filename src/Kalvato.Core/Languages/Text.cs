@@ -47,8 +47,8 @@ public static class Text
         return result.ToString();
     }
 
-    /// <summary>A label inside a sentence. English uses small letters there, other languages keep the label as it is.</summary>
-    internal static string Inside(string label) => Language.Code.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? Get(label).ToLowerInvariant() : Get(label);
+    /// <summary>A label inside a sentence. Some languages use small letters there. German keeps the capital, and others have none.</summary>
+    internal static string Inside(string label) => Language.Code.Split('-')[0].ToLowerInvariant() is "en" or "es" or "fr" or "pt" ? Get(label).ToLowerInvariant() : Get(label);
 }
 
 /// <summary>Marks a text of the setup that the browser receives in the language of the user. Data never has this mark.</summary>

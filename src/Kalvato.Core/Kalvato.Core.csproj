@@ -6,6 +6,9 @@
     <Description>The Kalvato engine, independent of the web framework and the database.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../translations/*.json" Exclude="../../translations/en.json" LogicalName="languages/%(Filename).json" WithCulture="false" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Kalvato.AspNetCore" />
     <InternalsVisibleTo Include="Kalvato.EntityFrameworkCore" />
     <InternalsVisibleTo Include="Kalvato.Sql" />

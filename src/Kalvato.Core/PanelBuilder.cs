@@ -90,6 +90,31 @@ public class PanelBuilder
         return this;
     }
 
+    /// <summary>
+    /// Adds languages that come with Kalvato: Spanish (es), German (de), French (fr), Portuguese (pt), Arabic (ar) and Persian (fa).
+    /// Labels of your own stay English until you translate them with <see cref="AddLanguage(string, string, string)"/>.
+    /// </summary>
+    /// <param name="codes">The language tags. Without any, all of them are added.</param>
+    /// <example><c>panel.AddLanguages("es", "fr")</c></example>
+    public PanelBuilder AddLanguages(params string[] codes)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        foreach (var code in codes.Length == 0 ? PanelLanguage.BuiltIn.Keys : codes)
+        {
+            var language = PanelLanguage.ReadBuiltIn(code);
+
+            // The words of the app win, also when it added them first.
+            var own = Languages.Find(item => item.Code.Equals(language.Code, StringComparison.OrdinalIgnoreCase));
+            AddLanguage(language);
+            if (own is not null)
+            {
+                AddLanguage(own);
+            }
+        }
+
+        return this;
+    }
+
     /// <summary>Adds a language. People pick theirs in the menu below their name.</summary>
     /// <param name="code">The language tag, for example "fa" or "pt-BR".</param>
     /// <param name="name">The name of the language in that language.</param>

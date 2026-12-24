@@ -18,7 +18,7 @@ builder.Services.AddKalvato(panel =>
 {
     panel.BrandName = "Northwind Accounts";
     panel.AddEntityFramework<AccountsDb>().AddResource<UserResource>();
-    panel.AddLanguage("fa", "فارسی", "Languages/kalvato.fa.json");
+    panel.AddLanguages();
 });
 
 var app = builder.Build();

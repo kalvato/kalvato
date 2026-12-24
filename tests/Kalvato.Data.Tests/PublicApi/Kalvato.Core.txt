@@ -1123,6 +1123,7 @@ class Kalvato.PanelBuilder
   PanelBuilder AddDashboard<TDashboard>()
   PanelBuilder AddLanguage(string code, string name, IReadOnlyDictionary<string, string> words)
   PanelBuilder AddLanguage(string code, string name, string file)
+  PanelBuilder AddLanguages(string[] codes)
   PanelBuilder AddPage(string title, string component, Action<CustomPage> configure = null)
   PanelBuilder AddPlugin(IKalvatoPlugin plugin)
   PanelBuilder AddResource(Resource resource)

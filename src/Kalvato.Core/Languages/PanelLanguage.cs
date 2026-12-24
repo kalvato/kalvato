@@ -23,6 +23,30 @@ public sealed class PanelLanguage
 
     internal static PanelLanguage English { get; } = new("en", "English", new Dictionary<string, string>());
 
+    /// <summary>The languages that come with Kalvato, by tag.</summary>
+    internal static IReadOnlyDictionary<string, string> BuiltIn { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["es"] = "Español",
+        ["de"] = "Deutsch",
+        ["fr"] = "Français",
+        ["pt"] = "Português",
+        ["ar"] = "العربية",
+        ["fa"] = "فارسی",
+    };
+
+    /// <summary>Reads a language that comes with Kalvato.</summary>
+    internal static PanelLanguage ReadBuiltIn(string code)
+    {
+        if (!BuiltIn.TryGetValue(code, out var name))
+        {
+            throw new KalvatoConfigurationException($"Kalvato has no translation for '{code}'. It comes with {string.Join(", ", BuiltIn.Keys)}. For another language, use AddLanguage with a file of your own.");
+        }
+
+        code = code.ToLowerInvariant();
+        using var stream = typeof(PanelLanguage).Assembly.GetManifestResourceStream($"languages/{code}.json")!;
+        return new(code, name, JsonSerializer.Deserialize<Dictionary<string, string>>(stream)!);
+    }
+
     /// <summary>Reads a JSON file with one object: the English text on the left, the translation on the right.</summary>
     internal static PanelLanguage Read(string code, string name, string file)
     {

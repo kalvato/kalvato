@@ -102,8 +102,8 @@ function Shell({ meta }: { meta: Meta }) {
         <TenantSwitcher meta={meta} />
         <div className="px-3 pb-2 max-lg:hidden">
           <button type="button" aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'} onClick={() => setIsFinding(true)} className="flex min-h-8.5 w-full items-center gap-2.5 rounded-lg border border-line bg-surface px-2 text-muted hover:text-ink">
-            <Search aria-hidden className="size-4" />{t('Search everything')}
-            <kbd aria-hidden className="ms-auto text-xs">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+            <Search aria-hidden className="size-4 shrink-0" /><span className="truncate">{t('Search everything')}</span>
+            <kbd aria-hidden className="ms-auto shrink-0 text-xs">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
           </button>
         </div>
         <Navigation meta={meta} path={path} />

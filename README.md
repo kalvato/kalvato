@@ -200,13 +200,14 @@ Kalvato follows the foreign keys to find the company of each record. Lists, form
 
 ### Languages
 
-The panel speaks English. Add other languages with a JSON file that holds the English texts and their translations:
+The panel speaks English. Spanish, German, French, Portuguese, Arabic and Persian come with it:
 
 ```csharp
-panel.AddLanguage("fa", "فارسی", "Languages/fa.json");
+panel.AddLanguages("es", "fr");   // or AddLanguages() for all of them
+panel.AddLanguage("es", "Español", "Languages/shop.es.json");
 ```
 
-[translations](translations) has a Persian file, and `en.json` with every text to start your own from. The same file, or a second one, can translate your own labels, messages and choices: use the text from your code as the key. In your own code, `Text.Get("Shipped to {city}", ("city", city))` does the same.
+The second line adds a JSON file for your own labels, messages and choices, with the text from your code as the key. A file can also bring a whole new language. [translations/en.json](translations/en.json) has every text to start from. In your own code, `Text.Get("Shipped to {city}", ("city", city))` does the same.
 
 The browser of each person decides which language they see first, and they can change it in the menu below their name. Set `panel.DefaultLanguage` to start everyone in one language. Dates and numbers follow the language, and languages such as Persian, Arabic and Hebrew turn the whole layout around.
 
