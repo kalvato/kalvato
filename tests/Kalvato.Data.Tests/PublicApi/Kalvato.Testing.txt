@@ -1,0 +1,28 @@
+sealed class Kalvato.Testing.PanelTest
+  ClaimsPrincipal Principal { get; }
+  PanelTest As(ClaimsPrincipal user)
+  PanelTest In(string tenant)
+  ResourceTest Resource(string name)
+  Task<IReadOnlyList<string>> ResourcesAsync(CancellationToken cancellationToken = null)
+  Task<T> RunAsync<T>(Func<PanelEngine, KalvatoContext, Task<T>> work, CancellationToken cancellationToken = null)
+  Task<T> WidgetAsync<T>(string dashboard, string widget, PeriodRequest period = null, CancellationToken cancellationToken = null)
+  new(IServiceProvider services, ClaimsPrincipal user = null, string panel = default, string tenant = null)
+  static ClaimsPrincipal User(string id, string[] roles)
+  string Panel { get; }
+  string Tenant { get; }
+sealed class Kalvato.Testing.ResourceTest
+  ResourceTest Related(string key, string relation)
+  Task UpdateAsync(string key, object values, CancellationToken cancellationToken = null)
+  Task<BulkResult> DeleteAsync(string[] keys)
+  Task<BulkResult> ForceDeleteAsync(string[] keys)
+  Task<BulkResult> RestoreAsync(string[] keys)
+  Task<BulkResult> RunAsync(string action, IReadOnlyList<string> keys = null, object values = null, CancellationToken cancellationToken = null)
+  Task<FormSchema> FormAsync(string key = null, object values = null, CancellationToken cancellationToken = null)
+  Task<ListResult> FilterAsync(object filters, CancellationToken cancellationToken = null)
+  Task<ListResult> ListAsync(ListRequest request = null, CancellationToken cancellationToken = null)
+  Task<ListResult> SearchAsync(string text, CancellationToken cancellationToken = null)
+  Task<RecordResult> GetAsync(string key, CancellationToken cancellationToken = null)
+  Task<ResourceSchema> DescribeAsync(CancellationToken cancellationToken = null)
+  Task<bool> CanAsync(Ability ability, CancellationToken cancellationToken = null)
+  Task<string> CreateAsync(object values, CancellationToken cancellationToken = null)
+  Task<string> ExportAsync(ListRequest request = null, CancellationToken cancellationToken = null)

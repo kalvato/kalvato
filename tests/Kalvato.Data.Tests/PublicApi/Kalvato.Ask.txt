@@ -1,0 +1,9 @@
+sealed class Kalvato.Ask.KalvatoAskOptions
+  Func<IServiceProvider, IChatClient> Client { get; set; }
+  IList<string> Examples { get; }
+  TimeSpan Timeout { get; set; }
+  int QuestionsPerHour { get; set; }
+  new()
+  string Instructions { get; set; }
+static class Microsoft.Extensions.DependencyInjection.KalvatoAskServiceCollectionExtensions
+  static IServiceCollection AddKalvatoAsk(IServiceCollection services, Action<KalvatoAskOptions> configure = null)

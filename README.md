@@ -226,6 +226,21 @@ app.MapKalvato("/admin").RequireAuthorization("Admins");
 
 People sign in with a password, a code from an authenticator app, or one of ten recovery codes. With `RequireTwoFactor`, nobody opens a panel before the second step is set up. Too many wrong attempts lock an account for a while, as set in ASP.NET Core Identity. The pages take the name, logo, color and languages of your panel, and work without scripts. There is no page to register or to reset a forgotten password. [samples/Kalvato.Sample.SignIn](samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
 
+### Tests
+
+`Kalvato.Testing` uses a panel the way one user would, without a browser and with any test framework:
+
+```csharp
+var panel = new PanelTest(app.Services, PanelTest.User("7", "Sales"));
+var orders = panel.Resource("orders");
+
+var key = await orders.CreateAsync(new { Number = "SO-1", Customer = 3 });
+await orders.RunAsync("mark-as-paid", [key]);
+Assert.False(await panel.As(PanelTest.User("8")).Resource("orders").CanAsync(Ability.Delete));
+```
+
+Every call goes through the rules, checks and hooks of the panel, and has services of its own, as a request has.
+
 ### What Kalvato stores
 
 The history, saved views, questions, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.

@@ -1,0 +1,1423 @@
+sealed class Kalvato.Actions.ActionBuilder<T> : ActionOptions<T, ActionBuilder<T>>
+  ActionBuilder<T> Run(Func<ActionRun<T>, Task<ActionResult>> run)
+  ActionBuilder<T> Run(Func<ActionRun<T>, Task> run)
+sealed class Kalvato.Actions.ActionBuilder<T, TInput> : ActionOptions<T, ActionBuilder<T, TInput>>
+  ActionBuilder<T, TInput> Form(Action<FormBuilder<TInput>> configure)
+  ActionBuilder<T, TInput> Run(Func<ActionRun<T>, TInput, Task<ActionResult>> run)
+  ActionBuilder<T, TInput> Run(Func<ActionRun<T>, TInput, Task> run)
+sealed class Kalvato.Actions.ActionDefinition
+  ActionPlace Places { get; }
+  FormDefinition Form { get; }
+  Tone Tone { get; }
+  bool InAgents { get; }
+  new()
+  string Confirm { get; }
+  string Icon { get; }
+  string Label { get; set; }
+  string Name { get; init; }
+sealed class Kalvato.Actions.ActionFile : IEquatable<ActionFile>
+  byte[] Content { get; init; }
+  new(string Name, string ContentType, byte[] Content)
+  string ContentType { get; init; }
+  string Name { get; init; }
+abstract class Kalvato.Actions.ActionOptions<T, TSelf>
+  TSelf Allow(Func<KalvatoContext, bool> check)
+  TSelf AllowAgents()
+  TSelf Confirm(string question)
+  TSelf Icon(string lucideIcon)
+  TSelf Label(string label)
+  TSelf On(ActionPlace places)
+  TSelf Policy(string policy)
+  TSelf Tone(Tone tone)
+  TSelf When(Func<KalvatoContext, Expression<Func<T, bool>>> condition)
+enum Kalvato.Actions.ActionPlace
+  Bulk = 4
+  List = 8
+  Page = 2
+  Row = 1
+sealed class Kalvato.Actions.ActionRecord<T>
+  TValue Get<TValue>(Expression<Func<T, TValue>> path)
+  Task DeleteAsync()
+  Task UpdateAsync(Action<FormState<T>> change)
+  string Key { get; }
+sealed class Kalvato.Actions.ActionResult : IEquatable<ActionResult>
+  ActionFile File { get; init; }
+  Tone Tone { get; init; }
+  new()
+  static ActionResult Download(string name, string contentType, byte[] content)
+  static ActionResult OpenPage(string address)
+  static ActionResult Success(string message)
+  static ActionResult Warning(string message)
+  string Message { get; init; }
+  string Open { get; init; }
+sealed class Kalvato.Actions.ActionRun<T>
+  DbConnection Connection { get; }
+  DbTransaction Transaction { get; }
+  IReadOnlyList<ActionRecord<T>> Records { get; }
+  KalvatoContext Context { get; }
+  TService Get<TService>()
+sealed class Kalvato.CustomPage
+  Func<KalvatoContext, Task<object>> Load { get; set; }
+  bool InMenu { get; set; }
+  int Order { get; set; }
+  string Component { get; }
+  string Group { get; set; }
+  string Icon { get; set; }
+  string Name { get; }
+  string Policy { get; set; }
+  string Title { get; }
+abstract class Kalvato.Dashboards.Dashboard
+  abstract void Configure(DashboardBuilder d)
+  new()
+  virtual string Name { get; }
+sealed class Kalvato.Dashboards.DashboardBuilder
+  DashboardBuilder Chart<T>(string title, Action<WidgetBuilder<T>> configure)
+  DashboardBuilder Custom(string title, string component, Func<WidgetContext, Task<object>> load = null, Action<WidgetBuilder<Row>> configure = null)
+  DashboardBuilder Icon(string lucideIcon)
+  DashboardBuilder Menu(string group, int order = 0)
+  DashboardBuilder Number(string title, Func<WidgetContext, Task<decimal>> load, Action<WidgetBuilder<Row>> configure = null)
+  DashboardBuilder Number<T>(string title, Action<WidgetBuilder<T>> configure = null)
+  DashboardBuilder Period(int days = 30)
+  DashboardBuilder Policy(string policy)
+  DashboardBuilder Refresh(int seconds)
+  DashboardBuilder Table<T>(string title, Action<TableBuilder<T>> table = null, Action<WidgetBuilder<T>> configure = null)
+  DashboardBuilder Title(string title)
+sealed class Kalvato.Dashboards.DashboardDefinition
+  List<WidgetDefinition> Widgets { get; }
+  int Order { get; }
+  int? Days { get; }
+  int? RefreshSeconds { get; }
+  new()
+  string Group { get; }
+  string Icon { get; }
+  string Name { get; init; }
+  string Title { get; }
+sealed class Kalvato.Dashboards.WidgetBuilder<T>
+  WidgetBuilder<T> Average(Expression<Func<T, object>> path)
+  WidgetBuilder<T> Bar()
+  WidgetBuilder<T> By(Expression<Func<T, object>> path, int limit = 8)
+  WidgetBuilder<T> Count()
+  WidgetBuilder<T> Decimals(int decimals)
+  WidgetBuilder<T> Line()
+  WidgetBuilder<T> LowerIsBetter()
+  WidgetBuilder<T> Max(Expression<Func<T, object>> path)
+  WidgetBuilder<T> Min(Expression<Func<T, object>> path)
+  WidgetBuilder<T> Money(string currency)
+  WidgetBuilder<T> On(Expression<Func<T, object>> date, DateUnit? unit = null)
+  WidgetBuilder<T> Pie()
+  WidgetBuilder<T> Policy(string policy)
+  WidgetBuilder<T> Rows(int rows)
+  WidgetBuilder<T> Series(Expression<Func<T, object>> path)
+  WidgetBuilder<T> Span(int columns)
+  WidgetBuilder<T> Sum(Expression<Func<T, object>> path)
+  WidgetBuilder<T> Text(string text)
+  WidgetBuilder<T> Where(Expression<Func<T, bool>> condition)
+  WidgetBuilder<T> Where(Func<KalvatoContext, Expression<Func<T, bool>>> condition)
+sealed class Kalvato.Dashboards.WidgetContext : IEquatable<WidgetContext>
+  DateOnly From { get; init; }
+  DateOnly To { get; init; }
+  KalvatoContext Context { get; init; }
+  new(KalvatoContext Context, DateOnly From, DateOnly To)
+sealed class Kalvato.Dashboards.WidgetDefinition
+  WidgetKind Kind { get; set; }
+  bool LowerIsBetter { get; }
+  int Span { get; }
+  int? Decimals { get; }
+  new()
+  string Component { get; }
+  string Currency { get; }
+  string Name { get; init; }
+  string Text { get; }
+  string Title { get; init; }
+enum Kalvato.Dashboards.WidgetKind
+  Bar = 2
+  Custom = 5
+  Line = 1
+  Number = 0
+  Pie = 3
+  Table = 4
+sealed class Kalvato.Data.Aggregate : IEquatable<Aggregate>
+  AggregateFunction Function { get; init; }
+  new(AggregateFunction Function, string Path = null)
+  string Path { get; init; }
+enum Kalvato.Data.AggregateFunction
+  Average = 2
+  Count = 0
+  Max = 4
+  Min = 3
+  Sum = 1
+sealed class Kalvato.Data.DataModel
+  EntityModel Find(Type type)
+  EntityModel Find(string name)
+  IReadOnlyList<EntityModel> Entities { get; init; }
+  new()
+sealed class Kalvato.Data.DataPath
+  EntityModel Owner(EntityModel root)
+  IReadOnlyList<NavigationModel> Navigations { get; }
+  NavigationModel Counted { get; }
+  PropertyModel Property { get; }
+  Type Type { get; }
+  static DataPath Resolve(EntityModel entity, string path)
+  static DataPath TryResolve(EntityModel entity, string path)
+  static string FromExpression(LambdaExpression expression)
+  string Text { get; }
+enum Kalvato.Data.DateUnit
+  Day = 0
+  Month = 1
+  Year = 2
+sealed class Kalvato.Data.EntityModel
+  IReadOnlyCollection<NavigationModel> Navigations { get; }
+  IReadOnlyList<PropertyModel> Properties { get; init; }
+  IReadOnlyList<string> Key { get; init; }
+  NavigationModel FindNavigation(string name)
+  PropertyModel FindProperty(string name)
+  Type ClrType { get; init; }
+  bool IsReadOnly { get; init; }
+  new()
+  string Comment { get; init; }
+  string Name { get; init; }
+  string Query { get; init; }
+  string Schema { get; init; }
+  string Table { get; init; }
+  virtual string ToString()
+  void AddNavigation(NavigationModel navigation)
+sealed class Kalvato.Data.EntityQuery : IEquatable<EntityQuery>
+  EntityModel Entity { get; init; }
+  Filter Filter { get; init; }
+  IReadOnlyList<Sort> Sort { get; init; }
+  IReadOnlyList<string> Select { get; init; }
+  LinkedFrom Via { get; init; }
+  int Skip { get; init; }
+  int? Take { get; init; }
+  new(EntityModel Entity)
+abstract class Kalvato.Data.Filter : IEquatable<Filter>
+  abstract IEnumerable<string> Paths { get; }
+  abstract bool Matches(Func<string, object> read)
+  new()
+  static Filter All(IEnumerable<Filter> filters)
+  static Filter Any(IEnumerable<Filter> filters)
+  static Filter From<T>(Expression<Func<T, bool>> expression)
+  static Filter Never { get; }
+  static Filter Where(string path, FilterOperator op, object value = null)
+sealed class Kalvato.Data.FilterCondition : Filter, IEquatable<Filter>, IEquatable<FilterCondition>
+  FilterOperator Operator { get; init; }
+  new(string Path, FilterOperator Operator, object Value)
+  object Value { get; init; }
+  string Path { get; init; }
+  virtual IEnumerable<string> Paths { get; }
+  virtual bool Matches(Func<string, object> read)
+sealed class Kalvato.Data.FilterGroup : Filter, IEquatable<Filter>, IEquatable<FilterGroup>
+  IReadOnlyList<Filter> Items { get; init; }
+  bool IsAny { get; init; }
+  new(bool IsAny, IReadOnlyList<Filter> Items)
+  virtual IEnumerable<string> Paths { get; }
+  virtual bool Matches(Func<string, object> read)
+sealed class Kalvato.Data.FilterLinked : Filter, IEquatable<Filter>, IEquatable<FilterLinked>
+  Filter Inner { get; init; }
+  new(string Navigation, Filter Inner)
+  string Navigation { get; init; }
+  virtual IEnumerable<string> Paths { get; }
+  virtual bool Matches(Func<string, object> read)
+sealed class Kalvato.Data.FilterNot : Filter, IEquatable<Filter>, IEquatable<FilterNot>
+  Filter Inner { get; init; }
+  new(Filter Inner)
+  virtual IEnumerable<string> Paths { get; }
+  virtual bool Matches(Func<string, object> read)
+enum Kalvato.Data.FilterOperator
+  Contains = 6
+  EndsWith = 8
+  Equal = 0
+  Greater = 4
+  GreaterOrEqual = 5
+  In = 9
+  IsNotNull = 11
+  IsNull = 10
+  Less = 2
+  LessOrEqual = 3
+  NotEqual = 1
+  StartsWith = 7
+sealed class Kalvato.Data.Grouping : IEquatable<Grouping>
+  DateUnit? Unit { get; init; }
+  new(string Path, DateUnit? Unit = null)
+  string Path { get; init; }
+interface Kalvato.Data.IDataProvider
+  abstract Task<DataModel> GetModelAsync(IServiceProvider services, CancellationToken cancellationToken)
+  abstract Task<T> RunAsync<T>(IServiceProvider services, bool transaction, Func<IDataSession, Task<T>> work, CancellationToken cancellationToken)
+interface Kalvato.Data.IDataSession
+  abstract DbConnection Connection { get; }
+  abstract DbTransaction Transaction { get; }
+  abstract IAsyncEnumerable<object[]> StreamAsync(EntityQuery query, CancellationToken cancellationToken)
+  abstract Task LinkAsync(LinkedFrom from, IReadOnlyList<object> target, CancellationToken cancellationToken)
+  abstract Task LockAsync(EntityModel entity, IReadOnlyList<object> key, CancellationToken cancellationToken)
+  abstract Task UnlinkAsync(LinkedFrom from, IReadOnlyList<object> target, CancellationToken cancellationToken)
+  abstract Task<IReadOnlyList<object>> InsertAsync(EntityModel entity, IReadOnlyDictionary<string, object> values, bool keepKey, CancellationToken cancellationToken)
+  abstract Task<IReadOnlyList<object[]>> AggregateAsync(EntityQuery query, IReadOnlyList<Grouping> groups, IReadOnlyList<Aggregate> aggregates, CancellationToken cancellationToken)
+  abstract Task<IReadOnlyList<object[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken)
+  abstract Task<bool> DeleteAsync(EntityModel entity, IReadOnlyList<object> key, CancellationToken cancellationToken)
+  abstract Task<bool> UpdateAsync(EntityModel entity, IReadOnlyList<object> key, IReadOnlyDictionary<string, object> values, CancellationToken cancellationToken)
+  abstract Task<int> CountAsync(EntityQuery query, int limit, CancellationToken cancellationToken)
+  abstract Task<long?> EstimateAsync(EntityModel entity, CancellationToken cancellationToken)
+interface Kalvato.Data.IQuerySource
+  abstract Task<EntityModel> DescribeAsync(IServiceProvider services, string name, string query, string key, CancellationToken cancellationToken)
+sealed class Kalvato.Data.JoinTable : IEquatable<JoinTable>
+  IReadOnlyList<string> LocalColumns { get; init; }
+  IReadOnlyList<string> TargetColumns { get; init; }
+  new(string Schema, string Table, IReadOnlyList<string> LocalColumns, IReadOnlyList<string> TargetColumns)
+  string Schema { get; init; }
+  string Table { get; init; }
+sealed class Kalvato.Data.LinkedFrom : IEquatable<LinkedFrom>
+  EntityModel Parent { get; init; }
+  IReadOnlyList<object> Key { get; init; }
+  NavigationModel Navigation { get; init; }
+  new(EntityModel Parent, IReadOnlyList<object> Key, NavigationModel Navigation)
+enum Kalvato.Data.NavigationKind
+  Collection = 1
+  ManyToMany = 2
+  Reference = 0
+sealed class Kalvato.Data.NavigationModel : IEquatable<NavigationModel>
+  EntityModel Target { get; init; }
+  IReadOnlyList<string> LocalKey { get; init; }
+  IReadOnlyList<string> TargetKey { get; init; }
+  JoinTable Join { get; init; }
+  NavigationKind Kind { get; init; }
+  bool CascadesDelete { get; init; }
+  bool HoldsForeignKey { get; init; }
+  bool IsOwned { get; init; }
+  bool IsRequired { get; init; }
+  new()
+  string Name { get; init; }
+  virtual string ToString()
+sealed class Kalvato.Data.PropertyModel
+  IReadOnlyList<string> EnumValues { get; init; }
+  Type StoreType { get; set; }
+  Type Type { get; set; }
+  bool IsConcurrencyToken { get; init; }
+  bool IsGenerated { get; init; }
+  bool IsIndexed { get; init; }
+  bool IsKey { get; init; }
+  bool IsNullable { get; init; }
+  bool IsReadOnly { get; init; }
+  bool IsUnique { get; init; }
+  bool IsUtc { get; init; }
+  int? MaxLength { get; init; }
+  int? Precision { get; init; }
+  int? Scale { get; init; }
+  new()
+  string Column { get; init; }
+  string ColumnType { get; init; }
+  string Comment { get; init; }
+  string Name { get; init; }
+  virtual string ToString()
+sealed class Kalvato.Data.Sort : IEquatable<Sort>
+  bool Descending { get; init; }
+  new(string Path, bool Descending = False)
+  string Path { get; init; }
+static class Kalvato.Data.ValueCodec
+  static IReadOnlyList<object> ReadKey(EntityModel entity, string text)
+  static bool TryRead(object input, PropertyModel property, ref object value)
+  static object ToJson(object value)
+  static string WriteKey(IEnumerable<object> key)
+sealed class Kalvato.Engine.ActionSchema : IEquatable<ActionSchema>
+  IReadOnlyList<ActionPlace> Places { get; init; }
+  Tone Tone { get; init; }
+  bool HasForm { get; init; }
+  new(string Name, string Label, string Icon, Tone Tone, IReadOnlyList<ActionPlace> Places, string Confirm, bool HasForm)
+  string Confirm { get; init; }
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
+sealed class Kalvato.Engine.AgentCall : IEquatable<AgentCall>
+  DateTime CreatedAt { get; init; }
+  new(string Id, string Tool, string Resource, string ResourceLabel, string Key, string Details, string State, string Message, string User, string Token, DateTime CreatedAt)
+  string Details { get; init; }
+  string Id { get; init; }
+  string Key { get; init; }
+  string Message { get; init; }
+  string Resource { get; init; }
+  string ResourceLabel { get; init; }
+  string State { get; init; }
+  string Token { get; init; }
+  string Tool { get; init; }
+  string User { get; init; }
+sealed class Kalvato.Engine.AgentCallList : IEquatable<AgentCallList>
+  IReadOnlyList<AgentCall> Calls { get; init; }
+  bool IsEverybody { get; init; }
+  new(IReadOnlyList<AgentCall> Calls, string Next, bool IsEverybody)
+  string Next { get; init; }
+enum Kalvato.Engine.AnswerKind
+  Bar = 2
+  Line = 3
+  Number = 1
+  Pie = 4
+  Table = 0
+sealed class Kalvato.Engine.BulkRequest : IEquatable<BulkRequest>
+  IReadOnlyDictionary<string, JsonElement> Values { get; init; }
+  IReadOnlyList<string> Keys { get; init; }
+  ListRequest All { get; init; }
+  new()
+sealed class Kalvato.Engine.BulkResult : IEquatable<BulkResult>
+  ActionResult Result { get; init; }
+  int Changed { get; init; }
+  int Skipped { get; init; }
+  new(int Changed, int Skipped, ActionResult Result = null)
+sealed class Kalvato.Engine.ChartResult : IEquatable<ChartResult>
+  DateUnit? Unit { get; init; }
+  IReadOnlyList<ChartSeries> Series { get; init; }
+  IReadOnlyList<string> Labels { get; init; }
+  bool HasOther { get; init; }
+  new(IReadOnlyList<string> Labels, DateUnit? Unit, IReadOnlyList<ChartSeries> Series)
+sealed class Kalvato.Engine.ChartSeries : IEquatable<ChartSeries>
+  IReadOnlyList<double> Values { get; init; }
+  new(string Name, IReadOnlyList<double> Values)
+  string Name { get; init; }
+sealed class Kalvato.Engine.ColumnSchema : IEquatable<ColumnSchema>
+  DisplayKind Kind { get; init; }
+  IReadOnlyList<Choice> Choices { get; init; }
+  bool Computed { get; init; }
+  bool Editable { get; init; }
+  bool Hidden { get; init; }
+  bool Searchable { get; init; }
+  bool Sortable { get; init; }
+  int? Decimals { get; init; }
+  new(string Name, string Label, DisplayKind Kind, string Type, bool Sortable, bool Searchable, bool Hidden, string Currency, int? Decimals, string Description, IReadOnlyList<Choice> Choices, string LinksTo, bool Computed, bool Editable, string Component)
+  string Component { get; init; }
+  string Currency { get; init; }
+  string Description { get; init; }
+  string Label { get; init; }
+  string LinksTo { get; init; }
+  string Name { get; init; }
+  string Type { get; init; }
+sealed class Kalvato.Engine.ConditionRequest : IEquatable<ConditionRequest>
+  FilterOperator Operator { get; init; }
+  IReadOnlyList<ConditionRequest> Items { get; init; }
+  JsonElement? Value { get; init; }
+  bool Any { get; init; }
+  new()
+  string Path { get; init; }
+sealed class Kalvato.Engine.DashboardSchema : IEquatable<DashboardSchema>
+  IReadOnlyList<WidgetSchema> Widgets { get; init; }
+  int? Days { get; init; }
+  int? RefreshSeconds { get; init; }
+  new(string Name, string Title, int? Days, int? RefreshSeconds, IReadOnlyList<WidgetSchema> Widgets)
+  string Name { get; init; }
+  string Title { get; init; }
+enum Kalvato.Engine.ExportFormat
+  Csv = 0
+  Excel = 1
+sealed class Kalvato.Engine.ExportRequest : IEquatable<ExportRequest>
+  ExportFormat Format { get; init; }
+  IReadOnlyList<string> Columns { get; init; }
+  IReadOnlyList<string> Keys { get; init; }
+  ListRequest List { get; init; }
+  new()
+  string TimeZone { get; init; }
+sealed class Kalvato.Engine.FieldSchema : IEquatable<FieldSchema>
+  FieldKind Kind { get; init; }
+  FormSchema Items { get; init; }
+  IReadOnlyList<Choice> Choices { get; init; }
+  IReadOnlyList<string> Extensions { get; init; }
+  bool Linked { get; init; }
+  bool Many { get; init; }
+  bool ReadOnly { get; init; }
+  bool Required { get; init; }
+  bool Utc { get; init; }
+  decimal? Max { get; init; }
+  decimal? Min { get; init; }
+  int Span { get; init; }
+  int? Decimals { get; init; }
+  int? MaxItems { get; init; }
+  int? MaxLength { get; init; }
+  int? MinItems { get; init; }
+  long? MaxBytes { get; init; }
+  new()
+  string Component { get; init; }
+  string CreatesIn { get; init; }
+  string Currency { get; init; }
+  string Help { get; init; }
+  string Label { get; init; }
+  string Language { get; init; }
+  string Name { get; init; }
+  string Placeholder { get; init; }
+  string Prefix { get; init; }
+  string Suffix { get; init; }
+  string Type { get; init; }
+sealed class Kalvato.Engine.FilterSchema : IEquatable<FilterSchema>
+  FilterKind Kind { get; init; }
+  IReadOnlyList<Choice> Choices { get; init; }
+  new(string Name, string Label, FilterKind Kind, string Type, IReadOnlyList<Choice> Choices, string OptionsFrom)
+  string Label { get; init; }
+  string Name { get; init; }
+  string OptionsFrom { get; init; }
+  string Type { get; init; }
+sealed class Kalvato.Engine.FormRequest : IEquatable<FormRequest>
+  IReadOnlyDictionary<string, JsonElement> Values { get; init; }
+  IReadOnlyList<string> Keys { get; init; }
+  new()
+  string Action { get; init; }
+  string Changed { get; init; }
+  string CopyOf { get; init; }
+  string Field { get; init; }
+  string Key { get; init; }
+  string Nested { get; init; }
+  string Search { get; init; }
+sealed class Kalvato.Engine.FormSchema : IEquatable<FormSchema>
+  IReadOnlyDictionary<string, object> Values { get; init; }
+  IReadOnlyList<FieldSchema> Fields { get; init; }
+  IReadOnlyList<string> Live { get; init; }
+  LayoutNode Layout { get; init; }
+  new()
+sealed class Kalvato.Engine.HistoryEntry : IEquatable<HistoryEntry>
+  DateTime At { get; init; }
+  HistoryKind Kind { get; init; }
+  IReadOnlyList<HistoryField> Fields { get; init; }
+  IReadOnlyList<HistoryItem> Items { get; init; }
+  Origin Origin { get; init; }
+  bool CanRestore { get; init; }
+  new()
+  string Id { get; init; }
+  string Key { get; init; }
+  string Title { get; init; }
+  string User { get; init; }
+sealed class Kalvato.Engine.HistoryField : IEquatable<HistoryField>
+  DisplayKind Kind { get; init; }
+  IReadOnlyList<Choice> Choices { get; init; }
+  bool IsHidden { get; init; }
+  int? Decimals { get; init; }
+  new(string Name, string Label, DisplayKind Kind, string Type, string Currency, int? Decimals, IReadOnlyList<Choice> Choices, object Old, object New, bool IsHidden)
+  object New { get; init; }
+  object Old { get; init; }
+  string Currency { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
+  string Type { get; init; }
+sealed class Kalvato.Engine.HistoryItem : IEquatable<HistoryItem>
+  HistoryKind Kind { get; init; }
+  IReadOnlyList<HistoryField> Fields { get; init; }
+  new(string Label, string Title, HistoryKind Kind, IReadOnlyList<HistoryField> Fields)
+  string Label { get; init; }
+  string Title { get; init; }
+sealed class Kalvato.Engine.HistoryRequest : IEquatable<HistoryRequest>
+  HistoryKind? Kind { get; init; }
+  Origin? Origin { get; init; }
+  new(string Before = null, HistoryKind? Kind = null, Origin? Origin = null)
+  string Before { get; init; }
+sealed class Kalvato.Engine.HistoryResult : IEquatable<HistoryResult>
+  IReadOnlyList<HistoryEntry> Entries { get; init; }
+  new(IReadOnlyList<HistoryEntry> Entries, string Next)
+  string Next { get; init; }
+sealed class Kalvato.Engine.ImportField : IEquatable<ImportField>
+  bool Linked { get; init; }
+  bool Required { get; init; }
+  new(string Name, string Label, bool Required, bool Linked)
+  string Label { get; init; }
+  string Name { get; init; }
+sealed class Kalvato.Engine.ImportPlan : IEquatable<ImportPlan>
+  DateOrder Dates { get; init; }
+  IReadOnlyDictionary<string, int> Mapping { get; init; }
+  IReadOnlyList<IReadOnlyList<string>> Sample { get; init; }
+  IReadOnlyList<ImportField> Fields { get; init; }
+  IReadOnlyList<string> Headers { get; init; }
+  IReadOnlyList<string> MatchBy { get; init; }
+  int Rows { get; init; }
+  new()
+sealed class Kalvato.Engine.ImportRequest : IEquatable<ImportRequest>
+  DateOrder Dates { get; init; }
+  IReadOnlyDictionary<string, int> Mapping { get; init; }
+  bool DecimalComma { get; init; }
+  new()
+  string File { get; init; }
+  string MatchBy { get; init; }
+  string TimeZone { get; init; }
+sealed class Kalvato.Engine.ImportResult : IEquatable<ImportResult>
+  int Failed { get; init; }
+  int Saved { get; init; }
+  new(int Saved, int Failed)
+sealed class Kalvato.Engine.InboxResult : IEquatable<InboxResult>
+  IReadOnlyList<NotificationResult> Items { get; init; }
+  int Unread { get; init; }
+  new(int Unread, IReadOnlyList<NotificationResult> Items)
+sealed class Kalvato.Engine.ListRequest : IEquatable<ListRequest>
+  ConditionRequest Where { get; init; }
+  IReadOnlyDictionary<string, JsonElement> Filters { get; init; }
+  IReadOnlyList<Sort> Sort { get; init; }
+  bool Trashed { get; init; }
+  int Page { get; init; }
+  int? PageSize { get; init; }
+  new()
+  string GroupBy { get; init; }
+  string Search { get; init; }
+sealed class Kalvato.Engine.ListResult : IEquatable<ListResult>
+  IReadOnlyDictionary<string, IReadOnlyDictionary<string, object>> Totals { get; init; }
+  IReadOnlyList<RecordResult> Rows { get; init; }
+  TotalCount Total { get; init; }
+  bool HasMore { get; init; }
+  new(IReadOnlyList<RecordResult> Rows, TotalCount Total, bool HasMore, IReadOnlyDictionary<string, IReadOnlyDictionary<string, object>> Totals)
+sealed class Kalvato.Engine.MenuItem : IEquatable<MenuItem>
+  bool IsExternal { get; init; }
+  bool NewTab { get; init; }
+  new(string Name, string Label, string Icon, string Group, string PageGroup = null)
+  string Group { get; init; }
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
+  string PageGroup { get; init; }
+sealed class Kalvato.Engine.NewToken : IEquatable<NewToken>
+  TokenResult Token { get; init; }
+  new(TokenResult Token, string Secret)
+  string Secret { get; init; }
+sealed class Kalvato.Engine.NotificationResult : IEquatable<NotificationResult>
+  DateTime CreatedAt { get; init; }
+  Guid Id { get; init; }
+  Tone Tone { get; init; }
+  bool IsRead { get; init; }
+  new(Guid Id, string Title, string Body, Tone Tone, string Link, string Icon, DateTime CreatedAt, bool IsRead)
+  string Body { get; init; }
+  string Icon { get; init; }
+  string Link { get; init; }
+  string Title { get; init; }
+sealed class Kalvato.Engine.NumberResult : IEquatable<NumberResult>
+  IReadOnlyList<double> Points { get; init; }
+  new(object Value, object Previous, IReadOnlyList<double> Points)
+  object Previous { get; init; }
+  object Value { get; init; }
+sealed class Kalvato.Engine.OptionResult : IEquatable<OptionResult>
+  new(string Value, string Label)
+  string Label { get; init; }
+  string Value { get; init; }
+sealed class Kalvato.Engine.PanelEngine
+  Panel Panel { get; }
+  Task ChangeInboxAsync(KalvatoContext context, Guid? id, bool remove)
+  Task NotifyAsync(IServiceProvider services, string userId, Notification notification, CancellationToken cancellationToken = null)
+  Task PrepareStorageAsync(KalvatoContext context)
+  Task RemoveTokenAsync(KalvatoContext context, Guid id)
+  Task RemoveViewAsync(KalvatoContext context, Guid id)
+  Task<AgentCallList> AgentCallsAsync(KalvatoContext context, string before = null)
+  Task<BulkResult> ChangeAsync(KalvatoContext context, ResourceView view, Ability ability, BulkRequest request)
+  Task<BulkResult> LinkAsync(KalvatoContext context, ResourceView view, IReadOnlyList<string> keys, bool link)
+  Task<BulkResult> RunActionAsync(KalvatoContext context, ResourceView view, string name, BulkRequest request)
+  Task<DashboardSchema> DashboardAsync(KalvatoContext context, string name)
+  Task<FormSchema> FormAsync(KalvatoContext context, ResourceView view, FormRequest request)
+  Task<HistoryResult> HistoryAsync(KalvatoContext context, ResourceView view, string key, string before = null)
+  Task<HistoryResult> ListHistoryAsync(KalvatoContext context, ResourceView view, HistoryRequest request)
+  Task<IReadOnlyList<DashboardDefinition>> DashboardsAsync(KalvatoContext context)
+  Task<IReadOnlyList<MenuBadge>> BadgesAsync(KalvatoContext context)
+  Task<IReadOnlyList<MenuItem>> MenuAsync(KalvatoContext context)
+  Task<IReadOnlyList<MenuItem>> UserMenuAsync(KalvatoContext context)
+  Task<IReadOnlyList<OptionResult>> AttachOptionsAsync(KalvatoContext context, ResourceView view, string search)
+  Task<IReadOnlyList<OptionResult>> FieldOptionsAsync(KalvatoContext context, ResourceView view, FormRequest request)
+  Task<IReadOnlyList<OptionResult>> OptionsAsync(KalvatoContext context, ResourceDefinition resource, NavigationModel navigation, string search, IReadOnlyList<string> keys = null, Filter where = null)
+  Task<IReadOnlyList<ResourceDefinition>> ResourcesAsync(KalvatoContext context)
+  Task<IReadOnlyList<SavedView>> ViewsAsync(KalvatoContext context, ResourceDefinition resource)
+  Task<IReadOnlyList<SearchCommand>> CommandsAsync(KalvatoContext context)
+  Task<IReadOnlyList<TenantResult>> TenantsAsync(KalvatoContext context, string search = null)
+  Task<IReadOnlyList<TokenResult>> TokensAsync(KalvatoContext context)
+  Task<ImportPlan> PlanImportAsync(KalvatoContext context, ResourceView view, byte[] content)
+  Task<ImportResult> ImportAsync(KalvatoContext context, ResourceView view, ImportRequest request, byte[] content, Stream problems, Func<ImportResult, Task> progress = null, Action<Exception> unexpected = null)
+  Task<InboxResult> InboxAsync(KalvatoContext context)
+  Task<ListResult> ListAsync(KalvatoContext context, ResourceView view, ListRequest request)
+  Task<NewToken> CreateTokenAsync(KalvatoContext context, TokenRequest request)
+  Task<QuestionAnswer> AnswerAsync(KalvatoContext context, QuestionRequest question)
+  Task<RecordResult> GetAsync(KalvatoContext context, ResourceView view, string key)
+  Task<ResourceSchema> DescribeAsync(KalvatoContext context, ResourceView view)
+  Task<ResourceView> OpenAsync(KalvatoContext context, string name, string parentKey = null, string relation = null)
+  Task<RestoreResult> RestoreRemovedAsync(KalvatoContext context, ResourceView view, string change)
+  Task<RestoreResult> RestoreVersionAsync(KalvatoContext context, ResourceView view, string key, string change, string newest)
+  Task<SavedView> SaveViewAsync(KalvatoContext context, ResourceDefinition resource, SaveViewRequest request)
+  Task<SearchResult> SearchAsync(KalvatoContext context, string text)
+  Task<TenantResult> EnterAsync(KalvatoContext context, string key)
+  Task<UploadTarget> UploadFieldAsync(KalvatoContext context, ResourceView view, FormRequest request)
+  Task<ValueTuple<CustomPage, object>> PageAsync(KalvatoContext context, string name)
+  Task<bool> CanAsync(KalvatoContext context, ResourceDefinition resource, Ability ability)
+  Task<bool> CanSeeAsync(KalvatoContext context, EntityModel entity, DataPath path)
+  Task<bool> CanShareViewsAsync(KalvatoContext context)
+  Task<int> ExportAsync(KalvatoContext context, ResourceView view, ExportRequest request, Stream output, Func<int, Task> progress = null)
+  Task<object> WidgetAsync(KalvatoContext context, string dashboardName, string widgetName, PeriodRequest request)
+  Task<string> FileAsync(KalvatoContext context, ResourceView view, string key, string field)
+  Task<string> SaveAsync(KalvatoContext context, ResourceView view, string key, SaveRequest request)
+  bool HasTenants { get; }
+  bool KeepsData(KalvatoContext context)
+  new(Panel panel)
+enum Kalvato.Engine.PeriodName
+  Last30Days = 11
+  Last365Days = 13
+  Last7Days = 10
+  Last90Days = 12
+  LastMonth = 5
+  LastQuarter = 7
+  LastWeek = 3
+  LastYear = 9
+  ThisMonth = 4
+  ThisQuarter = 6
+  ThisWeek = 2
+  ThisYear = 8
+  Today = 0
+  Yesterday = 1
+sealed class Kalvato.Engine.PeriodRequest : IEquatable<PeriodRequest>
+  DateOnly? From { get; init; }
+  DateOnly? To { get; init; }
+  new(DateOnly? From = null, DateOnly? To = null)
+sealed class Kalvato.Engine.QuestionAnswer : IEquatable<QuestionAnswer>
+  QuestionRequest Question { get; init; }
+  TotalCount Total { get; init; }
+  int? Decimals { get; init; }
+  new(QuestionRequest Question, object Data, string Currency, int? Decimals, TotalCount Total)
+  object Data { get; init; }
+  string Currency { get; init; }
+sealed class Kalvato.Engine.QuestionFields : IEquatable<QuestionFields>
+  IReadOnlyList<ColumnSchema> Columns { get; init; }
+  IReadOnlyList<string> Dates { get; init; }
+  IReadOnlyList<string> Groups { get; init; }
+  IReadOnlyList<string> Measures { get; init; }
+  new(IReadOnlyList<ColumnSchema> Columns, IReadOnlyList<string> Measures, IReadOnlyList<string> Groups, IReadOnlyList<string> Dates)
+sealed class Kalvato.Engine.QuestionPeriod : IEquatable<QuestionPeriod>
+  DateOnly? From { get; init; }
+  DateOnly? To { get; init; }
+  PeriodName? Name { get; init; }
+  new()
+  string Path { get; init; }
+sealed class Kalvato.Engine.QuestionRequest : IEquatable<QuestionRequest>
+  AggregateFunction Measure { get; init; }
+  AnswerKind Show { get; init; }
+  ConditionRequest Where { get; init; }
+  DateUnit? Unit { get; init; }
+  IReadOnlyList<Sort> Sort { get; init; }
+  QuestionPeriod Period { get; init; }
+  int? Limit { get; init; }
+  new()
+  string GroupBy { get; init; }
+  string Of { get; init; }
+  string Resource { get; init; }
+  string SplitBy { get; init; }
+sealed class Kalvato.Engine.RecordResult : IEquatable<RecordResult>
+  IReadOnlyDictionary<string, object> Values { get; init; }
+  IReadOnlyDictionary<string, string> Links { get; init; }
+  IReadOnlyDictionary<string, string> Related { get; init; }
+  IReadOnlyList<string> Abilities { get; init; }
+  new(string Key, string Title, IReadOnlyDictionary<string, object> Values, IReadOnlyDictionary<string, string> Links, IReadOnlyDictionary<string, string> Related, IReadOnlyList<string> Abilities)
+  object Group { get; init; }
+  string Key { get; init; }
+  string Title { get; init; }
+sealed class Kalvato.Engine.RelationSchema : IEquatable<RelationSchema>
+  new(string Name, string Label, string Resource, string Kind)
+  string Kind { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
+  string Resource { get; init; }
+sealed class Kalvato.Engine.ResourceSchema : IEquatable<ResourceSchema>
+  IReadOnlyList<ActionSchema> Actions { get; init; }
+  IReadOnlyList<Choice> Groups { get; init; }
+  IReadOnlyList<ColumnSchema> Columns { get; init; }
+  IReadOnlyList<ColumnSchema> Entries { get; init; }
+  IReadOnlyList<FilterSchema> Filters { get; init; }
+  IReadOnlyList<RelationSchema> Relations { get; init; }
+  IReadOnlyList<Sort> DefaultSort { get; init; }
+  IReadOnlyList<string> Abilities { get; init; }
+  LayoutNode ViewLayout { get; init; }
+  bool Attach { get; init; }
+  bool Duplicate { get; init; }
+  bool EditInPanel { get; init; }
+  bool KeepsDeleted { get; init; }
+  bool Single { get; init; }
+  int PageSize { get; init; }
+  new()
+  string EmptyText { get; init; }
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
+  string PluralLabel { get; init; }
+sealed class Kalvato.Engine.ResourceView : IEquatable<ResourceView>
+  LinkedFrom Via { get; init; }
+  RelationDefinition Relation { get; init; }
+  ResourceDefinition ParentResource { get; init; }
+  ResourceDefinition Resource { get; init; }
+  new(ResourceDefinition Resource, LinkedFrom Via)
+sealed class Kalvato.Engine.RestoreResult : IEquatable<RestoreResult>
+  IReadOnlyList<string> Left { get; init; }
+  new(string Key, IReadOnlyList<string> Left)
+  string Key { get; init; }
+sealed class Kalvato.Engine.SaveQuestionRequest : IEquatable<SaveQuestionRequest>
+  QuestionRequest Question { get; init; }
+  bool IsShared { get; init; }
+  new(string Name, QuestionRequest Question, string Dashboard, bool IsShared)
+  string Dashboard { get; init; }
+  string Name { get; init; }
+sealed class Kalvato.Engine.SaveRequest : IEquatable<SaveRequest>
+  IReadOnlyDictionary<string, JsonElement> Original { get; init; }
+  IReadOnlyDictionary<string, JsonElement> Values { get; init; }
+  new()
+sealed class Kalvato.Engine.SaveViewRequest : IEquatable<SaveViewRequest>
+  bool IsShared { get; init; }
+  new(string Name, string State, bool IsShared)
+  string Name { get; init; }
+  string State { get; init; }
+sealed class Kalvato.Engine.SavedQuestion : IEquatable<SavedQuestion>
+  Guid Id { get; init; }
+  QuestionRequest Question { get; init; }
+  bool IsMine { get; init; }
+  bool IsShared { get; init; }
+  new(Guid Id, string Name, QuestionRequest Question, string Dashboard, bool IsShared, bool IsMine)
+  string Dashboard { get; init; }
+  string Name { get; init; }
+sealed class Kalvato.Engine.SavedView : IEquatable<SavedView>
+  Guid Id { get; init; }
+  bool IsMine { get; init; }
+  bool IsShared { get; init; }
+  new(Guid Id, string Name, string State, bool IsShared, bool IsMine)
+  string Name { get; init; }
+  string State { get; init; }
+sealed class Kalvato.Engine.SearchCommand : IEquatable<SearchCommand>
+  new(string Resource, string ResourceLabel, string Name, string Label, string Icon)
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Name { get; init; }
+  string Resource { get; init; }
+  string ResourceLabel { get; init; }
+sealed class Kalvato.Engine.SearchGroup : IEquatable<SearchGroup>
+  IReadOnlyList<SearchHit> Hits { get; init; }
+  new(string Resource, string Label, string Icon, IReadOnlyList<SearchHit> Hits)
+  string Icon { get; init; }
+  string Label { get; init; }
+  string Resource { get; init; }
+sealed class Kalvato.Engine.SearchHit : IEquatable<SearchHit>
+  new(string Key, string Title, string Detail)
+  string Detail { get; init; }
+  string Key { get; init; }
+  string Title { get; init; }
+sealed class Kalvato.Engine.SearchResult : IEquatable<SearchResult>
+  IReadOnlyList<SearchGroup> Groups { get; init; }
+  bool IsComplete { get; init; }
+  new(IReadOnlyList<SearchGroup> Groups, bool IsComplete)
+sealed class Kalvato.Engine.TableResult : IEquatable<TableResult>
+  IReadOnlyList<ColumnSchema> Columns { get; init; }
+  IReadOnlyList<RecordResult> Rows { get; init; }
+  new(IReadOnlyList<ColumnSchema> Columns, IReadOnlyList<RecordResult> Rows)
+sealed class Kalvato.Engine.TenantResult : IEquatable<TenantResult>
+  new(string Key, string Title)
+  string Key { get; init; }
+  string Title { get; init; }
+sealed class Kalvato.Engine.TokenRequest : IEquatable<TokenRequest>
+  bool CanWrite { get; init; }
+  int Days { get; init; }
+  new(string Name, int Days, bool CanWrite)
+  string Name { get; init; }
+sealed class Kalvato.Engine.TokenResult : IEquatable<TokenResult>
+  DateTime CreatedAt { get; init; }
+  DateTime ExpiresAt { get; init; }
+  DateTime? UsedAt { get; init; }
+  Guid Id { get; init; }
+  bool CanWrite { get; init; }
+  new(Guid Id, string Name, string Hint, bool CanWrite, DateTime CreatedAt, DateTime ExpiresAt, DateTime? UsedAt)
+  string Hint { get; init; }
+  string Name { get; init; }
+sealed class Kalvato.Engine.TotalCount : IEquatable<TotalCount>
+  bool IsExact { get; init; }
+  long Value { get; init; }
+  new(long Value, bool IsExact)
+sealed class Kalvato.Engine.UploadTarget : IEquatable<UploadTarget>
+  FieldDefinition Field { get; init; }
+  IReadOnlyList<string> Extensions { get; init; }
+  new(FieldDefinition Field, IReadOnlyList<string> Extensions, string Purpose)
+  string Purpose { get; init; }
+sealed class Kalvato.Engine.WidgetSchema : IEquatable<WidgetSchema>
+  WidgetKind Kind { get; init; }
+  bool HasPeriod { get; init; }
+  bool LowerIsBetter { get; init; }
+  int Span { get; init; }
+  int? Decimals { get; init; }
+  new(string Name, string Title, WidgetKind Kind, string Text, int Span, string Currency, int? Decimals, string Component, bool LowerIsBetter, bool HasPeriod, string Resource)
+  string Component { get; init; }
+  string Currency { get; init; }
+  string Name { get; init; }
+  string Resource { get; init; }
+  string Text { get; init; }
+  string Title { get; init; }
+enum Kalvato.FailureReason
+  Conflict = 3
+  Forbidden = 1
+  Invalid = 0
+  NotFound = 2
+interface Kalvato.Files.IFileStore
+  abstract Task DeleteAsync(string name, CancellationToken cancellationToken)
+  abstract Task SaveAsync(string name, Stream content, string contentType, CancellationToken cancellationToken)
+  abstract Task<Stream> OpenAsync(string name, CancellationToken cancellationToken)
+interface Kalvato.Files.IHtmlCleaner
+  abstract string Clean(string html)
+  abstract string FromMarkdown(string markdown)
+interface Kalvato.Files.IUploadSigner
+  abstract string Read(string signed, string purpose)
+  abstract string Sign(string name, string purpose)
+sealed class Kalvato.Files.LocalFileStore : IFileStore
+  Task DeleteAsync(string name, CancellationToken cancellationToken)
+  Task SaveAsync(string name, Stream content, string contentType, CancellationToken cancellationToken)
+  Task<Stream> OpenAsync(string name, CancellationToken cancellationToken)
+  new(string folder)
+  string Folder { get; }
+sealed class Kalvato.Files.S3FileStore : IFileStore
+  Task DeleteAsync(string name, CancellationToken cancellationToken)
+  Task SaveAsync(string name, Stream content, string contentType, CancellationToken cancellationToken)
+  Task<Stream> OpenAsync(string name, CancellationToken cancellationToken)
+  new(S3Options options, HttpClient http = null, TimeProvider time = null)
+sealed class Kalvato.Files.S3Options : IEquatable<S3Options>
+  Uri Endpoint { get; init; }
+  new()
+  string AccessKey { get; init; }
+  string Bucket { get; init; }
+  string Prefix { get; init; }
+  string Region { get; init; }
+  string SecretKey { get; init; }
+sealed class Kalvato.Forms.FieldBuilder<T> : FormBuilder<T>
+  FieldBuilder<T> Buttons()
+  FieldBuilder<T> Check(Func<FormState<T>, Task<string>> check)
+  FieldBuilder<T> Check(Func<FormState<T>, string> check)
+  FieldBuilder<T> Checkbox()
+  FieldBuilder<T> Code(string language = json)
+  FieldBuilder<T> Color()
+  FieldBuilder<T> Custom(string component)
+  FieldBuilder<T> Date()
+  FieldBuilder<T> Default(Func<KalvatoContext, object> value)
+  FieldBuilder<T> Default(object value)
+  FieldBuilder<T> File(int maxMegabytes = 10, string folder = null, string[] extensions)
+  FieldBuilder<T> FullWidth()
+  FieldBuilder<T> Help(string text)
+  FieldBuilder<T> Hidden()
+  FieldBuilder<T> Image(int maxMegabytes = 5, string folder = null)
+  FieldBuilder<T> Items(int min = 0, int max = 100)
+  FieldBuilder<T> KeyValue()
+  FieldBuilder<T> Label(string label)
+  FieldBuilder<T> LongText()
+  FieldBuilder<T> Markdown()
+  FieldBuilder<T> MaxLength(int length)
+  FieldBuilder<T> Money(string currency)
+  FieldBuilder<T> OnChange(Action<FormState<T>> change)
+  FieldBuilder<T> OnChange(Func<FormState<T>, Task> change)
+  FieldBuilder<T> OnlyOnCreate()
+  FieldBuilder<T> OnlyOnEdit()
+  FieldBuilder<T> Options<TTarget>(Func<FormState<T>, Expression<Func<TTarget, bool>>> condition)
+  FieldBuilder<T> Placeholder(string text)
+  FieldBuilder<T> Prefix(string text)
+  FieldBuilder<T> Radio()
+  FieldBuilder<T> Range(decimal? min, decimal? max)
+  FieldBuilder<T> ReadOnly()
+  FieldBuilder<T> ReadOnlyWhen(Func<FormState<T>, bool> condition)
+  FieldBuilder<T> Required(bool required = True)
+  FieldBuilder<T> RequiredWhen(Func<FormState<T>, bool> condition)
+  FieldBuilder<T> RichText()
+  FieldBuilder<T> Select(Choice[] choices)
+  FieldBuilder<T> Select(Func<FormState<T>, IReadOnlyList<Choice>> choices)
+  FieldBuilder<T> Select(bool canCreate = False)
+  FieldBuilder<T> Span(int columns)
+  FieldBuilder<T> Suffix(string text)
+  FieldBuilder<T> Tags()
+  FieldBuilder<T> Toggle()
+  FieldBuilder<T> Unique()
+  FieldBuilder<T> VisibleWhen(Func<FormState<T>, bool> condition)
+sealed class Kalvato.Forms.FieldDefinition
+  DataPath Path { get; init; }
+  FieldKind Kind { get; set; }
+  FormDefinition Items { get; }
+  FormMode? Only { get; }
+  IReadOnlyList<Choice> Choices { get; }
+  IReadOnlyList<string> Extensions { get; }
+  NavigationModel Navigation { get; init; }
+  PropertyModel Property { get; init; }
+  bool CanCreate { get; }
+  bool IsReadOnly { get; }
+  bool IsRequired { get; }
+  bool IsUnique { get; }
+  decimal? Max { get; }
+  decimal? Min { get; }
+  int MaxItems { get; }
+  int MinItems { get; }
+  int Span { get; }
+  int? Decimals { get; }
+  int? MaxLength { get; }
+  long MaxBytes { get; }
+  new()
+  string Component { get; }
+  string Currency { get; }
+  string Folder { get; }
+  string Help { get; }
+  string Label { get; set; }
+  string Language { get; }
+  string Name { get; init; }
+  string Placeholder { get; }
+  string Prefix { get; }
+  string Suffix { get; }
+enum Kalvato.Forms.FieldKind
+  Buttons = 8
+  Checkbox = 5
+  Code = 19
+  Color = 18
+  Custom = 22
+  Date = 9
+  DateTime = 10
+  File = 12
+  Hidden = 21
+  Image = 13
+  KeyValue = 17
+  LongText = 1
+  Markdown = 15
+  Money = 3
+  Number = 2
+  Radio = 7
+  Repeater = 20
+  RichText = 14
+  Select = 4
+  Tags = 16
+  Text = 0
+  Time = 11
+  Toggle = 6
+class Kalvato.Forms.FormBuilder<T>
+  FieldBuilder<T> Field(Expression<Func<T, object>> path)
+  FieldBuilder<T> Field(string name)
+  FieldBuilder<T> Repeater<TItem>(Expression<Func<T, IEnumerable<TItem>>> path, Action<FormBuilder<TItem>> configure)
+  FormBuilder<T> Callout(string text, Tone tone = Info, string title = null, string icon = null)
+  FormBuilder<T> Columns(int columns)
+  FormBuilder<T> Grid(int columns, Action<FormBuilder<T>> configure)
+  FormBuilder<T> Section(string title, Action<FormBuilder<T>> configure, string text = null, string icon = null, int columns = 2, bool collapsed = False)
+  FormBuilder<T> Steps(Action<PartsBuilder<T>> configure)
+  FormBuilder<T> Tabs(Action<PartsBuilder<T>> configure)
+sealed class Kalvato.Forms.FormDefinition
+  EntityModel Entity { get; }
+  LayoutNode Layout { get; }
+  List<FieldDefinition> Fields { get; }
+enum Kalvato.Forms.FormMode
+  Create = 0
+  Edit = 1
+class Kalvato.Forms.FormState
+  FormMode Mode { get; }
+  KalvatoContext Context { get; }
+  bool HasChanged(string name)
+  bool IsNew { get; }
+  object Item { get; set; }
+  object Original(string name)
+sealed class Kalvato.Forms.FormState<T> : FormState
+  TValue Get<TValue>(Expression<Func<T, TValue>> path)
+  TValue Original<TValue>(Expression<Func<T, TValue>> path)
+  bool HasChanged<TValue>(Expression<Func<T, TValue>> path)
+  void Set<TValue>(Expression<Func<T, TValue>> path, TValue value)
+enum Kalvato.Forms.LayoutKind
+  Callout = 7
+  Field = 0
+  Grid = 2
+  Section = 1
+  Step = 6
+  Steps = 5
+  Tab = 4
+  Tabs = 3
+sealed class Kalvato.Forms.LayoutNode
+  LayoutKind Kind { get; init; }
+  List<LayoutNode> Children { get; init; }
+  Tone Tone { get; init; }
+  bool Collapsed { get; init; }
+  int Columns { get; }
+  new()
+  string Field { get; init; }
+  string Icon { get; init; }
+  string Text { get; init; }
+  string Title { get; init; }
+sealed class Kalvato.Forms.PartsBuilder<T>
+  PartsBuilder<T> Add(string title, Action<FormBuilder<T>> configure, string icon = null, int columns = 2)
+sealed class Kalvato.Forms.RecordChange<T>
+  DbConnection Connection { get; }
+  DbTransaction Transaction { get; }
+  KalvatoContext Context { get; }
+  KalvatoException Refuse(string message)
+  TValue Get<TValue>(Expression<Func<T, TValue>> path)
+  TValue Original<TValue>(Expression<Func<T, TValue>> path)
+  bool HasChanged<TValue>(Expression<Func<T, TValue>> path)
+  bool IsNew { get; }
+  string Key { get; }
+  void Set<TValue>(Expression<Func<T, TValue>> path, TValue value)
+sealed class Kalvato.Forms.RepeaterItem : IEquatable<RepeaterItem>
+  IReadOnlyDictionary<string, object> Values { get; init; }
+  new(string Key, IReadOnlyDictionary<string, object> Values)
+  string Key { get; init; }
+enum Kalvato.History.HistoryKind
+  Created = 0
+  Deleted = 2
+  Removed = 4
+  Restored = 3
+  Updated = 1
+interface Kalvato.IKalvatoNotifier
+  abstract Task SendAsync(string userId, Notification notification, string panel = default, CancellationToken cancellationToken = null)
+interface Kalvato.IKalvatoPlugin
+  abstract void Configure(PanelBuilder panel)
+interface Kalvato.IPolicyEvaluator
+  abstract Task<bool> IsAllowedAsync(ClaimsPrincipal user, string policy)
+sealed class Kalvato.KalvatoConfigurationException : InvalidOperationException, ISerializable
+  new(string message, Exception cause = null)
+sealed class Kalvato.KalvatoContext
+  CancellationToken CancellationToken { get; }
+  ClaimsPrincipal User { get; }
+  IServiceProvider Services { get; }
+  Origin Origin { get; init; }
+  T Get<T>()
+  Task<bool> IsAllowedAsync(string policy)
+  bool ReadOnly { get; init; }
+  new(ClaimsPrincipal user, IServiceProvider services, CancellationToken cancellationToken = null)
+  string TenantKey { get; }
+  string UserId { get; }
+  string UserName { get; }
+sealed class Kalvato.KalvatoException : Exception, ISerializable
+  FailureReason Reason { get; }
+  IReadOnlyDictionary<string, string[]> Errors { get; }
+  new(FailureReason reason, string message, IReadOnlyDictionary<string, string[]> errors = null)
+  object Details { get; init; }
+static class Kalvato.KalvatoVersion
+  static string Current { get; }
+sealed class Kalvato.Languages.PanelLanguage
+  IReadOnlyDictionary<string, string> Words { get; }
+  bool IsRightToLeft { get; }
+  string Code { get; }
+  string Name { get; }
+static class Kalvato.Languages.Text
+  static PanelLanguage Language { get; }
+  static string Get(string text, ValueTuple<string, object>[] values)
+sealed class Kalvato.MenuBadge : IEquatable<MenuBadge>
+  Tone Tone { get; init; }
+  new(string Name, string Text, Tone Tone)
+  string Name { get; init; }
+  string Text { get; init; }
+sealed class Kalvato.MenuBuilder
+  MenuBuilder Group(string name, Action<MenuGroup> configure = null)
+  MenuBuilder Link(string label, string address, Action<MenuLink> configure = null)
+  MenuBuilder PageGroup(string name, Action<MenuGroup> configure = null)
+  MenuBuilder UserLink(string label, string address, Action<MenuLink> configure = null)
+  new()
+sealed class Kalvato.MenuGroup
+  bool Collapsed { get; set; }
+  string Icon { get; set; }
+  string Name { get; }
+sealed class Kalvato.MenuLink
+  bool NewTab { get; set; }
+  int Order { get; set; }
+  string Address { get; }
+  string Group { get; set; }
+  string Icon { get; set; }
+  string Label { get; }
+  string Policy { get; set; }
+sealed class Kalvato.Notification : IEquatable<Notification>
+  Tone Tone { get; init; }
+  new(string Title, string Body = null, Tone Tone = Info, string Link = null, string Icon = null)
+  string Body { get; init; }
+  string Icon { get; init; }
+  string Link { get; init; }
+  string Title { get; init; }
+enum Kalvato.Origin
+  Agent = 1
+  Panel = 0
+  Question = 2
+  System = 3
+sealed class Kalvato.Panel
+  IReadOnlyList<DashboardDefinition> Dashboards { get; }
+  IReadOnlyList<ResourceDefinition> Resources { get; }
+  PanelBuilder Options { get; }
+  ResourceDefinition Find(EntityModel entity)
+  ResourceDefinition Find(string name)
+  static Task<Panel> BuildAsync(PanelBuilder options, IServiceProvider services, CancellationToken cancellationToken)
+  string Name { get; }
+class Kalvato.PanelBuilder
+  IList<IDataProvider> Providers { get; }
+  PanelBuilder AddAllTables(Func<EntityModel, bool> where = null)
+  PanelBuilder AddDashboard<TDashboard>()
+  PanelBuilder AddLanguage(string code, string name, IReadOnlyDictionary<string, string> words)
+  PanelBuilder AddLanguage(string code, string name, string file)
+  PanelBuilder AddPage(string title, string component, Action<CustomPage> configure = null)
+  PanelBuilder AddPlugin(IKalvatoPlugin plugin)
+  PanelBuilder AddResource(Resource resource)
+  PanelBuilder AddResource<TResource>()
+  PanelBuilder AddResourcesFrom(Assembly assembly)
+  PanelBuilder AddResourcesFromAssemblyContaining<T>()
+  PanelBuilder AddScript(Assembly assembly, string resourceName)
+  PanelBuilder AddScript(string address)
+  PanelBuilder Menu(Action<MenuBuilder> configure)
+  PanelBuilder UseTenants<TTenant>(Func<KalvatoContext, Expression<Func<TTenant, bool>>> members, Action<TenantOptions<TTenant>> configure = null)
+  StorageOptions Storage { get; }
+  bool Compact { get; set; }
+  bool LiveUpdates { get; set; }
+  new(string name)
+  string BrandColor { get; set; }
+  string BrandName { get; set; }
+  string DarkLogoUrl { get; set; }
+  string DefaultLanguage { get; set; }
+  string IconUrl { get; set; }
+  string LogoUrl { get; set; }
+  string Name { get; }
+abstract class Kalvato.Resource
+  virtual string Name { get; }
+  virtual string SourceKey { get; }
+  virtual string SourceQuery { get; }
+  virtual string SourceTable { get; }
+abstract class Kalvato.Resource<T> : Resource
+  abstract void Configure(ResourceBuilder<T> r)
+  new()
+enum Kalvato.Resources.Ability
+  Create = 1
+  Delete = 3
+  Export = 6
+  ForceDelete = 5
+  History = 8
+  Import = 7
+  Restore = 4
+  Update = 2
+  View = 0
+sealed delegate Kalvato.Resources.AccessRule
+  new(object object, IntPtr method)
+  virtual IAsyncResult BeginInvoke(KalvatoContext context, AsyncCallback callback, object object)
+  virtual ValueTask<bool> EndInvoke(IAsyncResult result)
+  virtual ValueTask<bool> Invoke(KalvatoContext context)
+sealed class Kalvato.Resources.Choice : IEquatable<Choice>
+  Tone Tone { get; init; }
+  new(object Value, string Label, Tone Tone = Neutral, string Icon = null)
+  object Value { get; init; }
+  static IReadOnlyList<Choice> FromEnum(Type type)
+  string Icon { get; init; }
+  string Label { get; init; }
+sealed class Kalvato.Resources.ChoiceAttribute : Attribute
+  Tone Tone { get; set; }
+  new()
+  string Icon { get; set; }
+  string Label { get; set; }
+sealed class Kalvato.Resources.ColumnBuilder<T> : TableBuilder<T>
+  ColumnBuilder<T> Badge()
+  ColumnBuilder<T> Badge(Choice[] choices)
+  ColumnBuilder<T> Color()
+  ColumnBuilder<T> Custom(string component)
+  ColumnBuilder<T> Date()
+  ColumnBuilder<T> DateTime()
+  ColumnBuilder<T> Description(Expression<Func<T, object>> path)
+  ColumnBuilder<T> Editable()
+  ColumnBuilder<T> File()
+  ColumnBuilder<T> Hidden()
+  ColumnBuilder<T> Icon()
+  ColumnBuilder<T> Image()
+  ColumnBuilder<T> KeyValue()
+  ColumnBuilder<T> Label(string label)
+  ColumnBuilder<T> Link()
+  ColumnBuilder<T> Link(Func<RecordData, string> address, Expression<Func<T, object>>[] needs)
+  ColumnBuilder<T> Markdown()
+  ColumnBuilder<T> Money(string currency)
+  ColumnBuilder<T> Number(int decimals = 0)
+  ColumnBuilder<T> RichText()
+  ColumnBuilder<T> Searchable(bool fromStart = False)
+  ColumnBuilder<T> Sortable()
+  ColumnBuilder<T> Tags()
+  ColumnBuilder<T> Total(AggregateFunction function = Sum)
+  ColumnBuilder<T> VisibleTo(string policy)
+sealed class Kalvato.Resources.ColumnDefinition
+  DataPath Path { get; }
+  DisplayKind Kind { get; }
+  IReadOnlyList<Choice> Choices { get; }
+  List<AggregateFunction> Totals { get; }
+  bool IsEditable { get; }
+  bool IsHidden { get; }
+  bool IsSearchable { get; }
+  bool IsSortable { get; }
+  bool SearchesStart { get; }
+  int? Decimals { get; }
+  string Component { get; }
+  string Currency { get; }
+  string DescriptionPath { get; }
+  string Label { get; }
+  string Name { get; }
+enum Kalvato.Resources.DisplayKind
+  Badge = 7
+  Boolean = 6
+  Color = 10
+  Custom = 18
+  Date = 3
+  DateTime = 4
+  File = 17
+  Icon = 8
+  Image = 9
+  Json = 12
+  KeyValue = 16
+  Link = 11
+  Markdown = 14
+  Money = 2
+  Number = 1
+  RichText = 13
+  Tags = 15
+  Text = 0
+  Time = 5
+sealed class Kalvato.Resources.FilterDefinition
+  DataPath Path { get; init; }
+  FilterKind Kind { get; init; }
+  IReadOnlyList<Choice> Choices { get; init; }
+  NavigationModel Navigation { get; init; }
+  new()
+  string Label { get; set; }
+  string Name { get; init; }
+enum Kalvato.Resources.FilterKind
+  Boolean = 1
+  DateRange = 2
+  NumberRange = 3
+  Select = 0
+  Text = 4
+  Toggle = 5
+static class Kalvato.Resources.Names
+  static IReadOnlyList<string> Words(string name)
+  static string Label(string name)
+  static string Pascal(string name)
+  static string Plural(string text)
+  static string Singular(string text)
+  static string Slug(string name)
+sealed class Kalvato.Resources.RecordData
+  IReadOnlyDictionary<string, object> Values { get; }
+  T Get<T>(string path)
+  new(IReadOnlyDictionary<string, object> values)
+  object Item { get; }
+sealed delegate Kalvato.Resources.RecordRule
+  new(object object, IntPtr method)
+  virtual Filter EndInvoke(IAsyncResult result)
+  virtual Filter Invoke(KalvatoContext context)
+  virtual IAsyncResult BeginInvoke(KalvatoContext context, AsyncCallback callback, object object)
+sealed class Kalvato.Resources.RelationDefinition
+  NavigationModel Navigation { get; init; }
+  ResourceDefinition Related { get; }
+  new()
+  string Label { get; set; }
+  string Name { get; init; }
+sealed class Kalvato.Resources.ResourceBuilder<T>
+  ResourceBuilder<T> Action(string label, Action<ActionBuilder<T>> configure)
+  ResourceBuilder<T> Action<TInput>(string label, Action<ActionBuilder<T, TInput>> configure)
+  ResourceBuilder<T> AfterSave(Func<RecordChange<T>, Task> run)
+  ResourceBuilder<T> Allow(Ability ability, Func<KalvatoContext, bool> check)
+  ResourceBuilder<T> AllowAgents(Ability[] abilities)
+  ResourceBuilder<T> AllowWhen(Ability ability, Func<KalvatoContext, Expression<Func<T, bool>>> condition)
+  ResourceBuilder<T> BeforeDelete(Func<RecordChange<T>, Task> run)
+  ResourceBuilder<T> BeforeSave(Func<RecordChange<T>, Task> run)
+  ResourceBuilder<T> CanDuplicate()
+  ResourceBuilder<T> EditInPanel()
+  ResourceBuilder<T> Form(Action<FormBuilder<T>> configure)
+  ResourceBuilder<T> HideFromAgents()
+  ResourceBuilder<T> HideFromHistory(Expression<Func<T, object>> path)
+  ResourceBuilder<T> HideFromMenu()
+  ResourceBuilder<T> HideFromQuestions()
+  ResourceBuilder<T> HideFromSearch()
+  ResourceBuilder<T> Icon(string lucideIcon)
+  ResourceBuilder<T> Label(string singular, string plural = null)
+  ResourceBuilder<T> Menu(string group, int order = 0)
+  ResourceBuilder<T> MenuBadge(Expression<Func<T, bool>> condition, Tone tone = Neutral)
+  ResourceBuilder<T> NoHistory()
+  ResourceBuilder<T> PageGroup(string name)
+  ResourceBuilder<T> Policy(Ability ability, string policy)
+  ResourceBuilder<T> Policy(string policy)
+  ResourceBuilder<T> ReadOnly()
+  ResourceBuilder<T> Relation(string navigation, string label = null, Action<ResourceBuilder<Row>> configure = null)
+  ResourceBuilder<T> Relation<TRelated>(Expression<Func<T, IEnumerable<TRelated>>> navigation, Action<ResourceBuilder<TRelated>> configure = null)
+  ResourceBuilder<T> Restrict(Expression<Func<T, object>> path, Func<KalvatoContext, bool> check)
+  ResourceBuilder<T> Restrict(Expression<Func<T, object>> path, string policy)
+  ResourceBuilder<T> Restrict(string path, AccessRule rule)
+  ResourceBuilder<T> RestrictEdit(Expression<Func<T, object>> path, string policy)
+  ResourceBuilder<T> Scope(Func<KalvatoContext, Expression<Func<T, bool>>> condition)
+  ResourceBuilder<T> ShareValues(Expression<Func<T, object>> path)
+  ResourceBuilder<T> SingleRecord()
+  ResourceBuilder<T> SoftDelete(Expression<Func<T, object>> path)
+  ResourceBuilder<T> Table(Action<TableBuilder<T>> configure)
+  ResourceBuilder<T> Title(Expression<Func<T, object>> path)
+  ResourceBuilder<T> Title(string path)
+  ResourceBuilder<T> Validate(Func<T, KalvatoContext, Task<IDictionary<string, string[]>>> check)
+  ResourceBuilder<T> View(Action<ViewBuilder<T>> configure)
+  ResourceBuilder<T> Writes(Func<RecordChange<T>, Task<object>> create = null, Func<RecordChange<T>, Task> update = null, Func<RecordChange<T>, Task> delete = null)
+sealed class Kalvato.Resources.ResourceDefinition
+  EntityModel Entity { get; }
+  FormDefinition Form { get; }
+  LayoutNode ViewLayout { get; }
+  List<ActionDefinition> Actions { get; }
+  List<ColumnDefinition> Entries { get; }
+  List<RelationDefinition> Relations { get; }
+  PropertyModel SoftDelete { get; }
+  TableDefinition Table { get; }
+  bool CanDuplicate { get; }
+  bool EditInPanel { get; }
+  bool InAgents { get; }
+  bool InMenu { get; }
+  bool InQuestions { get; }
+  bool InSearch { get; }
+  bool IsSingle { get; }
+  bool KeepsHistory { get; }
+  int Order { get; }
+  string Group { get; }
+  string Icon { get; }
+  string Label { get; }
+  string Name { get; }
+  string PageGroup { get; }
+  string PluralLabel { get; }
+  string TitlePath { get; }
+class Kalvato.Resources.TableBuilder<T>
+  ColumnBuilder<T> Column(Expression<Func<T, object>> path)
+  ColumnBuilder<T> Column(string path)
+  ColumnBuilder<T> Computed(string name, Func<RecordData, object> compute, Expression<Func<T, object>>[] needs)
+  TableBuilder<T> DefaultSort(Expression<Func<T, object>> path, bool descending = False)
+  TableBuilder<T> DefaultSort(string path, bool descending = False)
+  TableBuilder<T> Empty(string text)
+  TableBuilder<T> Filter(Expression<Func<T, object>> path, string label = null)
+  TableBuilder<T> Filter(string label, Func<KalvatoContext, Expression<Func<T, bool>>> condition)
+  TableBuilder<T> Filter(string path, string label = null)
+  TableBuilder<T> GroupBy(Expression<Func<T, object>> path)
+  TableBuilder<T> PageSize(int rows)
+sealed class Kalvato.Resources.TableDefinition
+  List<ColumnDefinition> Columns { get; }
+  List<FilterDefinition> Filters { get; }
+  List<Sort> DefaultSort { get; }
+  List<string> Groups { get; }
+  int PageSize { get; }
+  new()
+  string EmptyText { get; }
+enum Kalvato.Resources.Tone
+  Danger = 4
+  Info = 5
+  Neutral = 0
+  Primary = 1
+  Success = 2
+  Warning = 3
+sealed class Kalvato.Resources.ViewBuilder<T>
+  ViewBuilder<T> Callout(string text, Tone tone = Info, string title = null, string icon = null)
+  ViewBuilder<T> Entry(Expression<Func<T, object>> path, Action<ColumnBuilder<T>> configure = null)
+  ViewBuilder<T> Entry(string path, Action<ColumnBuilder<T>> configure = null)
+  ViewBuilder<T> Grid(int columns, Action<ViewBuilder<T>> configure)
+  ViewBuilder<T> Section(string title, Action<ViewBuilder<T>> configure, string text = null, string icon = null, int columns = 3, bool collapsed = False)
+  ViewBuilder<T> Tab(string title, Action<ViewBuilder<T>> configure, string icon = null, int columns = 3)
+sealed class Kalvato.Row
+sealed class Kalvato.Storage.StorageOptions
+  TimeSpan MaxTokenLifetime { get; set; }
+  TimeSpan? KeepHistory { get; set; }
+  bool CreateTables { get; set; }
+  bool Enabled { get; set; }
+  bool History { get; set; }
+  new()
+  static string GetScript(bool sqlServer)
+  string AgentCallsPolicy { get; set; }
+  string ShareViewsPolicy { get; set; }
+abstract class Kalvato.Tenants.TenantOptions
+  string Label { get; set; }
+sealed class Kalvato.Tenants.TenantOptions<TTenant> : TenantOptions
+  TenantOptions<TTenant> Name(string label)
+  TenantOptions<TTenant> Owner(string table, string path)
+  TenantOptions<TTenant> Owner<T>(Expression<Func<T, object>> path)
+  TenantOptions<TTenant> Share(string table)
+  TenantOptions<TTenant> Share<T>()
+  TenantOptions<TTenant> Title(Expression<Func<TTenant, object>> path)
+enum Kalvato.Transfer.DateOrder
+  DayFirst = 1
+  MonthFirst = 2
+  YearFirst = 0
+sealed class Kalvato.Transfer.Job : IEquatable<Job>
+  Guid Id { get; init; }
+  JobState State { get; init; }
+  int Done { get; init; }
+  int Failed { get; init; }
+  int? Total { get; init; }
+  new()
+  string FileName { get; init; }
+  string Message { get; init; }
+  string ProblemsName { get; init; }
+  string Title { get; init; }
+enum Kalvato.Transfer.JobState
+  Cancelled = 4
+  Done = 2
+  Failed = 3
+  Running = 1
+  Waiting = 0

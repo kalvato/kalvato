@@ -11,7 +11,9 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <ProjectReference Include="../../src/Kalvato/Kalvato.csproj" />
     <ProjectReference Include="../../src/Kalvato.Ask/Kalvato.Ask.csproj" />
+    <ProjectReference Include="../../src/Kalvato.Identity/Kalvato.Identity.csproj" />
     <ProjectReference Include="../../src/Kalvato.Mcp/Kalvato.Mcp.csproj" />
+    <ProjectReference Include="../../src/Kalvato.Testing/Kalvato.Testing.csproj" />
     <Compile Include="../../samples/Kalvato.Sample.Shop/Data/*.cs" LinkBase="Shop" />
     <Compile Include="../../samples/Kalvato.Sample.Shop/Admin/Resources.cs" LinkBase="Shop" />
     <Compile Include="../../samples/Kalvato.Sample.Shop/ModelClient.cs" LinkBase="Shop" />

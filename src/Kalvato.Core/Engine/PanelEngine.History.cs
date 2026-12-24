@@ -467,9 +467,7 @@ public sealed partial class PanelEngine
             }
             else if (!Equals(value, state.Peek(path)))
             {
-                var field = form.Find(path) ?? form.FindWriter(path);
-                if (await CanSeeAsync(state.Context, entity, DataPath.Resolve(entity, path))
-                    && (field is null ? await CanEditAsync(state.Context, resource, path) : await IsAllowedAsync(view, field, state.Context) && !await IsLockedAsync(view, field, state)))
+                if (await CanGoBackAsync(view, form, state, path))
                 {
                     state.Write(path, value);
                 }
@@ -502,12 +500,28 @@ public sealed partial class PanelEngine
                 }
 
                 var item = new FormState(state.Context, field.Items!, FormMode.Edit, index < 0 ? null : list[index].Values);
+                var isBlocked = false;
                 foreach (var (path, json) in old)
                 {
-                    if (field.Items!.Entity.FindProperty(path) is { IsKey: false, IsReadOnly: false } property && HistoryData.TryRead(json, property, out var value))
+                    if (field.Items!.Entity.FindProperty(path) is { IsKey: false, IsReadOnly: false } property && HistoryData.TryRead(json, property, out var value) && !Equals(value, item.Peek(path)))
                     {
-                        item.Write(path, value);
+                        if (await CanGoBackAsync(ItemView(view, field), field.Items, item, path))
+                        {
+                            item.Write(path, value);
+                        }
+                        else
+                        {
+                            isBlocked = true;
+                            left.Add(LabelOf(ItemView(view, field).Resource, path));
+                        }
                     }
+                }
+
+                if (isBlocked && index < 0)
+                {
+                    // Adding the row without this value would store something that was never there.
+                    left.Add(field.Label);
+                    continue;
                 }
 
                 var whole = new RepeaterItem(index < 0 ? null : key, item.Names.ToDictionary(part => part, item.Peek, StringComparer.OrdinalIgnoreCase));
@@ -522,6 +536,14 @@ public sealed partial class PanelEngine
             }
 
             await WriteAsync(field, list);
+        }
+
+        // A user can only bring back what the user could also type.
+        async Task<bool> CanGoBackAsync(ResourceView owner, FormDefinition fields, FormState values, string path)
+        {
+            var field = fields.Find(path) ?? fields.FindWriter(path);
+            return await CanSeeAsync(state.Context, fields.Entity, DataPath.Resolve(fields.Entity, path))
+                && (field is null ? await CanEditAsync(state.Context, owner.Resource, path) : await IsAllowedAsync(owner, field, state.Context) && !await IsLockedAsync(owner, field, values));
         }
 
         async Task WriteAsync(FieldDefinition field, object value)

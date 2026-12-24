@@ -1,6 +1,10 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- The nightly run replaces these two to find problems with coming versions early. -->
+    <NewestEfCore Condition="'$(NewestEfCore)' == ''">11.0.1</NewestEfCore>
+    <NewestNpgsql Condition="'$(NewestNpgsql)' == ''">11.0.0</NewestNpgsql>
+    <CentralPackageFloatingVersionsEnabled Condition="$(NewestEfCore.Contains('*'))">true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
 
   <ItemGroup>
@@ -46,12 +50,12 @@
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
-    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(NewestEfCore)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(NewestEfCore)" />
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="$(NewestEfCore)" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="$(NewestEfCore)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="$(NewestEfCore)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(NewestEfCore)" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="$(NewestNpgsql)" />
   </ItemGroup>
 </Project>

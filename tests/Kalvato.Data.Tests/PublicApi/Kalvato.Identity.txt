@@ -1,0 +1,11 @@
+sealed class Kalvato.Identity.KalvatoIdentityOptions
+  Func<ClaimsPrincipal, bool> HasTwoFactor { get; set; }
+  bool RequireTwoFactor { get; set; }
+  new()
+  string Home { get; set; }
+  string Panel { get; set; }
+  string Path { get; set; }
+static class Microsoft.AspNetCore.Builder.KalvatoIdentityEndpointRouteBuilderExtensions
+  static IEndpointConventionBuilder MapKalvatoIdentity(IEndpointRouteBuilder endpoints)
+static class Microsoft.Extensions.DependencyInjection.KalvatoIdentityServiceCollectionExtensions
+  static IServiceCollection AddKalvatoIdentity<TUser>(IServiceCollection services, Action<KalvatoIdentityOptions> configure = null)

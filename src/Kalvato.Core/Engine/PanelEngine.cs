@@ -207,7 +207,7 @@ public sealed partial class PanelEngine(Panel panel)
         var filter = Filter.All(ScopeOf(context, entity, keys is null ? Trash.Hide : Trash.Both), where);
         if (keys is not null)
         {
-            var wanted = keys.Select(key => ValueCodec.ReadKey(entity, key)).OfType<IReadOnlyList<object>>().Select(key => KeyFilter(entity, key)).ToList();
+            var wanted = keys.Take(1000).Select(key => ValueCodec.ReadKey(entity, key)).OfType<IReadOnlyList<object>>().Select(key => KeyFilter(entity, key)).ToList();
             filter = Filter.All(filter, wanted.Count == 0 ? Filter.Never : Filter.Any(wanted));
         }
         else if (!string.IsNullOrWhiteSpace(search))
@@ -229,7 +229,7 @@ public sealed partial class PanelEngine(Panel panel)
             Select = [.. entity.Key, title.Text],
             Filter = filter,
             Sort = [new(title.Text), .. entity.Key.Select(key => new Sort(key))],
-            Take = keys?.Count ?? 50,
+            Take = Math.Min(keys?.Count ?? 50, 1000),
         };
         var rows = await RunAsync(context, target ?? resource, false, session => session.ListAsync(query, context.CancellationToken));
         return [.. rows.Select(row => new OptionResult(ValueCodec.WriteKey(row[..^1]), Title(row[^1], row[..^1])))];
@@ -360,6 +360,11 @@ public sealed partial class PanelEngine(Panel panel)
 
         if (request.Where is not null)
         {
+            if (Conditions(request.Where) > 200)
+            {
+                throw KalvatoException.Invalid("The filter has too many conditions.");
+            }
+
             filters.Add(await ConditionAsync(context, resource, columns, request.Where, 0));
         }
 
@@ -475,6 +480,8 @@ public sealed partial class PanelEngine(Panel panel)
             ? result
             : throw KalvatoException.Invalid(Text.Get("'{value}' is not a valid value for {label}.", ("value", value), ("label", Text.Get(filter.Label))));
     }
+
+    private static int Conditions(ConditionRequest request) => 1 + (request.Items?.Sum(Conditions) ?? 0);
 
     private async Task<Filter?> ConditionAsync(
         KalvatoContext context, ResourceDefinition resource, IReadOnlyList<ColumnDefinition> columns, ConditionRequest request, int depth)

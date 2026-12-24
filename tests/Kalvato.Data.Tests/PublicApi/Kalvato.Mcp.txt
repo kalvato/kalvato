@@ -1,0 +1,8 @@
+sealed class Kalvato.Mcp.KalvatoMcpOptions
+  new()
+  string AuthenticationScheme { get; set; }
+  string Instructions { get; set; }
+static class Microsoft.AspNetCore.Builder.KalvatoMcpEndpointRouteBuilderExtensions
+  static IEndpointConventionBuilder MapKalvatoMcp(IEndpointRouteBuilder endpoints, string path = /admin/mcp, string panel = default)
+static class Microsoft.Extensions.DependencyInjection.KalvatoMcpServiceCollectionExtensions
+  static IServiceCollection AddKalvatoMcp(IServiceCollection services, Action<KalvatoMcpOptions> configure = null)

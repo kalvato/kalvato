@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <IsPackable>true</IsPackable>
+    <Description>Tests the lists, forms, actions and rules of a Kalvato panel without a browser, with any test framework.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Kalvato.AspNetCore/Kalvato.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

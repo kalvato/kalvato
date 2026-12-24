@@ -1,0 +1,3 @@
+static class Kalvato.KalvatoEntityFrameworkExtensions
+  static DbContextOptionsBuilder UseKalvatoHistory(DbContextOptionsBuilder options, IServiceProvider services, string panel = default)
+  static PanelBuilder AddEntityFramework<TContext>(PanelBuilder panel)

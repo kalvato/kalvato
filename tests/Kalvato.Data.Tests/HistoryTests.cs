@@ -106,6 +106,40 @@ public sealed class HistoryTests(Databases databases)
     }
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task Rows_inside_a_record_keep_their_rules_when_an_earlier_version_comes_back(Source source)
+    {
+        await using var session = await Session.OpenAsync(databases, source, panel => panel.AddResource<PlainOrders>().AddResource<PricedLines>().AddResource<Products>(), "PriceEditor");
+        var view = await session.ViewAsync("orders");
+        var products = await session.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().OrderBy(p => p.Sku).Take(2).ToListAsync(Stop);
+        var key = await SaveAsync(session, view, null, new
+        {
+            Number = Unique(),
+            Customer = "3",
+            PlacedAt = "2001-04-01T10:00:00Z",
+            Total = "25",
+            Lines = new object[]
+            {
+                new { values = new { Product = products[0].Id, Quantity = 2, UnitPrice = "10.50" } },
+                new { values = new { Product = products[1].Id, Quantity = 1, UnitPrice = "4" } },
+            },
+        });
+        var id = int.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
+        var first = (await LinesAsync())[0].Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await SaveAsync(session, view, key, new { Lines = new object[] { new { key = first, values = new { Quantity = 5, UnitPrice = "99" } } } });
+
+        // This user may change lines, but not their prices. The second line cannot come back without its price, so it stays away.
+        var clerk = session.As("Clerk");
+        var history = await session.Engine.HistoryAsync(clerk, view, key);
+        var result = await session.Engine.RestoreVersionAsync(clerk, view, key, history.Entries[1].Id, null);
+        var line = Assert.Single(await LinesAsync());
+        Assert.Equal((2, 99m), (line.Quantity, line.UnitPrice));
+        Assert.Contains("Unit price", result.Left);
+
+        async Task<List<OrderLine>> LinesAsync() =>
+            await session.Services.GetRequiredService<ShopDb>().OrderLines.AsNoTracking().Where(line => line.OrderId == id).OrderBy(line => line.Id).ToListAsync(Stop);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task Links_come_back_and_a_missing_record_is_explained(Source source)
     {
         await using var session = await OpenAsync(source);
@@ -335,6 +369,11 @@ public sealed class HistoryTests(Databases databases)
             r.Form(f => f.Field(o => o.Number).Field(o => o.Customer).Field(o => o.PlacedAt).Field(o => o.Total)
                 .Repeater(o => o.Lines, line => line.Field(l => l.Product).Field(l => l.Quantity).Field(l => l.UnitPrice)));
         }
+    }
+
+    private sealed class PricedLines : Resource<OrderLine>
+    {
+        public override void Configure(ResourceBuilder<OrderLine> r) => r.RestrictEdit(l => l.UnitPrice, "PriceEditor");
     }
 
     private sealed class Customers : Resource<Customer>

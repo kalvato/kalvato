@@ -1,0 +1,7 @@
+interface Kalvato.IKalvatoUserSource
+  abstract Task<ClaimsPrincipal> FindAsync(string userId, CancellationToken cancellationToken)
+static class Microsoft.AspNetCore.Builder.KalvatoEndpointRouteBuilderExtensions
+  static IEndpointConventionBuilder MapKalvato(IEndpointRouteBuilder endpoints, string path = /admin, string panel = default)
+static class Microsoft.Extensions.DependencyInjection.KalvatoServiceCollectionExtensions
+  static IServiceCollection AddKalvato(IServiceCollection services, Action<PanelBuilder> configure = null)
+  static IServiceCollection AddKalvatoPanel(IServiceCollection services, string name, Action<PanelBuilder> configure = null)

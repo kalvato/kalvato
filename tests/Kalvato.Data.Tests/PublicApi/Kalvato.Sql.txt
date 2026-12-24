@@ -1,0 +1,6 @@
+static class Kalvato.KalvatoSqlExtensions
+  static PanelBuilder AddSql(PanelBuilder panel, Func<IServiceProvider, DbConnection> connect, Action<SqlOptions> configure = null)
+sealed class Kalvato.SqlOptions
+  ISet<string> Schemas { get; }
+  bool ReadOnly { get; set; }
+  new()

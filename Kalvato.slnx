@@ -9,6 +9,7 @@
     <Project Path="src/Kalvato.Ask/Kalvato.Ask.csproj" />
     <Project Path="src/Kalvato.Mcp/Kalvato.Mcp.csproj" />
     <Project Path="src/Kalvato.Sql/Kalvato.Sql.csproj" />
+    <Project Path="src/Kalvato.Testing/Kalvato.Testing.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Kalvato.Sample.Shop/Kalvato.Sample.Shop.csproj" />
