@@ -90,5 +90,6 @@ jobs:
           cd ui && npm run e2e
         env:
           KALVATO_BROWSER: chrome
+          Logging__LogLevel__Default: Warning
           KALVATO_SIGN_IN_URL: http://localhost:5083
           KALVATO_USERS_URL: http://localhost:5086

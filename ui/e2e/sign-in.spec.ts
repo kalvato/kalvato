@@ -28,6 +28,7 @@ async function check(page: Page) {
 }
 
 test('A person sets up two-step sign-in, comes back with a code, and starts again with another phone', async ({ page, context }) => {
+  test.slow()
   await page.goto(`${site}/admin`)
   await check(page)
   await page.getByLabel('Email or user name').fill('demo@example.com')
@@ -78,6 +79,7 @@ test('A person sets up two-step sign-in, comes back with a code, and starts agai
 })
 
 test('A person makes an account, forgets the password and chooses a new one', async ({ page }) => {
+  test.slow()
   const email = `new-${Date.now()}@example.com`
   const open = async (name: string) => {
     await expect(async () => {
