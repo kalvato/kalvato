@@ -54,15 +54,41 @@ jobs:
           npm run texts -- --check
       - run: dotnet build -c Release
       - run: dotnet test -c Release --no-build
+      - run: dotnet pack -c Release --no-build -o artifacts/packages
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+      - name: Build the UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+          npm run texts -- --check
+      - run: dotnet build -c Release
       - name: Browser tests
         run: |
           docker run -d --name shop -p 5433:5432 -e POSTGRES_USER=kalvato -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=kalvato_shop postgres:17
           for i in $(seq 30); do docker exec shop pg_isready -U kalvato && break; sleep 1; done
           dotnet run --project samples/Kalvato.Sample.Shop -c Release --no-build --no-launch-profile -- --urls http://localhost:5080 --environment Development --Model:Endpoint=http://localhost:5099/ --Model:Name=test "--ConnectionStrings:Shop=Host=localhost;Port=5433;Username=kalvato;Database=kalvato_shop" &
           dotnet run --project samples/Kalvato.Sample.SignIn -c Release --no-build --no-launch-profile -- --urls http://localhost:5083 --environment Development "--ConnectionStrings:Accounts=Host=localhost;Port=5433;Username=kalvato;Database=kalvato_accounts" &
-          for port in 5080 5083; do for i in $(seq 60); do curl -s -o /dev/null http://localhost:$port/admin && break; sleep 1; done; done
+          dotnet run --project samples/Kalvato.Sample.SignIn -c Release --no-build --no-launch-profile -- --urls http://localhost:5086 --environment Development --RequireTwoFactor=false --AllowSignUp=true "--ConnectionStrings:Accounts=Host=localhost;Port=5433;Username=kalvato;Database=kalvato_users" &
+          for port in 5080 5083 5086; do for i in $(seq 60); do curl -s -o /dev/null http://localhost:$port/admin && break; sleep 1; done; done
           cd ui && npm run e2e
         env:
           KALVATO_BROWSER: chrome
           KALVATO_SIGN_IN_URL: http://localhost:5083
-      - run: dotnet pack -c Release --no-build -o artifacts/packages
+          KALVATO_USERS_URL: http://localhost:5086

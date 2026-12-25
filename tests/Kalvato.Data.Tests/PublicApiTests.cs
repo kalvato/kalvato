@@ -38,7 +38,7 @@ public sealed class PublicApiTests
     public async Task Public_types_and_members_are_the_known_ones(string name)
     {
         var now = Describe(Assembly.Load(name));
-        var file = Path.Combine(Path.GetDirectoryName(Here())!, "PublicApi", name + ".txt");
+        var file = Path.Combine(Project(), "PublicApi", name + ".txt");
         if (Environment.GetEnvironmentVariable("KALVATO_WRITE_API") == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -50,7 +50,17 @@ public sealed class PublicApiTests
         Assert.True(known.SequenceEqual(lines), $"The public API of {name} changed.\nGone: {string.Join("\n  ", known.Except(lines))}\nNew: {string.Join("\n  ", lines.Except(known))}");
     }
 
-    private static string Here([CallerFilePath] string path = "") => path;
+    /// <summary>The folder of this project, above bin. The path of the source file is not known in a build on GitHub.</summary>
+    private static string Project()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(folder.FullName, "Kalvato.Data.Tests.csproj")))
+        {
+            folder = folder.Parent ?? throw new DirectoryNotFoundException("The folder of the project was not found.");
+        }
+
+        return folder.FullName;
+    }
 
     private static string Describe(Assembly assembly)
     {
