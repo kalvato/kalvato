@@ -100,7 +100,7 @@ export function TimeChart({ data, widget }: { data: ChartData; widget: Widget })
             role="img"
             aria-label={t('{name}, chart. Use the arrow keys to read the values.', { name: widget.title })}
             tabIndex={0}
-            className="block rounded"
+            className="block max-w-full rounded"
             onPointerMove={pick}
             onPointerDown={pick}
             onPointerLeave={() => setActive(undefined)}

@@ -40,6 +40,23 @@ for (const language of ['en', 'fa']) {
   }
 }
 
+test('A chart never makes the page wider, also before it has its new size', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Original = window.ResizeObserver
+    window.ResizeObserver = class extends Original {
+      constructor(callback: ResizeObserverCallback) {
+        super((...change) => { if (!('late' in window)) callback(...change) })
+      }
+    }
+  })
+  await page.goto('')
+  await page.locator('svg[role=img]').first().waitFor()
+  await page.waitForLoadState('networkidle')
+  await page.evaluate(() => Object.assign(window, { late: true }))
+  await page.setViewportSize({ width: 390, height: 860 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+})
+
 async function check(page: Page) {
   // Nothing may stick out, also not on a phone.
   for (const width of [390, 1360]) {
