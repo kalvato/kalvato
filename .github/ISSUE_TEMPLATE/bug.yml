@@ -19,7 +19,7 @@ body:
     id: version
     attributes:
       label: Version of Kalvato and .NET
-      placeholder: Kalvato 0.1.0 on .NET 10
+      placeholder: Kalvato 0.2.0 on .NET 10
     validations:
       required: true
   - type: dropdown
