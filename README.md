@@ -219,7 +219,7 @@ What goes to the model is the question, the names and labels of fields that this
 
 Kalvato comes without a model and without a key. If you register no `IChatClient`, nothing is sent anywhere, and the page works as a form. One person can ask the model 60 questions in an hour, which `ask.QuestionsPerHour` changes.
 
-A model can misread a question, so look at the conditions next to the answer. The repository has [100 questions with their expected answers](tests/Kalvato.Data.Tests/Questions/questions.json) to measure your own model with. Set `KALVATO_ASK_ENDPOINT`, `KALVATO_ASK_MODEL` and `KALVATO_ASK_KEY`, and run the test `A_real_model_understands_nine_of_ten_questions`.
+A model can misread a question, so look at the conditions next to the answer. The repository has [100 questions with their expected answers](https://github.com/kalvato/kalvato/blob/main/tests/Kalvato.Data.Tests/Questions/questions.json) to measure your own model with. Set `KALVATO_ASK_ENDPOINT`, `KALVATO_ASK_MODEL` and `KALVATO_ASK_KEY`, and run the test `A_real_model_understands_nine_of_ten_questions`.
 
 ### More panels and tenants
 
@@ -244,7 +244,7 @@ panel.AddLanguages("es", "fr");   // or AddLanguages() for all of them
 panel.AddLanguage("es", "Español", "Languages/shop.es.json");
 ```
 
-The second line adds a JSON file for your own labels, messages and choices, with the text from your code as the key. A file can also bring a whole new language. [translations/en.json](translations/en.json) has every text to start from. In your own code, `Text.Get("Shipped to {city}", ("city", city))` does the same.
+The second line adds a JSON file for your own labels, messages and choices, with the text from your code as the key. A file can also bring a whole new language. [translations/en.json](https://github.com/kalvato/kalvato/blob/main/translations/en.json) has every text to start from. In your own code, `Text.Get("Shipped to {city}", ("city", city))` does the same.
 
 The browser of each person decides which language they see first, and they can change it in the menu below their name. Set `panel.DefaultLanguage` to start everyone in one language. Dates and numbers follow the language, and languages such as Persian, Arabic and Hebrew turn the whole layout around.
 
@@ -272,7 +272,7 @@ panel.AddUsers<IdentityUser, IdentityRole>("ManageUsers");
 
 With `AllowActingAs`, a manager can see the panel as another user for up to an hour. A bar stays in view the whole time, and the history names both people.
 
-[samples/Kalvato.Sample.SignIn](samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
+[samples/Kalvato.Sample.SignIn](https://github.com/kalvato/kalvato/tree/main/samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
 
 ### Tests
 
@@ -341,7 +341,7 @@ Start a database for the sample with `docker compose up -d`. Then start the samp
 dotnet run --project samples/Kalvato.Sample.Shop
 ```
 
-With `--Demo=true`, the sample becomes a public demo: every visitor gets a shop with its own database and files, and it is deleted when nobody uses it. [Demo.cs](samples/Kalvato.Sample.Shop/Demo.cs) needs PostgreSQL, and a user who may create databases.
+With `--Demo=true`, the sample becomes a public demo: every visitor gets a shop with its own database and files, and it is deleted when nobody uses it. [Demo.cs](https://github.com/kalvato/kalvato/blob/main/samples/Kalvato.Sample.Shop/Demo.cs) needs PostgreSQL, and a user who may create databases.
 
 ## License
 

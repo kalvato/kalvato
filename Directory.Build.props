@@ -22,9 +22,19 @@
     <VersionSuffix>dev</VersionSuffix>
     <Authors>Mohsen Vaziri</Authors>
     <Copyright>Copyright (c) Mohsen Vaziri</Copyright>
+    <PackageProjectUrl>https://github.com/kalvato/kalvato</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/kalvato/kalvato</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>kalvato-icon-128.png</PackageIcon>
     <PackageTags>admin;admin-panel;aspnetcore;crud;dashboard;efcore;dapper</PackageTags>
+  </PropertyGroup>
+
+  <!-- Everything in src is a package. Editors show these comments, and debuggers can step into the source. -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/src/'))">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
 </Project>
