@@ -53,3 +53,22 @@ test('every visitor has a shop of their own, with files, live updates and agents
   await page.goto(`${shop}/orders`)
   await expect(page.getByRole('heading', { name: 'Try Kalvato in a small furniture shop' })).toBeVisible()
 })
+
+test('a site can open the demo in a language, and lead back to an open shop', async ({ request }) => {
+  const start = (form: Record<string, string>, headers = {}) => request.post(`${address}/start`, { form, headers, maxRedirects: 0 })
+  const first = await start({ language: 'ja', keep: '1' })
+  expect(first.status()).toBe(302)
+  expect(first.headers()['x-robots-tag']).toBe('noindex')
+  const shop = first.headers().location
+  const page = await request.get(address + shop)
+  expect(await page.text()).toContain('<html lang="ja"')
+  expect(page.headers()['x-robots-tag']).toBe('noindex')
+
+  // The open shop stays, also after more clicks than new shops are allowed.
+  for (let click = 0; click < 12; click++) expect((await start({ keep: '1' })).headers().location).toBe(shop)
+
+  // Without "keep" there is a new shop. An unknown language changes nothing.
+  const second = await start({ language: '../x' })
+  expect(second.headers().location).not.toBe(shop)
+  expect(second.headers()['set-cookie']).not.toContain('kalvato-language')
+})

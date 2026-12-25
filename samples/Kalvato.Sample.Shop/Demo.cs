@@ -7,6 +7,8 @@ using Kalvato.Sample.Shop.Data;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Features.Authentication;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -23,6 +25,12 @@ public sealed class Demo : IAsyncDisposable
 
     private readonly ConcurrentDictionary<string, Shop> _shops = new();
     private readonly SemaphoreSlim _handing = new(1, 1);
+    // English is the language of the shop itself. The others have a file.
+    private readonly HashSet<string> _languages = [.. Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "Languages"), "shop.*.json").Select(file => Path.GetFileName(file).Split('.')[1]), "en"];
+
+    private readonly PartitionedRateLimiter<IPAddress> _starts = PartitionedRateLimiter.Create<IPAddress, IPAddress>(address =>
+        RateLimitPartition.GetFixedWindowLimiter(address, _ => new() { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));
+
     private readonly string _connection;
     private readonly string _files = Path.Combine(Path.GetTempPath(), "kalvato-demo");
     private readonly int _most;
@@ -44,27 +52,60 @@ public sealed class Demo : IAsyncDisposable
     public static async Task RunAsync(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
-        builder.Services.AddRateLimiter(limits =>
-        {
-            limits.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            limits.AddPolicy("start", http => RateLimitPartition.GetFixedWindowLimiter(
-                http.Connection.RemoteIpAddress ?? IPAddress.None, _ => new() { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));
-        });
-
         await using var app = builder.Build();
         await using var demo = new Demo(app.Configuration, app.Logger);
         await demo.PrepareAsync();
 
+        UseProxy(app);
+        app.Use((http, next) =>
+        {
+            // Search engines have no use for a shop that is gone tomorrow.
+            http.Response.OnStarting(() =>
+            {
+                http.Response.Headers["X-Robots-Tag"] = "noindex";
+                return Task.CompletedTask;
+            });
+            return next(http);
+        });
         app.Use(demo.ServeAsync);
         app.UseRouting();
-        app.UseRateLimiter();
         app.MapGet("/", (HttpContext http) => Results.Content(Page(http.Request.Cookies[Cookie] is { } id && demo._shops.ContainsKey(id) ? id : null), "text/html"));
-        app.MapPost("/start", (Delegate)demo.StartAsync).RequireRateLimiting("start");
+        app.MapPost("/start", (Delegate)demo.StartAsync).WithMetadata(new RequestSizeLimitAttribute(4096));
 
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         var cleaning = demo.CleanAsync(timer, app.Lifetime.ApplicationStopping);
         await app.RunAsync();
         await cleaning;
+    }
+
+    /// <summary>
+    /// Behind a proxy, every visitor seems to have the address of the proxy. DemoProxies names the proxies that may tell the real one,
+    /// as addresses or networks with a comma between them. Without it nobody is believed, because anybody can send such a header.
+    /// </summary>
+    private static void UseProxy(WebApplication app)
+    {
+        var proxies = (app.Configuration["DemoProxies"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (proxies.Length == 0)
+        {
+            return;
+        }
+
+        var options = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto };
+        options.KnownProxies.Clear();
+        options.KnownIPNetworks.Clear();
+        foreach (var proxy in proxies)
+        {
+            if (proxy.Contains('/', StringComparison.Ordinal))
+            {
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(proxy));
+            }
+            else
+            {
+                options.KnownProxies.Add(IPAddress.Parse(proxy));
+            }
+        }
+
+        app.UseForwardedHeaders(options);
     }
 
     /// <summary>Makes the shop that all others are copied from, and removes what an earlier run left behind.</summary>
@@ -129,9 +170,24 @@ public sealed class Demo : IAsyncDisposable
         }
     }
 
-    /// <summary>Gives the visitor the shop that is ready, and prepares the next one.</summary>
+    /// <summary>
+    /// Gives the visitor the shop that is ready, and prepares the next one. A site that links here can send two fields: "language" opens
+    /// the new shop in that language, and "keep" with the value 1 leads back to a shop that is still open.
+    /// </summary>
     private async Task<IResult> StartAsync(HttpContext http)
     {
+        var form = http.Request.HasFormContentType ? await http.Request.ReadFormAsync(http.RequestAborted) : FormCollection.Empty;
+        if (form["keep"] == "1" && http.Request.Cookies[Cookie] is { } open && _shops.ContainsKey(open))
+        {
+            return Results.Redirect($"/{open}/admin");
+        }
+
+        using var permit = _starts.AttemptAcquire(http.Connection.RemoteIpAddress ?? IPAddress.None);
+        if (!permit.IsAcquired)
+        {
+            return Results.Content(Page(null, "You opened many shops in a short time. Please try again in an hour."), "text/html", statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
         // The visitor does not wait until the old shop is gone.
         _ = http.Request.Cookies[Cookie] is { } old ? RemoveAsync(old) : Task.CompletedTask;
         await _handing.WaitAsync(http.RequestAborted);
@@ -148,6 +204,12 @@ public sealed class Demo : IAsyncDisposable
             shop.Start();
             _shops[id] = shop;
             http.Response.Cookies.Append(Cookie, id, new() { HttpOnly = true, IsEssential = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, MaxAge = _longest });
+            if (_languages.TryGetValue(form["language"].ToString(), out var language))
+            {
+                // The panel changes this cookie when the visitor picks another language, so a script may write it.
+                http.Response.Cookies.Append("kalvato-language", language, new() { IsEssential = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, MaxAge = TimeSpan.FromDays(365) });
+            }
+
             return Results.Redirect($"/{id}/admin");
         }
         finally
@@ -290,6 +352,7 @@ public sealed class Demo : IAsyncDisposable
         }
 
         _handing.Dispose();
+        await _starts.DisposeAsync();
     }
 
     /// <summary>One running shop.</summary>
