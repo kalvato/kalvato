@@ -39,7 +39,7 @@ Describe your records in C#, and Kalvato gives you the lists, forms, dashboards 
     </tr>
     <tr>
         <td><img src="assets/readme/calendar.webp" alt="Orders in a calendar"></td>
-        <td><img src="assets/readme/fa.webp" alt="The same list in Persian, from right to left"></td>
+        <td><img src="assets/readme/ar.webp" alt="The same list in Arabic, from right to left"></td>
     </tr>
 </table>
 
