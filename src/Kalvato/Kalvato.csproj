@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <IsPackable>true</IsPackable>
+    <!-- This package only brings the others, so it has no symbols. -->
+    <IncludeSymbols>false</IncludeSymbols>
     <Description>Admin panel and business-app framework for ASP.NET Core. Installs the panel, the EF Core provider and the SQL provider.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <!-- This package only brings in the others, so it has no assembly of its own. -->
