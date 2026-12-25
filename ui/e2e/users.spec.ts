@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { startAction } from './actions'
 
 // Runs against samples/Kalvato.Sample.SignIn without required two-step sign-in, for example with KALVATO_USERS_URL=http://localhost:5086.
 const site = process.env.KALVATO_USERS_URL
@@ -29,9 +30,7 @@ test('a person is invited, seen through their own eyes, and locked', async ({ pa
   await page.getByRole('link', { name: email, exact: true }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: email })).toBeVisible()
   await look(page, 'person')
-  await page.getByRole('button', { name: 'Act as this user' }).or(page.getByRole('button', { name: 'More' })).first().click()
-  const item = page.getByRole('menuitem', { name: 'Act as this user' })
-  if (await item.isVisible()) await item.click()
+  await startAction(page, 'Act as this user')
 
   const bar = page.getByRole('complementary', { name: 'Acting as another user' })
   await expect(bar).toContainText(email)

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { startAction } from './actions'
 
 const stamp = Date.now().toString().slice(-7)
 
@@ -44,8 +45,7 @@ test('a list keeps a saved view', async ({ page }) => {
 
 test('messages arrive in the inbox', async ({ page }) => {
   await page.goto('orders/20')
-  await page.getByRole('button', { name: 'Remind me' }).or(page.getByRole('button', { name: 'More' })).first().click()
-  if (await page.getByRole('menuitem', { name: 'Remind me' }).isVisible()) await page.getByRole('menuitem', { name: 'Remind me' }).click()
+  await startAction(page, 'Remind me')
   await expect(page.getByText('Remind me: done.')).toBeVisible()
   await page.reload()
   await page.getByRole('button', { name: /Messages, \d+ unread/ }).click()
