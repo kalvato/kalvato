@@ -7,6 +7,7 @@
     <a href="https://github.com/kalvato/kalvato/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/kalvato/kalvato/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests"></a>
     <a href="https://dotnet.microsoft.com"><img alt=".NET 8 and newer" src="https://img.shields.io/badge/.NET-8%2B-512BD4?style=for-the-badge&logo=dotnet"></a>
     <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-3B25AD?style=for-the-badge"></a>
+    <a href="https://sitejar.app/badge/f6a9198b47dfc2b464f3b7a884f93def7c89f4491af8c2ab"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.sitejar.app/v1/badge/f6a9198b47dfc2b464f3b7a884f93def7c89f4491af8c2ab.svg?theme=dark&size=compact"><img alt="Sitejar score of kalvato.com" src="https://api.sitejar.app/v1/badge/f6a9198b47dfc2b464f3b7a884f93def7c89f4491af8c2ab.svg?theme=light&size=compact" height="28"></picture></a>
 </p>
 
 **Kalvato is an open-source framework for admin panels and business apps on ASP.NET Core.**
