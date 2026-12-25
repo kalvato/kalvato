@@ -52,8 +52,8 @@ public sealed partial class PanelEngine
         var isComplete = true;
         foreach (var resource in (await ResourcesAsync(context)).Where(resource => resource is { InSearch: true, Entity.Key.Count: > 0 }))
         {
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
-            stop.CancelAfter(SearchTime);
+            using var limit = new CancellationTokenSource(SearchTime);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, limit.Token);
             try
             {
                 var hits = await SearchAsync(context, resource, text, stop.Token);

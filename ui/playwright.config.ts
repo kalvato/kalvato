@@ -12,5 +12,7 @@ export default defineConfig({
     // A browser that is already installed, such as msedge or chrome.
     channel: process.env.KALVATO_BROWSER,
     viewport: { width: 1360, height: 860 },
+    // Colors that are still fading would look like bad contrast.
+    contextOptions: { reducedMotion: 'reduce' },
   },
 })

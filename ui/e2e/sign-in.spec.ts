@@ -51,6 +51,7 @@ test('A person sets up two-step sign-in, comes back with a code, and starts agai
   await expect(page.getByRole('button', { name: /demo@example.com/ })).toBeVisible()
   await page.getByRole('button', { name: /demo@example.com/ }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByLabel('Email or user name')).toBeVisible()
 
   await context.addCookies([{ name: 'kalvato-language', value: 'fa', url: site! }])
   await page.reload()
