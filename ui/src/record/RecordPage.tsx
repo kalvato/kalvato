@@ -94,8 +94,8 @@ export function RecordPage({ schema, id }: { schema: Schema; id: string }) {
         />
       </FileSource>
       <Slot name="record.bottom" resource={schema.name} record={data} />
-      {schema.relations.length > 0 && <Relations key={id} relations={schema.relations} source={source} />}
-      {schema.abilities.includes('comment') && !isDeleted && <Comments key={id} source={source} />}
+      {schema.relations.length > 0 && <Relations key={`relations ${id}`} relations={schema.relations} source={source} />}
+      {schema.abilities.includes('comment') && !isDeleted && <Comments key={`comments ${id}`} source={source} />}
       {actions.dialog}
       {seesHistory && <Suspense><History schema={schema} source={list} id={id} title={t('History of {name}', { name: data.title })} onClose={() => setSeesHistory(false)} /></Suspense>}
       {editing && (

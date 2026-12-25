@@ -92,3 +92,24 @@ test('one message reaches everyone', async ({ page }) => {
   await page.getByRole('button', { name: `Remove ${title}` }).click()
   await expect(page.getByText(title)).toHaveCount(0)
 })
+
+test('the page of a record stays whole when the history opens', async ({ page }) => {
+  await page.goto('orders/7')
+  await expect(page.getByRole('region', { name: 'Comments' })).toBeVisible()
+  const lists = page.getByRole('tablist', { name: 'Linked records' }).or(page.getByRole('heading', { name: 'Lines' }))
+  await expect(lists.first()).toBeVisible()
+  const count = await lists.count()
+  await page.keyboard.press('h')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(lists).toHaveCount(count)
+})
+
+test('entries of the calendar stay inside their day', async ({ page }) => {
+  await page.setViewportSize({ width: 1060, height: 800 })
+  await page.goto('orders?view=calendar')
+  await expect(page.locator('td a').first()).toBeVisible()
+  const wide = await page.locator('td a').evaluateAll((links) => links.filter((link) => link.getBoundingClientRect().right > link.closest('td')!.getBoundingClientRect().right).length)
+  expect(wide).toBe(0)
+})

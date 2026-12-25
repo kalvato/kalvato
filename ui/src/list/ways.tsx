@@ -336,11 +336,11 @@ export function Calendar({ schema, source, state, columns, opens, menuFor, way, 
                         className={cx('h-28 border border-line p-1 align-top', over === text ? 'bg-accent/10' : (date < month.first || date >= month.next) && 'bg-side')}
                       >
                         <time dateTime={text} aria-label={formatDay(date, { dateStyle: 'full' })} className={cx('mb-0.5 inline-flex size-6 items-center justify-center rounded-full text-xs tabular-nums', text === today ? 'bg-solid font-semibold text-white' : 'text-muted')}>{formatDay(date, { day: 'numeric' })}</time>
-                        <div className="grid gap-0.5">
+                        <div className="grid grid-cols-1 gap-0.5">
                           {list.slice(0, room).map((record) => entry(record, date))}
                           {list.length > room && (
                             <Popover look="quiet" className="min-h-6! justify-start! px-1.5! py-0! text-xs" label={t('{count} more on {day}', { count: formatNumber(list.length - room), day: formatDay(date, { dateStyle: 'long' }) })} button={t('{count} more', { count: formatNumber(list.length - room) })}>
-                              {() => <div className="grid max-h-80 w-64 gap-1 overflow-y-auto p-2">{list.map((record) => entry(record, date))}</div>}
+                              {() => <div className="grid max-h-80 w-64 grid-cols-1 gap-1 overflow-y-auto p-2">{list.map((record) => entry(record, date))}</div>}
                             </Popover>
                           )}
                         </div>
