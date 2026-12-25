@@ -2,9 +2,13 @@
 
 An open-source admin panel and business-app framework for ASP.NET Core.
 
-Kalvato is in early development. There is no public release yet, and the API will change.
+Kalvato is young. Until version 1.0, the API can still change.
 
 ## A panel in a few lines
+
+```
+dotnet add package Kalvato
+```
 
 ```csharp
 builder.Services.AddKalvato(panel => panel
@@ -307,7 +311,7 @@ dotnet kalvato generate --output Admin            # SQL, without EF Core
 dotnet kalvato generate --output Admin --for ef   # with a DbContext
 ```
 
-Run it again after the database changes. Files that you edited or deleted stay as they are. Until the first release, build the tool from source with `dotnet pack src/Kalvato.Cli -o packages` and install it with `dotnet tool install Kalvato.Cli --prerelease --add-source packages`.
+Run it again after the database changes. Files that you edited or deleted stay as they are. Install the tool with `dotnet tool install Kalvato.Cli`.
 
 ## Build from source
 
