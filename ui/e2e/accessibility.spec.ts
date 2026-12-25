@@ -16,13 +16,13 @@ for (const path of pages) {
 }
 
 // Persian and Arabic run from right to left, and German has the longest words.
-for (const [language, path] of [['fa', ''], ['fa', 'orders'], ['fa', 'orders/20'], ['fa', 'products/new'], ['fa', 'suppliers'], ['fa', 'suppliers/1'], ['ar', 'orders'], ['ar', 'orders?view=board'], ['fa', 'orders?view=calendar'], ['fa', 'categories'], ['de', ''], ['de', 'orders'], ['de', 'orders/20/edit']]) {
+for (const [language, path] of [['fa', ''], ['fa', 'orders'], ['fa', 'orders/20'], ['fa', 'products/new'], ['fa', 'suppliers'], ['fa', 'suppliers/1'], ['ar', 'orders'], ['ar', 'orders?view=board'], ['fa', 'orders?view=calendar'], ['fa', 'categories'], ['de', ''], ['de', 'orders'], ['de', 'orders/20/edit'], ['ru', 'orders/20/edit'], ['hi', ''], ['ja', 'orders'], ['zh', '']]) {
   test(`/${path} follows WCAG 2.1 AA in the language ${language}`, async ({ page, context }) => {
     await context.addCookies([{ name: 'kalvato-language', value: language, url: new URL(test.info().project.use.baseURL!).origin }])
     await page.goto(path)
     await page.getByRole('heading', { level: 1 }).waitFor()
     await page.waitForLoadState('networkidle')
-    await expect(page.locator('html')).toHaveAttribute('dir', language === 'de' ? 'ltr' : 'rtl')
+    await expect(page.locator('html')).toHaveAttribute('dir', ['fa', 'ar'].includes(language) ? 'rtl' : 'ltr')
     await check(page)
   })
 }

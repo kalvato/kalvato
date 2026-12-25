@@ -12,6 +12,6 @@ const region = navigator.languages.find((item) => item.split('-')[0] === languag
 export const locale = () => (language.includes('-') ? language : region ?? language)
 
 /** A label inside a sentence. These languages use small letters there. German keeps the capital, and others have none. */
-export const inside = (label: string) => (['en', 'es', 'fr', 'pt'].includes(language.split('-')[0].toLowerCase()) ? label.toLowerCase() : label)
+export const inside = (label: string) => (['en', 'es', 'fr', 'pt', 'nl', 'pl', 'lt', 'uk', 'ru', 'tr'].includes(language.split('-')[0].toLowerCase()) ? label.toLocaleLowerCase(language) : label)
 
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ')

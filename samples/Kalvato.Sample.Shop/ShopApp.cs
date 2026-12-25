@@ -113,6 +113,15 @@ public static class ShopApp
             panel.AddLanguage("pt", "Português", "Languages/shop.pt.json");
             panel.AddLanguage("ar", "العربية", "Languages/shop.ar.json");
             panel.AddLanguage("fa", "فارسی", "Languages/shop.fa.json");
+            panel.AddLanguage("nl", "Nederlands", "Languages/shop.nl.json");
+            panel.AddLanguage("pl", "Polski", "Languages/shop.pl.json");
+            panel.AddLanguage("lt", "Lietuvių", "Languages/shop.lt.json");
+            panel.AddLanguage("uk", "Українська", "Languages/shop.uk.json");
+            panel.AddLanguage("ru", "Русский", "Languages/shop.ru.json");
+            panel.AddLanguage("tr", "Türkçe", "Languages/shop.tr.json");
+            panel.AddLanguage("hi", "हिन्दी", "Languages/shop.hi.json");
+            panel.AddLanguage("ja", "日本語", "Languages/shop.ja.json");
+            panel.AddLanguage("zh", "简体中文", "Languages/shop.zh.json");
             if (builder.Configuration["Provider"] == "Sql")
             {
                 // The same panel without EF Core: Kalvato reads the tables from the database itself.

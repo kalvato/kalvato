@@ -32,6 +32,15 @@ public sealed class PanelLanguage
         ["pt"] = "Português",
         ["ar"] = "العربية",
         ["fa"] = "فارسی",
+        ["nl"] = "Nederlands",
+        ["pl"] = "Polski",
+        ["lt"] = "Lietuvių",
+        ["uk"] = "Українська",
+        ["ru"] = "Русский",
+        ["tr"] = "Türkçe",
+        ["hi"] = "हिन्दी",
+        ["ja"] = "日本語",
+        ["zh"] = "简体中文",
     };
 
     /// <summary>Reads a language that comes with Kalvato.</summary>

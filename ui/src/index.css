@@ -64,9 +64,28 @@
   color-scheme: dark;
 }
 
+/* The two fonts of the panel have no letters for these languages, so the computer of the reader brings them. */
+:root:lang(hi) {
+  --kv-script: 'Kohinoor Devanagari', 'Noto Sans Devanagari', 'Nirmala UI';
+}
+
+:root:lang(ja) {
+  --kv-script: 'Hiragino Sans', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', 'Meiryo';
+}
+
+:root:lang(zh) {
+  --kv-script: 'PingFang SC', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei';
+}
+
+/* The font of the headings has no Cyrillic. */
+:root:lang(ru),
+:root:lang(uk) {
+  --kv-heading: 'Inter Variable';
+}
+
 @theme inline {
-  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-heading: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter Variable', var(--kv-script, ui-sans-serif), system-ui, sans-serif;
+  --font-heading: var(--kv-heading, 'Plus Jakarta Sans Variable'), var(--kv-script, ui-sans-serif), system-ui, sans-serif;
   --radius-md: 5px;
   --radius-lg: 6px;
   --radius-xl: 8px;

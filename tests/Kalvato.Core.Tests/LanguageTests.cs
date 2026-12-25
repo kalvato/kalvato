@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Kalvato.Languages;
 
 namespace Kalvato.Core.Tests;
@@ -9,7 +10,7 @@ public class LanguageTests
     {
         var panel = new PanelBuilder("test").AddLanguages();
 
-        Assert.Equal(["en", "es", "de", "fr", "pt", "ar", "fa"], panel.Languages.Select(language => language.Code));
+        Assert.Equal(["en", "es", "de", "fr", "pt", "ar", "fa", "nl", "pl", "lt", "uk", "ru", "tr", "hi", "ja", "zh"], panel.Languages.Select(language => language.Code));
         var texts = panel.Languages[1].Words.Keys.ToHashSet();
         Assert.True(texts.Count > 500);
         Assert.All(panel.Languages.Skip(1), language => Assert.True(texts.SetEquals(language.Words.Keys), language.Code));
@@ -33,10 +34,39 @@ public class LanguageTests
     }
 
     [Fact]
+    public void Every_translation_keeps_the_places_for_values()
+    {
+        static IEnumerable<string> Places(string text) => Regex.Matches(text, @"\{\w+\}").Select(match => match.Value).Distinct().Order();
+
+        foreach (var language in new PanelBuilder("test").AddLanguages().Languages.Skip(1))
+        {
+            Assert.All(language.Words, word => Assert.True(Places(word.Key).SequenceEqual(Places(word.Value)), $"{language.Code}: {word.Key}"));
+        }
+    }
+
+    [Theory]
+    [InlineData("tr", "İSTANBUL ILIK", "istanbul ılık")]
+    [InlineData("ru", "Заказ", "заказ")]
+    [InlineData("de", "Bestellung", "Bestellung")]
+    public void A_label_inside_a_sentence_follows_the_language(string code, string label, string expected)
+    {
+        var before = Text.Language;
+        try
+        {
+            Text.Language = new PanelBuilder("test").AddLanguages(code).Languages.Single(language => language.Code == code);
+            Assert.Equal(expected, Text.Inside(label));
+        }
+        finally
+        {
+            Text.Language = before;
+        }
+    }
+
+    [Fact]
     public void An_unknown_language_says_what_there_is()
     {
         var error = Assert.Throws<KalvatoConfigurationException>(() => new PanelBuilder("test").AddLanguages("it"));
 
-        Assert.Contains("es, de, fr, pt, ar, fa", error.Message, StringComparison.Ordinal);
+        Assert.Contains("es, de, fr, pt, ar, fa, nl, pl, lt, uk, ru, tr, hi, ja, zh", error.Message, StringComparison.Ordinal);
     }
 }

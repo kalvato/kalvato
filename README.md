@@ -237,7 +237,7 @@ Kalvato follows the foreign keys to find the company of each record. Lists, form
 
 ### Languages
 
-The panel speaks English. Spanish, German, French, Portuguese, Arabic and Persian come with it:
+The panel speaks English. Spanish, German, French, Portuguese, Arabic, Persian, Dutch, Polish, Lithuanian, Ukrainian, Russian, Turkish, Hindi, Japanese and Simplified Chinese come with it:
 
 ```csharp
 panel.AddLanguages("es", "fr");   // or AddLanguages() for all of them

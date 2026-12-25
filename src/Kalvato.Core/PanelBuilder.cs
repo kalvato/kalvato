@@ -95,7 +95,8 @@ public class PanelBuilder
     }
 
     /// <summary>
-    /// Adds languages that come with Kalvato: Spanish (es), German (de), French (fr), Portuguese (pt), Arabic (ar) and Persian (fa).
+    /// Adds languages that come with Kalvato: Spanish (es), German (de), French (fr), Portuguese (pt), Arabic (ar), Persian (fa), Dutch (nl),
+    /// Polish (pl), Lithuanian (lt), Ukrainian (uk), Russian (ru), Turkish (tr), Hindi (hi), Japanese (ja) and Simplified Chinese (zh).
     /// Labels of your own stay English until you translate them with <see cref="AddLanguage(string, string, string)"/>.
     /// </summary>
     /// <param name="codes">The language tags. Without any, all of them are added.</param>

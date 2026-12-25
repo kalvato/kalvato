@@ -48,7 +48,12 @@ public static class Text
     }
 
     /// <summary>A label inside a sentence. Some languages use small letters there. German keeps the capital, and others have none.</summary>
-    internal static string Inside(string label) => Language.Code.Split('-')[0].ToLowerInvariant() is "en" or "es" or "fr" or "pt" ? Get(label).ToLowerInvariant() : Get(label);
+    internal static string Inside(string label) => Language.Code.Split('-')[0].ToLowerInvariant() switch
+    {
+        "en" or "es" or "fr" or "pt" or "nl" or "pl" or "lt" or "uk" or "ru" => Get(label).ToLowerInvariant(),
+        "tr" => Get(label).Replace('I', 'ı').Replace('İ', 'i').ToLowerInvariant(), // Turkish has an i with and one without a dot.
+        _ => Get(label),
+    };
 }
 
 /// <summary>Marks a text of the setup that the browser receives in the language of the user. Data never has this mark.</summary>
