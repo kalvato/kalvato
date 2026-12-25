@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/kalvato/kalvato/discussions
+    about: Ask how something works, or suggest something new.
+  - name: Security problem
+    url: https://github.com/kalvato/kalvato/blob/main/SECURITY.md
+    about: Please do not report it in public. The policy says how.

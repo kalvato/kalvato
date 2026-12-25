@@ -1,8 +1,47 @@
-# Kalvato
+<p align="center">
+    <img src="assets/readme/banner.png" alt="Kalvato: admin panels in plain C#" width="100%">
+</p>
 
-An open-source admin panel and business-app framework for ASP.NET Core.
+<p align="center">
+    <a href="https://www.nuget.org/packages/Kalvato"><img alt="NuGet version" src="https://img.shields.io/nuget/v/Kalvato?style=for-the-badge&logo=nuget&label=NuGet&color=5A2BCC"></a>
+    <a href="https://github.com/kalvato/kalvato/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/kalvato/kalvato/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests"></a>
+    <a href="https://dotnet.microsoft.com"><img alt=".NET 8 and newer" src="https://img.shields.io/badge/.NET-8%2B-512BD4?style=for-the-badge&logo=dotnet"></a>
+    <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-3B25AD?style=for-the-badge"></a>
+</p>
 
-Kalvato is young. Until version 1.0, the API can still change.
+**Kalvato is an open-source framework for admin panels and business apps on ASP.NET Core.**
+
+Describe your records in C#, and Kalvato gives you the lists, forms, dashboards and rules around them. It works with EF Core or plain SQL, on PostgreSQL and SQL Server, inside the app that you already have. There is no JavaScript to write and no code to copy.
+
+- **Lists**: search, filter, sort and group records, and show them as a table, cards, a board, a calendar or a tree.
+- **Forms**: more than twenty kinds of fields, with sections, tabs, steps, repeating rows and rules that depend on each other.
+- **Dashboards**: numbers with goals, charts, heat maps and tables, each with the rights of the person who looks.
+- **Actions**: buttons for one record or many, with a question or a form before they run.
+- **History**: who changed what and when, and a way back to every earlier version.
+- **Import and export**: CSV and Excel, with the same checks as the form.
+- **Sign-in and users**: your own sign-in, or ready pages with two-step sign-in, invitations and roles.
+- **Tenants**: one line keeps companies in a shared database apart.
+- **Questions**: people ask in plain language, and the language model of your choice never sees the records.
+- **Agents**: tools for agents over the Model Context Protocol, limited to the rights of a real user.
+- **Languages**: sixteen of them, including right-to-left layouts.
+
+[Guide](docs/guide.md) • [NuGet](https://www.nuget.org/packages/Kalvato) • [Sample shop](samples/Kalvato.Sample.Shop) • [Discussions](https://github.com/kalvato/kalvato/discussions)
+
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/orders-dark.webp">
+    <img src="assets/readme/orders.webp" alt="A list of orders with tabs, filters and totals" width="100%">
+</picture>
+
+<table>
+    <tr>
+        <td width="50%"><img src="assets/readme/board.webp" alt="Orders on a board, one column for each status"></td>
+        <td width="50%"><img src="assets/readme/form.webp" alt="A form for an order with repeating rows"></td>
+    </tr>
+    <tr>
+        <td><img src="assets/readme/calendar.webp" alt="Orders in a calendar"></td>
+        <td><img src="assets/readme/fa.webp" alt="The same list in Persian, from right to left"></td>
+    </tr>
+</table>
 
 ## A panel in a few lines
 
@@ -55,294 +94,41 @@ Forms check your data annotations and database limits, on the server and in the 
 
 No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
 
-### Fields, columns and lists
-
-There are fields for text, numbers, money, dates, months, date ranges, choices, linked records, files, images, passwords, ratings, sliders, tags, rich text, Markdown, code, colors, key and value pairs, repeating rows and page blocks. A form can have sections, tabs, steps and columns, and fields can depend on each other.
-
-A list can also be shown as cards, a board, a calendar or a tree, with tabs that count their records. Rows can be put in order by dragging:
-
-```csharp
-r.Table(t => t
-    .Tab("Unpaid", _ => o => o.PaidAt == null)
-    .Board(o => o.Status)
-    .Calendar(o => o.PlacedAt));
-```
-
-The page "All elements" of the sample shop shows every field in one place.
-
-### Dashboards
-
-```csharp
-public sealed class SalesDashboard : Dashboard
-{
-    public override void Configure(DashboardBuilder d) => d
-        .Period(30)
-        .Number<Order>("Revenue", w => w.Sum(o => o.Total).On(o => o.PlacedAt).Money("USD"))
-        .Chart<Order>("Orders by status", w => w.On(o => o.PlacedAt).Series(o => o.Status).Bar())
-        .Table<Order>("Newest orders");
-}
-```
-
-A dashboard can hold numbers with goals, lines, areas, bars, pies, heat maps, tables, the newest records, recent changes and notes. Add it with `panel.AddDashboard<SalesDashboard>()`. Every number follows the rules of its resource, so two people can see different totals. A widget disappears for whoever may not see its values.
-
-### Import and export
-
-Every list can be saved as CSV or Excel, with the columns, filters and order on the screen, or only the picked records. A CSV file can be imported: match its columns to fields, choose whether existing records may change, and start. Each row goes through the same checks as the form. Rows that fail come back in a file that says what is wrong with each one.
-
-Large files are handled in the background, and you can keep working. Close either one with a rule: `r.Policy(Ability.Export, "Managers")`. Finished files older than a day are deleted when the next import or export starts.
-
-### History and restore
-
-Every change made in the panel is recorded: who, when, and the old and new value of each field. The change and its history are saved in one transaction, so there is never one without the other. Open History on a record to go back to an earlier version, or on a list to bring back a deleted record with everything that was deleted with it. A restore follows the same rules as the form, and is a change of its own.
-
-```csharp
-r.Policy(Ability.Restore, "Managers");
-r.HideFromHistory(c => c.PassportNumber);   // the history only says that it changed
-r.NoHistory();                              // records nothing for this resource
-
-panel.Storage.KeepHistory = TimeSpan.FromDays(365);
-```
-
-Passwords, tokens and files inside a table are never stored in the history. To also record what your own code saves with EF Core, add one call:
-
-```csharp
-services.AddDbContext<ShopDb>((services, options) => options.UseNpgsql(connection).UseKalvatoHistory(services));
-```
-
-This reads each changed record before and after the save, so leave it out where you save thousands of records at once. Together with `EnableRetryOnFailure`, start the transaction yourself inside the execution strategy.
-
-What it cannot do:
-
-- SQL statements, `ExecuteUpdate`, `ExecuteDelete` and triggers are not recorded.
-- A record cannot come back while a record it needs is gone. The message says which one.
-- Links that the database emptied (`ON DELETE SET NULL`) stay empty after a restore.
-- A deleted record with more than 5,000 linked records cannot be restored.
-
-### Comments, messages and settings
-
-```csharp
-r.Comments();                                        // people can write on the page of a record
-panel.Storage.AnnouncePolicy = "Managers";           // who may send a message to everyone
-panel.ShowBanner(new Banner("Closed on Friday"));    // a message at the top of every page
-
-panel.AddSettings<ShopSettings>("Shop settings", s => s.Policy("Managers"));
-```
-
-A settings page is a form for a class of your own. The values that the class starts with count until somebody saves the page, and with tenants, every tenant has its own. Read them anywhere in your app:
-
-```csharp
-var settings = await kalvatoSettings.GetAsync<ShopSettings>();   // an IKalvatoSettings from the services
-```
-
-Your own code sends a message to one person or to everyone with `IKalvatoNotifier`.
-
-### Search and keyboard
-
-Ctrl+K, or Cmd+K on a Mac, finds records, pages and actions from anywhere. It looks at the name and the searchable columns of every resource that the user may open. A table that needs longer than a second is left out, and the result says so. `r.HideFromSearch()` leaves a resource out.
-
-| Key | What it does |
-| --- | --- |
-| `/` | Search this list. Arrow down moves into the rows |
-| Arrow up and down, Enter | Move through the rows and open one |
-| `e` | Edit the record, or the row in focus |
-| `n` | New record |
-| `h` | History |
-| Ctrl+S | Save the form |
-
-The single keys can be turned off in the user menu.
-
-### Large tables
-
-Lists stay fast on large tables when the columns that people sort by have an index. With one million orders on an ordinary computer, a list sorted by an indexed column came back in 0.14 to 0.29 seconds, on PostgreSQL and SQL Server. Kalvato stops counting at 100,000 records and shows an estimate.
-
-A search for text anywhere inside a column reads every row, which took between 0.6 and 7 seconds in the same test. For such a table, search only from the start of a text, and leave out columns of linked records:
-
-```csharp
-t.Column(o => o.Number).Searchable(fromStart: true)
-```
-
-SQL Server then uses the normal index of the column. PostgreSQL needs this one:
-
-```sql
-create extension if not exists pg_trgm;
-create index on orders using gin (lower(number) gin_trgm_ops);   -- with EF Core
-create index on orders using gin (number gin_trgm_ops);          -- without EF Core
-```
-
-The search then took less than 0.1 seconds.
-
-### Live updates
-
-An open list, record or dashboard shows new data on its own when somebody else changes something. A form that is being filled in stays as it is. Changes made on the same server show up at once, and changes from another server, or from your own code with `UseKalvatoHistory`, after about two seconds. The server only says which resources changed, and only names those that the user may open. A hidden browser tab is not connected.
-
-This uses server-sent events, so a proxy in front of the app must not hold back responses of the type `text/event-stream`. `panel.LiveUpdates = false` turns it off.
-
-### Agents
-
-`Kalvato.Mcp` lets an AI agent work with a panel through the Model Context Protocol:
-
-```csharp
-builder.Services.AddKalvatoMcp();
-app.MapKalvatoMcp("/admin/mcp");
-
-r.AllowAgents(Ability.Create, Ability.Update);          // on a resource
-r.Action("Mark as paid", a => a.AllowAgents().Run(...));
-```
-
-An agent always acts as a real user, with the roles and the tenant of that user. It can read what the user can read, and nothing else. It changes data only where you wrote `AllowAgents`, and deleting has to be named on its own. `r.HideFromAgents()` leaves a resource out.
-
-People make a personal token in the panel, under Agents in the user menu. A token works for a limited time, only reads unless its owner says otherwise, and is stored as a hash. With `Kalvato.Identity`, tokens work right away. With another sign-in, register an `IKalvatoUserSource` that finds a user by id, or let agents send the tokens that your app already accepts: `AddKalvatoMcp(o => o.AuthenticationScheme = "Bearer")`. Every call is listed on the same page, and every change is marked as made by an agent in the history.
-
-Please read this before you let agents write:
-
-- Text inside your records can contain instructions aimed at the agent, for example in a customer message. Kalvato tells agents not to follow them, but it cannot make them obey. The rights of the user are the real limit, so give an agent a user with few rights.
-- The question that an action asks a person before it runs is not asked to an agent.
-- An agent that may update a record can also remove rows of a repeater in its form.
-- A hidden resource can still show up by name where another resource links to it.
-
-### Questions
-
-`Kalvato.Ask` adds a page where people ask about the data and get a table, a number or a chart:
-
-```csharp
-builder.Services.AddSingleton<IChatClient>(...);        // your own language model, through Microsoft.Extensions.AI
-builder.Services.AddKalvatoAsk(ask =>
-{
-    ask.Instructions = "A large order is one over 1,000.";
-    ask.Examples.Add("Unpaid orders over 500 this month by country");
-});
-```
-
-The model never writes SQL and never sees the answer. It turns the words into a description: which records, which conditions, which period, which chart. Kalvato checks that description against your resources and the rights of the user, and refuses it if anything does not fit. A question can only read. The page always shows what was understood, and people can change every part of it. They can save a question, share it, or put it on a dashboard. Whoever opens it gets an answer with their own rights.
-
-What goes to the model is the question, the names and labels of fields that this user may see, the values of enums, and your instructions. Records stay in your database. If the model should know the names of your countries or categories, say so for each property: `r.ShareValues(c => c.Country)`. `r.HideFromQuestions()` leaves a resource out.
-
-Kalvato comes without a model and without a key. If you register no `IChatClient`, nothing is sent anywhere, and the page works as a form. One person can ask the model 60 questions in an hour, which `ask.QuestionsPerHour` changes.
-
-A model can misread a question, so look at the conditions next to the answer. The repository has [100 questions with their expected answers](https://github.com/kalvato/kalvato/blob/main/tests/Kalvato.Data.Tests/Questions/questions.json) to measure your own model with. Set `KALVATO_ASK_ENDPOINT`, `KALVATO_ASK_MODEL` and `KALVATO_ASK_KEY`, and run the test `A_real_model_understands_nine_of_ten_questions`.
-
-### More panels and tenants
-
-Call `AddKalvatoPanel("portal", ...)` and `MapKalvato("/portal", "portal")` to add another panel, for example one for customers.
-
-When several companies share one database, one line keeps them apart:
-
-```csharp
-panel.UseTenants<Company>(
-    ctx => c => c.Members.Any(m => m.UserId == ctx.UserId),
-    t => t.Share<Country>());
-```
-
-Kalvato follows the foreign keys to find the company of each record. Lists, forms, choices, totals, imports and files then only hold records of the open company, and new records belong to it. The company is part of the address, and every request checks that the user belongs to it. If a table has no clear owner, the app does not start until you say what it is. Filters and actions that you write in C# yourself can still reach other records, so use `ctx.TenantKey` there.
-
-### Languages
-
-The panel speaks English. Spanish, German, French, Portuguese, Arabic, Persian, Dutch, Polish, Lithuanian, Ukrainian, Russian, Turkish, Hindi, Japanese and Simplified Chinese come with it:
-
-```csharp
-panel.AddLanguages("es", "fr");   // or AddLanguages() for all of them
-panel.AddLanguage("es", "Español", "Languages/shop.es.json");
-```
-
-The second line adds a JSON file for your own labels, messages and choices, with the text from your code as the key. A file can also bring a whole new language. [translations/en.json](https://github.com/kalvato/kalvato/blob/main/translations/en.json) has every text to start from. In your own code, `Text.Get("Shipped to {city}", ("city", city))` does the same.
-
-The browser of each person decides which language they see first, and they can change it in the menu below their name. Set `panel.DefaultLanguage` to start everyone in one language. Dates and numbers follow the language, and languages such as Persian, Arabic and Hebrew turn the whole layout around.
-
-### Sign-in
-
-A panel uses the sign-in that your app already has. If it has none, `Kalvato.Identity` adds the pages on top of ASP.NET Core Identity:
-
-```csharp
-builder.Services.AddIdentity<IdentityUser, IdentityRole>()
-    .AddEntityFrameworkStores<AccountsDb>()
-    .AddDefaultTokenProviders();
-builder.Services.AddKalvatoIdentity<IdentityUser>(o => o.RequireTwoFactor = true);
-
-app.MapKalvatoIdentity();
-app.MapKalvato("/admin").RequireAuthorization("Admins");
-```
-
-People sign in with a password, a code from an authenticator app, or one of ten recovery codes. With `RequireTwoFactor`, nobody opens a panel before the second step is set up. Too many wrong attempts lock an account for a while, as set in ASP.NET Core Identity. The pages take the name, logo, color and languages of your panel, and work without scripts. `AllowPasswordReset` and `AllowSignUp` add pages for a forgotten password and for new accounts. Both are off by default and send their links with your own `IEmailSender<TUser>`.
-
-People can also sign in with the services that your app registers with ASP.NET Core, such as Google or Microsoft. One line adds pages where managers invite people, lock accounts and give roles:
-
-```csharp
-panel.AddUsers<IdentityUser, IdentityRole>("ManageUsers");
-```
-
-With `AllowActingAs`, a manager can see the panel as another user for up to an hour. A bar stays in view the whole time, and the history names both people.
-
-[samples/Kalvato.Sample.SignIn](https://github.com/kalvato/kalvato/tree/main/samples/Kalvato.Sample.SignIn) is a small app that uses all of this.
-
-### Tests
-
-`Kalvato.Testing` uses a panel the way one user would, without a browser and with any test framework:
-
-```csharp
-var panel = new PanelTest(app.Services, PanelTest.User("7", "Sales"));
-var orders = panel.Resource("orders");
-
-var key = await orders.CreateAsync(new { Number = "SO-1", Customer = 3 });
-await orders.RunAsync("mark-as-paid", [key]);
-Assert.False(await panel.As(PanelTest.User("8")).Resource("orders").CanAsync(Ability.Delete));
-```
-
-Every call goes through the rules, checks and hooks of the panel, and has services of its own, as a request has.
-
-### What Kalvato stores
-
-The history, comments, settings, saved views, questions, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+The [guide](docs/guide.md) covers everything else.
 
 ## A panel without a project
 
-The command line tool opens a panel on an existing database. It reads the tables, keys, links and enums, and picks sensible columns, filters and forms.
+Look at your own database first. The command line tool reads its tables and opens a panel that only your computer can reach, and that changes nothing until you add `--write`:
 
 ```
+dotnet tool install -g Kalvato.Cli
 export KALVATO_CONNECTION="Host=localhost;Database=shop;Username=me;Password=..."
 dotnet kalvato serve
 ```
 
-The panel is read-only until you add `--write`, and only your own computer can open it. The tool never saves the connection string.
+## Packages
 
-When you want to change more, turn the same panel into C# files:
+| Package | What it is for |
+| --- | --- |
+| [Kalvato](https://www.nuget.org/packages/Kalvato) | The panel, with EF Core and SQL |
+| [Kalvato.Identity](https://www.nuget.org/packages/Kalvato.Identity) | Sign-in pages, users and roles |
+| [Kalvato.Ask](https://www.nuget.org/packages/Kalvato.Ask) | Questions in plain language |
+| [Kalvato.Mcp](https://www.nuget.org/packages/Kalvato.Mcp) | Tools for agents |
+| [Kalvato.Testing](https://www.nuget.org/packages/Kalvato.Testing) | Tests without a browser |
+| [Kalvato.Cli](https://www.nuget.org/packages/Kalvato.Cli) | A panel on any database, and code from its tables |
 
-```
-dotnet kalvato generate --output Admin            # SQL, without EF Core
-dotnet kalvato generate --output Admin --for ef   # with a DbContext
-```
+Kalvato is young. Until version 1.0, the API can still change.
 
-Run it again after the database changes. Files that you edited or deleted stay as they are. Install the tool with `dotnet tool install Kalvato.Cli`.
+## Contributing
 
-## Build from source
+Reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build Kalvato and run its tests.
 
-You need the .NET 11 SDK and Node.js 22.12 or newer. To run the tests on every supported version, you also need the ASP.NET Core runtimes for .NET 8, 9 and 10.
+## Need help?
 
-```
-cd ui
-npm ci
-npm run build
-cd ..
-dotnet build
-dotnet test
-```
-
-The database tests need PostgreSQL and SQL Server. Put the connection strings in `KALVATO_TEST_POSTGRES` and `KALVATO_TEST_SQLSERVER`. Tests for a database without a connection string are skipped. The tests create and delete their own databases, with names that start with `kalvato_test_`.
-
-The browser tests need a running sample. `KALVATO_BROWSER` names an installed browser, such as `msedge` or `chrome`:
-
-```
-cd ui
-KALVATO_BROWSER=chrome npm run e2e
-```
-
-Start a database for the sample with `docker compose up -d`. Then start the sample and open http://localhost:5080/admin:
-
-```
-dotnet run --project samples/Kalvato.Sample.Shop
-```
-
-With `--Demo=true`, the sample becomes a public demo: every visitor gets a shop with its own database and files, and it is deleted when nobody uses it. [Demo.cs](https://github.com/kalvato/kalvato/blob/main/samples/Kalvato.Sample.Shop/Demo.cs) needs PostgreSQL, and a user who may create databases.
+- Something is broken: [open an issue](https://github.com/kalvato/kalvato/issues/new/choose).
+- A question or an idea: [start a discussion](https://github.com/kalvato/kalvato/discussions).
+- A security problem: please read the [security policy](SECURITY.md) first, and do not open a public issue.
 
 ## License
 
-MIT
+Kalvato is free to use under the [MIT license](LICENSE), also in commercial work.

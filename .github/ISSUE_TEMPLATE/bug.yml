@@ -1,0 +1,42 @@
+name: Something is broken
+description: Report a problem in Kalvato
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      description: The steps, and the shortest resource that shows it. A link to a small project is best.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Kalvato and .NET
+      placeholder: Kalvato 0.1.0 on .NET 10
+    validations:
+      required: true
+  - type: dropdown
+    id: data
+    attributes:
+      label: Database
+      options:
+        - PostgreSQL with EF Core
+        - PostgreSQL with SQL
+        - SQL Server with EF Core
+        - SQL Server with SQL
+        - It has nothing to do with the database
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages from the log or the browser console
+      description: Please remove passwords and private data first.
+      render: text
