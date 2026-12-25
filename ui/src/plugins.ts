@@ -22,6 +22,9 @@ const none: ComponentType<never>[] = []
 
 function add<K extends keyof Kinds>(kind: K, name: string, component: ComponentType<Kinds[K]>, keep = false) {
   const key = `${kind}:${name}`
+  if (!keep && components.has(key) && components.get(key)![0] !== component) {
+    console.warn(`Kalvato: two scripts registered a ${kind} called "${name}". The last one is used. Put the name of your plugin in front of it, such as "my-plugin-${name}".`)
+  }
   components.set(key, [...(keep ? components.get(key) ?? [] : []), component as ComponentType<never>])
   listeners.forEach((listener) => listener())
 }

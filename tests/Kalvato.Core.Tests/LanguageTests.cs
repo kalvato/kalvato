@@ -33,6 +33,43 @@ public class LanguageTests
         Assert.Equal("Cancelar", spanish.Words["Cancel"]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Words_of_a_plugin_fill_gaps_in_languages_of_the_app(bool isFirst)
+    {
+        var panel = new PanelBuilder("test");
+        void App() => panel.AddLanguages("es").AddLanguage("pt-BR", "Português", new Dictionary<string, string> { ["Shelf"] = "Prateleira" });
+        void Plugin() => panel.AddPlugin(new Shelves());
+        foreach (var step in isFirst ? new[] { Plugin, App } : [App, Plugin])
+        {
+            step();
+            Assert.DoesNotContain(panel.Languages, language => language.Code is "de" or "pt");
+        }
+
+        Assert.Equal(["en", "es", "pt-BR"], panel.Languages.Select(language => language.Code));
+        Assert.Equal(("Guardar", "Estante"), (panel.Languages[1].Words["Save"], panel.Languages[1].Words["Shelf"]));
+        Assert.Equal(("Prateleira", "Caixa"), (panel.Languages[2].Words["Shelf"], panel.Languages[2].Words["Box"]));
+    }
+
+    private sealed class Shelves : IKalvatoPlugin
+    {
+        public void Configure(PanelBuilder panel) => panel
+            .AddWords("es", new Dictionary<string, string> { ["Save"] = "Grabar", ["Shelf"] = "Estante" })
+            .AddWords("de", new Dictionary<string, string> { ["Shelf"] = "Regal" })
+            .AddWords("pt", new Dictionary<string, string> { ["Shelf"] = "Estante", ["Box"] = "Caixa" });
+    }
+
+    [Fact]
+    public void Words_can_come_from_an_embedded_file()
+    {
+        var kalvato = typeof(PanelBuilder).Assembly;
+        var panel = new PanelBuilder("test").AddLanguage("es", "Español", new Dictionary<string, string>()).AddWords("es", kalvato, "languages/es.json");
+
+        Assert.Equal("Cancelar", panel.Languages[1].Words["Cancel"]);
+        Assert.Contains("missing.json", Assert.Throws<KalvatoConfigurationException>(() => panel.AddWords("es", kalvato, "missing.json")).Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Every_translation_keeps_the_places_for_values()
     {

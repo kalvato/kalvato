@@ -260,6 +260,8 @@ panel.AddLanguage("es", "Español", "Languages/shop.es.json");
 
 The second line adds a JSON file for your own labels, messages and choices, with the text from your code as the key. A file can also bring a whole new language. [translations/en.json](https://github.com/kalvato/kalvato/blob/main/translations/en.json) has every text to start from. In your own code, `Text.Get("Shipped to {city}", ("city", city))` does the same.
 
+A plugin translates its labels with `panel.AddWords("es", words)`. Its words count only in languages that the app offers, and the words of the app win.
+
 The browser of each person decides which language they see first, and they can change it in the menu below their name. Set `panel.DefaultLanguage` to start everyone in one language. Dates and numbers follow the language, and languages such as Persian, Arabic and Hebrew turn the whole layout around.
 
 ## Sign-in

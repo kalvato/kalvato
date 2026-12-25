@@ -12,6 +12,10 @@ namespace Kalvato;
 /// <summary>Sets up one panel: its data, resources and look.</summary>
 public class PanelBuilder
 {
+    private readonly List<PanelLanguage> _languages = [PanelLanguage.English];
+    private readonly List<(string Code, IReadOnlyDictionary<string, string> Words)> _extraWords = [];
+    private List<PanelLanguage>? _completeLanguages;
+
     /// <summary>Creates a builder.</summary>
     /// <param name="name">The name of the panel. The first panel is called "default".</param>
     public PanelBuilder(string name) => Name = name;
@@ -59,7 +63,7 @@ public class PanelBuilder
 
     internal Func<KalvatoContext, Task<Banner?>>? Banner { get; private set; }
 
-    internal List<PanelLanguage> Languages { get; } = [PanelLanguage.English];
+    internal List<PanelLanguage> Languages => _completeLanguages ??= [.. _languages.Select(WithExtraWords)];
 
     internal List<PanelScript> Scripts { get; } = [];
 
@@ -109,7 +113,7 @@ public class PanelBuilder
             var language = PanelLanguage.ReadBuiltIn(code);
 
             // The words of the app win, also when it added them first.
-            var own = Languages.Find(item => item.Code.Equals(language.Code, StringComparison.OrdinalIgnoreCase));
+            var own = _languages.Find(item => item.Code.Equals(language.Code, StringComparison.OrdinalIgnoreCase));
             AddLanguage(language);
             if (own is not null)
             {
@@ -134,24 +138,76 @@ public class PanelBuilder
 
     private PanelBuilder AddLanguage(PanelLanguage language)
     {
+        _completeLanguages = null;
+
         // The texts of the panel and the labels of the app can be in different files.
-        if (Languages.FindIndex(item => item.Code.Equals(language.Code, StringComparison.OrdinalIgnoreCase)) is var index and >= 0)
+        if (_languages.FindIndex(item => item.Code.Equals(language.Code, StringComparison.OrdinalIgnoreCase)) is var index and >= 0)
         {
-            var words = new Dictionary<string, string>(Languages[index].Words);
+            var words = new Dictionary<string, string>(_languages[index].Words);
             foreach (var (text, translation) in language.Words)
             {
                 words[text] = translation;
             }
 
-            Languages[index] = new PanelLanguage(language.Code, language.Name, words);
+            _languages[index] = new PanelLanguage(language.Code, language.Name, words);
         }
         else
         {
-            Languages.Add(language);
+            _languages.Add(language);
         }
 
         return this;
     }
+
+    /// <summary>
+    /// Translates labels of a plugin. The words count only when the app offers the language, so a plugin can bring many languages
+    /// without adding them to the menu. Words of the app and of Kalvato win, and the order of the calls does not matter.
+    /// </summary>
+    /// <param name="code">The language tag, for example "fa". Words for "pt" also count for "pt-BR".</param>
+    /// <param name="words">The translations by English text.</param>
+    public PanelBuilder AddWords(string code, IReadOnlyDictionary<string, string> words)
+    {
+        ArgumentNullException.ThrowIfNull(words);
+        _extraWords.Add((Tag(code), words));
+        _completeLanguages = null;
+        return this;
+    }
+
+    /// <summary>
+    /// Translates labels of a plugin with a JSON file that is an embedded resource. The words count only when the app offers the language.
+    /// Words of the app and of Kalvato win, and the order of the calls does not matter.
+    /// </summary>
+    /// <param name="code">The language tag, for example "fa". Words for "pt" also count for "pt-BR".</param>
+    /// <param name="assembly">The assembly with the file.</param>
+    /// <param name="resourceName">The full name of the embedded resource. It holds one object with the English texts and their translations.</param>
+    public PanelBuilder AddWords(string code, Assembly assembly, string resourceName)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        using var stream = Resource(assembly, resourceName);
+        return AddWords(code, PanelLanguage.ReadWords(stream, resourceName));
+    }
+
+    private PanelLanguage WithExtraWords(PanelLanguage language)
+    {
+        // Words for exactly this language come before those for the language without its region.
+        var extra = _extraWords.Where(item => item.Code.Equals(language.Code, StringComparison.OrdinalIgnoreCase))
+            .Concat(_extraWords.Where(item => language.Code.StartsWith(item.Code + "-", StringComparison.OrdinalIgnoreCase))).ToList();
+        if (extra.Count == 0)
+        {
+            return language;
+        }
+
+        var words = new Dictionary<string, string>(language.Words);
+        foreach (var (text, translation) in extra.SelectMany(item => item.Words))
+        {
+            words.TryAdd(text, translation);
+        }
+
+        return new PanelLanguage(language.Code, language.Name, words);
+    }
+
+    private static Stream Resource(Assembly assembly, string name) => assembly.GetManifestResourceStream(name)
+        ?? throw new KalvatoConfigurationException($"'{name}' is not an embedded resource of {assembly.GetName().Name}.");
 
     // The tag becomes part of the page and of a cookie.
     private static string Tag(string code) => code is { Length: > 1 and < 36 } && code.All(letter => char.IsAsciiLetterOrDigit(letter) || letter == '-')
@@ -222,8 +278,7 @@ public class PanelBuilder
     public PanelBuilder AddScript(Assembly assembly, string resourceName)
     {
         ArgumentNullException.ThrowIfNull(assembly);
-        using var stream = assembly.GetManifestResourceStream(resourceName)
-            ?? throw new KalvatoConfigurationException($"'{resourceName}' is not an embedded resource of {assembly.GetName().Name}.");
+        using var stream = Resource(assembly, resourceName);
         var content = new byte[stream.Length];
         stream.ReadExactly(content);
         Scripts.Add(new PanelScript(null, content));
@@ -400,6 +455,11 @@ public sealed class Panel
 
         panel.AddDashboards();
         panel.AddSettings();
+        if (options.Pages.GroupBy(page => page.Name).FirstOrDefault(group => group.Count() > 1) is { } same)
+        {
+            throw new KalvatoConfigurationException($"Two pages have the address '{same.Key}'. The address follows from the title, so give one of them another title in AddPage.");
+        }
+
         return panel;
     }
 
@@ -470,6 +530,11 @@ public sealed class Panel
             var definition = new DashboardDefinition { Name = dashboard.Name, Title = Names.Label(dashboard.Name.Replace('-', ' ')) };
             dashboard.Configure(new DashboardBuilder(this, definition));
             dashboards.Add(definition);
+        }
+
+        if (dashboards.GroupBy(dashboard => dashboard.Name).FirstOrDefault(group => group.Count() > 1) is { } twice)
+        {
+            throw new KalvatoConfigurationException($"Two dashboards are called '{twice.Key}'. Override Name in one of them, or add the dashboard only once.");
         }
 
         // The first one opens with the panel. One inside a group of the menu is about a smaller part, so it comes later.

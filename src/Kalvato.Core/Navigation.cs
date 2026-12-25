@@ -127,7 +127,7 @@ public sealed class MenuBuilder
 /// <summary>Adds resources, pages, widgets or settings to a panel from another package.</summary>
 public interface IKalvatoPlugin
 {
-    /// <summary>Changes the panel. Runs once, when the panel is set up.</summary>
+    /// <summary>Changes the panel. Runs once, when the panel is set up. Translate labels with <c>AddWords</c>, which leaves the languages of the app as they are.</summary>
     /// <param name="panel">The panel.</param>
     void Configure(PanelBuilder panel);
 }

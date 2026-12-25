@@ -32,3 +32,19 @@ test('squares for pairs of values are readable for everyone', async ({ page }) =
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   expect(result.violations.map((item) => `${item.id}: ${item.nodes[0].html}`)).toEqual([])
 })
+
+test('two scripts that use the same name get a warning', async ({ page }) => {
+  const warnings: string[] = []
+  page.on('console', (message) => message.type() === 'warning' && warnings.push(message.text()))
+  await page.goto('')
+  await expect(page.getByRole('region', { name: 'Revenue', exact: true })).toBeVisible()
+  expect(warnings.filter((text) => text.startsWith('Kalvato:'))).toEqual([])
+  await page.evaluate(() => {
+    const { registerWidget } = (window as unknown as { Kalvato: { registerWidget: (name: string, component: () => null) => void } }).Kalvato
+    const first = () => null
+    registerWidget('twice', first)
+    registerWidget('twice', first)
+    registerWidget('twice', () => null)
+  })
+  await expect.poll(() => warnings.filter((text) => text.includes('a widget called "twice"')).length).toBe(1)
+})

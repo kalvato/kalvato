@@ -65,10 +65,16 @@ public sealed class PanelLanguage
             throw new KalvatoConfigurationException($"The translation file '{file}' was not found. Give its path from the folder of the app, and copy it to the output folder.");
         }
 
+        using var stream = File.OpenRead(path);
+        return new(code, name, ReadWords(stream, file));
+    }
+
+    /// <summary>Reads the words of one file.</summary>
+    internal static Dictionary<string, string> ReadWords(Stream stream, string file)
+    {
         try
         {
-            using var stream = File.OpenRead(path);
-            return new(code, name, JsonSerializer.Deserialize<Dictionary<string, string>>(stream, new JsonSerializerOptions { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) ?? []);
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(stream, new JsonSerializerOptions { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) ?? [];
         }
         catch (JsonException error)
         {

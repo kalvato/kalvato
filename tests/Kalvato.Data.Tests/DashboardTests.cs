@@ -291,6 +291,22 @@ public class DashboardTests(Databases databases)
         await Assert.ThrowsAsync<KalvatoException>(() => session.Engine.PageAsync(session.Context, "tools"));
     }
 
+    [Fact]
+    public async Task Two_pages_or_dashboards_cannot_share_an_address()
+    {
+        static Task<Panel> Build(Action<PanelBuilder> configure)
+        {
+            var panel = new PanelBuilder("test");
+            configure(panel);
+            return Panel.BuildAsync(panel, new ServiceCollection().BuildServiceProvider(), TestContext.Current.CancellationToken);
+        }
+
+        var pages = await Assert.ThrowsAsync<KalvatoConfigurationException>(() => Build(panel => panel.AddPage("Sales map", "a").AddPage("Sales Map", "b")));
+        Assert.Contains("'sales-map'", pages.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<KalvatoConfigurationException>(() => Build(panel => panel.AddDashboard<Empty>().AddDashboard<Empty>()));
+        await Build(panel => panel.AddPage("Sales map", "a").AddPage("Stock map", "a").AddDashboard<Empty>());
+    }
+
     private sealed class Empty : Dashboard
     {
         public override void Configure(DashboardBuilder d) => d.Title("Start");

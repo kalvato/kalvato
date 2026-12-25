@@ -1328,6 +1328,8 @@ class Kalvato.PanelBuilder
   PanelBuilder AddScript(Assembly assembly, string resourceName)
   PanelBuilder AddScript(string address)
   PanelBuilder AddSettings<T>(string title, Action<SettingsBuilder<T>> configure = null)
+  PanelBuilder AddWords(string code, Assembly assembly, string resourceName)
+  PanelBuilder AddWords(string code, IReadOnlyDictionary<string, string> words)
   PanelBuilder Menu(Action<MenuBuilder> configure)
   PanelBuilder ShowBanner(Banner banner)
   PanelBuilder ShowBanner(Func<KalvatoContext, Task<Banner>> find)
