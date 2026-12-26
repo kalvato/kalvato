@@ -246,7 +246,7 @@ internal sealed class PanelStore(PanelBuilder options)
 
         var provider = options.Providers[0];
         await PrepareAsync(provider, services, cancellationToken);
-        return await provider.RunAsync(services, transaction, session => work(new StoreSession(session.Connection, session.Transaction, cancellationToken)), cancellationToken);
+        return await provider.RunAsync(services, transaction, session => work(StoreSession.Of(session, cancellationToken)), cancellationToken);
     }
 
     /// <summary>Makes sure that the tables exist in a database.</summary>
@@ -266,7 +266,7 @@ internal sealed class PanelStore(PanelBuilder options)
         {
             await provider.RunAsync(services, true, async session =>
             {
-                await UpgradeAsync(new StoreSession(session.Connection, session.Transaction, cancellationToken));
+                await StoreSession.Of(session, cancellationToken).PrepareAsync(UpgradeAsync);
                 return true;
             }, cancellationToken);
         }
@@ -342,14 +342,22 @@ internal sealed class PanelStore(PanelBuilder options)
 /// A connection for the tables of Kalvato. Statements name them kalvato.history and so on.
 /// Databases without schemas get kalvato_history instead.
 /// </summary>
-internal sealed class StoreSession(DbConnection connection, DbTransaction? transaction, CancellationToken cancellationToken)
+internal class StoreSession(DbConnection connection, DbTransaction? transaction, CancellationToken cancellationToken)
 {
     public Dialect Dialect { get; } = Dialect.For(connection);
+
+    /// <summary>Opens the tables of Kalvato on the connection that a session uses.</summary>
+    public static StoreSession Of(IDataSession session, CancellationToken cancellationToken) =>
+        session is IStoreSource source ? source.OpenStore(cancellationToken) : new StoreSession(session.Connection, session.Transaction, cancellationToken);
+
+    /// <summary>Makes sure that the tables exist.</summary>
+    /// <param name="upgrade">Creates them with SQL.</param>
+    public virtual Task PrepareAsync(Func<StoreSession, Task> upgrade) => upgrade(this);
 
     /// <summary>The value true, as a statement writes it.</summary>
     public string True => Dialect.True;
 
-    public async Task<int> ExecuteAsync(string sql, params object?[] values)
+    public virtual async Task<int> ExecuteAsync(string sql, params object?[] values)
     {
         var rows = 0;
         foreach (var statement in Dialect.TakesMany ? [sql] : sql.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
@@ -373,7 +381,7 @@ internal sealed class StoreSession(DbConnection connection, DbTransaction? trans
         }
     }
 
-    public async Task<object?> ScalarAsync(string sql, params object?[] values)
+    public virtual async Task<object?> ScalarAsync(string sql, params object?[] values)
     {
         await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
         return await command.ExecuteScalarAsync(cancellationToken) is { } value and not DBNull ? value : null;
@@ -383,7 +391,7 @@ internal sealed class StoreSession(DbConnection connection, DbTransaction? trans
     /// <param name="table">The table.</param>
     /// <param name="columns">The columns, with commas.</param>
     /// <param name="values">One value for each column.</param>
-    public async Task<long> InsertAsync(string table, string columns, params object?[] values)
+    public virtual async Task<long> InsertAsync(string table, string columns, params object?[] values)
     {
         var sql = Dialect.StoreInsert(table, columns, string.Join(", ", Enumerable.Range(0, values.Length).Select(index => "@p" + index.ToString(CultureInfo.InvariantCulture))));
         if (!Dialect.ReturnsParameters)
@@ -395,14 +403,14 @@ internal sealed class StoreSession(DbConnection connection, DbTransaction? trans
         return (long)(await Dialect.InsertAsync(command, [typeof(long)], cancellationToken))[0]!;
     }
 
-    public async Task<List<T>> ListAsync<T>(string sql, Func<StoreRow, T> read, params object?[] values)
+    public virtual async Task<List<T>> ListAsync<T>(string sql, Func<StoreRow, T> read, params object?[] values)
     {
         await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<T>();
         while (await reader.ReadAsync(cancellationToken))
         {
-            rows.Add(read(new StoreRow(reader)));
+            rows.Add(read(new StoreRow(name => reader[name])));
         }
 
         return rows;
@@ -412,10 +420,16 @@ internal sealed class StoreSession(DbConnection connection, DbTransaction? trans
     public string Page(int take) => Dialect.Page(" ", take.ToString(CultureInfo.InvariantCulture), null);
 }
 
-/// <summary>Reads one row by column name.</summary>
-internal readonly struct StoreRow(DbDataReader reader)
+/// <summary>A session of a database without SQL, which keeps the data of Kalvato in its own way.</summary>
+internal interface IStoreSource
 {
-    public object? this[string name] => reader[name] is var value and not DBNull ? value : null;
+    StoreSession OpenStore(CancellationToken cancellationToken);
+}
+
+/// <summary>Reads one row by column name.</summary>
+internal readonly struct StoreRow(Func<string, object?> read)
+{
+    public object? this[string name] => read(name) is var value and not DBNull ? value : null;
 
     public string Text(string name) => this[name] as string ?? "";
 

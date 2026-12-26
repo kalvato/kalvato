@@ -207,7 +207,7 @@ public sealed partial class PanelEngine
             await session.LockAsync(entity, ValueCodec.ReadKey(entity, key) ?? throw KalvatoException.NotFound(), context.CancellationToken);
             var state = new FormState(context, resource.Form, FormMode.Edit, await LoadAsync(context, session, view, resource.Form, key, Ability.Update));
             var (name, id) = (HistoryRow.NameOf(entity), HistoryRow.KeyOf(key));
-            var rows = await new StoreSession(session.Connection, session.Transaction, context.CancellationToken).ListAsync(
+            var rows = await StoreSession.Of(session, context.CancellationToken).ListAsync(
                 $"select * from kalvato.history where {RowsOfRecord} and id >= @p2 order by id desc", HistoryRow.Read, name, id, target);
             if (rows.Count == 0 || rows[^1].Id != target)
             {
@@ -272,7 +272,7 @@ public sealed partial class PanelEngine
         var target = ReadId(change);
         return view.Via is not null || resource.Entity.IsReadOnly || target is null ? throw KalvatoException.NotFound("This change does not exist.") : await RunAsync(context, resource, true, async session =>
         {
-            var store = new StoreSession(session.Connection, session.Transaction, context.CancellationToken);
+            var store = StoreSession.Of(session, context.CancellationToken);
             var name = HistoryRow.NameOf(resource.Entity);
             var row = (await store.ListAsync("select * from kalvato.history where id = @p0 and entity = @p1", HistoryRow.Read, target, name)).FirstOrDefault();
             if (row is not { Kind: HistoryKind.Removed } || !IsInScope(context, resource, row))
@@ -658,7 +658,7 @@ public sealed partial class PanelEngine
         _cleaned = Stopwatch.GetTimestamp();
         try
         {
-            await resource.Provider.RunAsync(context.Services, false, session => new StoreSession(session.Connection, session.Transaction, context.CancellationToken)
+            await resource.Provider.RunAsync(context.Services, false, session => StoreSession.Of(session, context.CancellationToken)
                 .ExecuteAsync("delete from kalvato.history where created_at < @p0; delete from kalvato.agent_call where created_at < @p0", UtcNow(context.Services) - time), context.CancellationToken);
         }
         catch (Exception error) when (error is DbException or KalvatoException)
@@ -671,7 +671,7 @@ public sealed partial class PanelEngine
     private static Task<List<HistoryRow>> ReadHistoryAsync(KalvatoContext context, ResourceDefinition resource, string where, object?[] values, int count) =>
         resource.Provider.RunAsync(context.Services, false, session =>
         {
-            var store = new StoreSession(session.Connection, session.Transaction, context.CancellationToken);
+            var store = StoreSession.Of(session, context.CancellationToken);
             return store.ListAsync($"select * from kalvato.history where {where} order by id desc" + store.Page(count), HistoryRow.Read, values);
         }, context.CancellationToken);
 

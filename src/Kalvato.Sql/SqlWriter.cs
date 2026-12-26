@@ -237,7 +237,7 @@ internal sealed class SqlWriter(Dialect dialect)
         };
     }
 
-    private string Unit(string column, DataPath path, DateUnit? unit) => unit is { } size ? dialect.Unit(column, size, path.Property!.IsUtc) : column;
+    private string Unit(string column, DataPath path, DateUnit? unit) => unit is { } size ? dialect.Unit(dialect.AsDate(column, path.Property!), size, path.Property!.IsUtc) : column;
 
     private string Parameter(object? value, PropertyModel? property)
     {

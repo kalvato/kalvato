@@ -134,7 +134,7 @@ internal sealed class LiveFeed(Panel panel, PanelStore store)
 
         public Task<List<LiveChange>> ReadAsync(IServiceProvider services, CancellationToken stop) => provider.RunAsync(services, false, async session =>
         {
-            var database = new StoreSession(session.Connection, session.Transaction, stop);
+            var database = StoreSession.Of(session, stop);
             if (_from < 0)
             {
                 _from = _next = Convert.ToInt64(await database.ScalarAsync("select coalesce(max(id), 0) from kalvato.history" + Hint(database)), System.Globalization.CultureInfo.InvariantCulture);

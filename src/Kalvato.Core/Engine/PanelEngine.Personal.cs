@@ -30,7 +30,6 @@ public sealed partial class PanelEngine
 {
     private const int InboxSize = 30;
     private const int AnnouncementDays = 30;
-    private const string Announced = "a.panel = @p1 and a.created_at > @p2";
 
     /// <summary>True when the panel has a place for saved views and messages, and the user is known.</summary>
     public bool KeepsData(KalvatoContext context) => Store.IsEnabled && context.UserId is not null;
@@ -67,23 +66,17 @@ public sealed partial class PanelEngine
 
         return await Store.RunAsync(context.Services, false, async session =>
         {
-            object?[] values = [context.UserId, Panel.Name, UtcNow(context.Services).AddDays(-AnnouncementDays)];
             var unread = Convert.ToInt32(
-                await session.ScalarAsync(
-                    $"select (select count(*) from kalvato.notification where user_id = @p0 and panel = @p1 and read_at is null) + (select count(*) from kalvato.announcement a where {Announced} and {Unseen(1)}){session.Dialect.FromNothing}", values),
+                await session.ScalarAsync("select count(*) from kalvato.notification where user_id = @p0 and panel = @p1 and read_at is null", context.UserId, Panel.Name),
                 System.Globalization.CultureInfo.InvariantCulture);
-            var items = await session.ListAsync(
-                $"""
-                select * from (
-                    select id, title, body, tone, icon, link, created_at, case when read_at is null then 0 else 1 end as state from kalvato.notification where user_id = @p0 and panel = @p1
-                    union all
-                    select id, title, body, tone, icon, link, created_at, case when {Unseen(1)} then 0 else 1 end as state from kalvato.announcement a where {Announced} and {Unseen(2)}
-                ) messages order by created_at desc, id
-                """ + session.Page(InboxSize),
-                row => new NotificationResult(
-                    row.Id("id"), row.Text("title"), row["body"] as string, Enum.TryParse<Tone>(row.Text("tone"), out var tone) ? tone : Tone.Info,
-                    row["link"] as string, row["icon"] as string, row.Time("created_at")!.Value, row.Number("state") == 1),
-                values);
+            var own = await session.ListAsync(
+                "select * from kalvato.notification where user_id = @p0 and panel = @p1 order by created_at desc" + session.Page(InboxSize),
+                row => ReadMessage(row, row.Time("read_at") is not null), context.UserId, Panel.Name);
+            var marks = await MarksAsync(session, context.UserId!);
+            var shared = (await AnnouncedAsync(session, context.Services)).Where(message => marks.GetValueOrDefault(message.Id) < 2)
+                .Select(message => message with { IsRead = marks.GetValueOrDefault(message.Id) == 1 }).ToList();
+            unread += shared.Count(message => !message.IsRead);
+            var items = own.Concat(shared).OrderByDescending(message => message.CreatedAt).ThenBy(message => message.Id).Take(InboxSize).ToList();
             return new InboxResult(unread, items);
         }, context.CancellationToken);
     }
@@ -104,9 +97,13 @@ public sealed partial class PanelEngine
 
             // A message to everyone exists once, so each person has marks of their own.
             var state = remove ? 2 : 1;
-            return await session.ExecuteAsync(
-                $"insert into kalvato.announcement_read (announcement_id, user_id, state) select a.id, @p0, {state} from kalvato.announcement a where {Announced} and {Unseen(state)}{(id is null ? "" : " and a.id = @p3")}",
-                context.UserId, Panel.Name, now.AddDays(-AnnouncementDays), id ?? Guid.Empty);
+            var marks = await MarksAsync(session, context.UserId!);
+            foreach (var message in (await AnnouncedAsync(session, context.Services)).Where(message => (id is null || message.Id == id) && marks.GetValueOrDefault(message.Id) < state))
+            {
+                await session.ExecuteAsync("insert into kalvato.announcement_read (announcement_id, user_id, state) values (@p0, @p1, @p2)", message.Id, context.UserId, state);
+            }
+
+            return true;
         }, context.CancellationToken);
     }
 
@@ -121,7 +118,11 @@ public sealed partial class PanelEngine
         await Store.RunAsync(services, true, async session =>
         {
             // Messages that nobody sees any more are cleaned up here.
-            await session.ExecuteAsync("delete from kalvato.announcement_read where announcement_id in (select id from kalvato.announcement where created_at <= @p0)", now.AddDays(-AnnouncementDays));
+            foreach (var old in await session.ListAsync("select id from kalvato.announcement where created_at <= @p0", row => row.Id("id"), now.AddDays(-AnnouncementDays)))
+            {
+                await session.ExecuteAsync("delete from kalvato.announcement_read where announcement_id = @p0", old);
+            }
+
             await session.ExecuteAsync("delete from kalvato.announcement where created_at <= @p0", now.AddDays(-AnnouncementDays));
             return await session.ExecuteAsync(
                 "insert into kalvato.announcement (id, panel, title, body, tone, icon, link, created_at) values (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7)",
@@ -224,8 +225,19 @@ public sealed partial class PanelEngine
         }
     }
 
-    /// <summary>True for a message that the user has not read yet (1), or has not removed (2).</summary>
-    private static string Unseen(int state) => $"not exists (select 1 from kalvato.announcement_read r where r.announcement_id = a.id and r.user_id = @p0 and r.state >= {state})";
+    /// <summary>The newest messages to everyone.</summary>
+    private Task<List<NotificationResult>> AnnouncedAsync(StoreSession session, IServiceProvider services) => session.ListAsync(
+        "select * from kalvato.announcement where panel = @p0 and created_at > @p1 order by created_at desc" + session.Page(200),
+        row => ReadMessage(row, false), Panel.Name, UtcNow(services).AddDays(-AnnouncementDays));
+
+    /// <summary>What a user did with the messages to everyone: 1 for read, 2 for removed.</summary>
+    private static async Task<Dictionary<Guid, int>> MarksAsync(StoreSession session, string user) =>
+        (await session.ListAsync("select announcement_id, state from kalvato.announcement_read where user_id = @p0", row => (Id: row.Id("announcement_id"), State: row.Number("state") ?? 0), user))
+        .GroupBy(mark => mark.Id).ToDictionary(group => group.Key, group => group.Max(mark => mark.State));
+
+    private static NotificationResult ReadMessage(StoreRow row, bool isRead) => new(
+        row.Id("id"), row.Text("title"), row["body"] as string, Enum.TryParse<Tone>(row.Text("tone"), out var tone) ? tone : Tone.Info,
+        row["link"] as string, row["icon"] as string, row.Time("created_at")!.Value, isRead);
 
     private static void RequireUser(KalvatoContext context)
     {

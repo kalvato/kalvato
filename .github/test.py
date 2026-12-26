@@ -15,8 +15,8 @@ print(run.stdout)
 groups = {}
 for name, body in re.findall(r"^\s+(\S.*?) \[FAIL\]\n((?:(?!.*\[(?:FAIL|SKIP)\]).*\n)*)", run.stdout, re.M):
     lines = [line.strip()[:400] for line in body.splitlines() if line.strip()]
-    message = [line for line in lines if not re.search(r"\(\d+,0\): at|^at |Stack Trace|End of stack", line)][:7]
-    message += [line[:160] for line in lines if re.search(r"\(\d+,0\): at", line)][:4]
+    message = [line for line in lines if not re.search(r"\(\d+,0\): at|^at |Stack Trace|End of stack", line)][:5]
+    message += [line[:160] for line in lines if re.search(r"\(\d+,0\): at", line)][:2]
     groups.setdefault("\n    ".join(message), []).append(name.split(".")[-1])
 
 last = run.stdout.strip().splitlines()[-1].strip() if run.stdout.strip() else "The tests did not start."
@@ -24,7 +24,8 @@ text = "\n".join([last] + [f"## {len(names)} {', '.join(names[:4])}\n    {messag
 if not groups and run.returncode:
     text = run.stdout[-4000:]
 
-for start in range(0, len(text), 30000):
-    part = text[start:start + 30000].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+# GitHub keeps ten of these, with 4000 letters each.
+for start in range(0, min(len(text), 38000), 3800):
+    part = text[start:start + 3800].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print(f"::{'error' if run.returncode else 'notice'} title={project} {framework}::{part}")
 sys.exit(run.returncode)

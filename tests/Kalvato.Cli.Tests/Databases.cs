@@ -37,7 +37,7 @@ public sealed class Databases : IAsyncLifetime
             {
                 // In Oracle, a user takes the place of a database.
                 await RunAsync(server!, kind, null, $"create user {Name} identified by kalvato quota unlimited on users");
-                await RunAsync(server!, kind, null, $"grant create session, create table, create view to {Name}");
+                await RunAsync(server!, kind, null, $"grant create session, create table, create view, create sequence to {Name}");
                 _connections[kind] = new OracleConnectionStringBuilder(server) { UserID = Name, Password = "kalvato", Pooling = false }.ConnectionString;
             }
             else

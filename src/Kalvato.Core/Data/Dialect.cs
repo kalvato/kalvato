@@ -252,6 +252,9 @@ internal abstract partial class Dialect
     /// <summary>Adds whole numbers up without running out of digits.</summary>
     public virtual string SumOfWhole(string column) => $"cast(sum(cast({column} as bigint)) as bigint)";
 
+    /// <summary>Turns a date that is kept as text into a date, before it is grouped.</summary>
+    public virtual string AsDate(string column, PropertyModel property) => column;
+
     public abstract string AverageOfWhole(string column);
 
     public virtual string Average(string column) => $"avg({column})";
@@ -334,7 +337,9 @@ internal abstract partial class Dialect
 
         public override string StoreExists => "select to_regclass('kalvato.version')::text";
 
-        public override string StoreLock => "select pg_advisory_xact_lock(7215309441)";
+        // CockroachDB speaks the same language, but would otherwise end the transaction before it creates a table.
+        public override string StoreLock =>
+            "select pg_advisory_xact_lock(7215309441); select case when version() like '%CockroachDB%' then set_config('autocommit_before_ddl', 'off', true) end";
 
         public override string? StoreType(string kind, string length, string key) => kind switch
         {
@@ -500,6 +505,9 @@ internal abstract partial class Dialect
 
         public override string AsText(string column) => $"cast({column} as char)";
 
+        // TiDB and some tables of MySQL tell capital letters apart.
+        public override string Like(string column, PropertyModel? property, string pattern) => $"lower({column}) like lower({pattern}) escape '|'";
+
         public override string Unit(string column, DateUnit unit, bool isUtc) => unit switch
         {
             DateUnit.Day => $"cast({column} as date)",
@@ -560,7 +568,9 @@ internal abstract partial class Dialect
             sql = base.Store(sql).Replace("version (number int ", "version (number number(10) ", StringComparison.Ordinal);
             sql = ReservedWords().Replace(sql, match => $"\"{match.Value.ToUpperInvariant()}\"");
             sql = RequiredText().Replace(sql, "$1");
-            return Tenant().Replace(sql, "coalesce(tenant, ' ') = coalesce($1, ' ')");
+
+            // Unlike coalesce, nvl lets the national character set meet the other one.
+            return Tenant().Replace(sql, "coalesce(tenant, ' ') = coalesce($1, ' ')").Replace("coalesce(", "nvl(", StringComparison.Ordinal);
         }
 
         [System.Text.RegularExpressions.GeneratedRegex(@"\bresource\b|\bnumber\b(?!\()")]
@@ -617,8 +627,10 @@ internal abstract partial class Dialect
             bool flag when property?.ColumnType?.Equals("boolean", StringComparison.OrdinalIgnoreCase) != true || property is null => flag ? 1 : 0,
             Guid id when property?.ColumnType is { } type && type.Contains("char", StringComparison.OrdinalIgnoreCase) => id.ToString(),
             Guid id => id.ToByteArray(),
+            // EF Core keeps a date or a time as text here.
+            DateOnly date when property?.ColumnType?.Contains("char", StringComparison.OrdinalIgnoreCase) == true => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            TimeSpan time when property?.ColumnType?.Contains("char", StringComparison.OrdinalIgnoreCase) == true => TimeOnly.FromTimeSpan(time).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
             DateOnly date => date.ToDateTime(TimeOnly.MinValue),
-            TimeOnly time => time.ToTimeSpan(),
             _ => value,
         };
 
@@ -651,6 +663,9 @@ internal abstract partial class Dialect
         public override string AsText(string column) => $"to_char({column})";
 
         public override string Unit(string column, DateUnit unit, bool isUtc) => $"trunc({column}, '{unit switch { DateUnit.Day => "DD", DateUnit.Month => "MM", _ => "YYYY" }}')";
+
+        public override string AsDate(string column, PropertyModel property) =>
+            property.ColumnType?.Contains("char", StringComparison.OrdinalIgnoreCase) == true ? $"to_date(substr({column}, 1, 10), 'YYYY-MM-DD')" : column;
 
         public override string SumOfWhole(string column) => $"sum({column})";
 

@@ -359,13 +359,14 @@ internal static partial class Catalog
             d.adbin is not null and a.attgenerated = '' as "HasDefault",
             a.attidentity <> '' as "IsIdentity",
             a.attgenerated <> '' as "IsComputed",
-            col_description(c.oid, a.attnum) as "Comment",
-            obj_description(c.oid, 'pg_class') as "TableComment"
+            cd.description as "Comment", td.description as "TableComment"
         from pg_class c
         join pg_namespace n on n.oid = c.relnamespace
         join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
         join pg_type t on t.oid = a.atttypid
         left join pg_type bt on bt.oid = t.typbasetype
+        left join pg_description cd on cd.objoid = c.oid and cd.classoid = 'pg_class'::regclass and cd.objsubid = a.attnum
+        left join pg_description td on td.objoid = c.oid and td.classoid = 'pg_class'::regclass and td.objsubid = 0
         left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
         where c.relkind in ('r', 'v', 'm', 'p', 'f') and not c.relispartition
             and n.nspname not in ('pg_catalog', 'information_schema', 'kalvato') and n.nspname not like 'pg\_%'

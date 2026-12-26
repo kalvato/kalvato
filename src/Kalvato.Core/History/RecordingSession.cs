@@ -214,7 +214,7 @@ internal sealed class RecordingSession(IDataSession inner, KalvatoContext contex
     /// <summary>Writes the notes. This is the last step before the transaction ends.</summary>
     public async Task FinishAsync(CancellationToken cancellationToken)
     {
-        var store = new StoreSession(inner.Connection, inner.Transaction, cancellationToken);
+        var store = StoreSession.Of(inner, cancellationToken);
         foreach (var chunk in _rows.Where(row => !row.Data.IsEmpty || row.Kind != HistoryKind.Updated).Chunk(store.Dialect.TakesMany ? 50 : 1))
         {
             var values = new List<object?>();
