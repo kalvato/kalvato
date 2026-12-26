@@ -47,7 +47,7 @@ public sealed class QuestionTests(Databases databases)
     public async Task Answers_match_the_data(Source source)
     {
         await using var shop = await OpenShopAsync(source);
-        var orders = await shop.Services.GetRequiredService<ShopDb>().Orders.AsNoTracking().Include(o => o.Customer).Where(o => o.DeletedAt == null).ToListAsync(Stop);
+        var orders = await (await shop.ShopAsync()).Orders.AsNoTracking().Include(o => o.Customer).Where(o => o.DeletedAt == null).ToListAsync(Stop);
 
         var number = await AskAsync(shop, new() { Resource = "orders", Show = AnswerKind.Number, Measure = AggregateFunction.Sum, Of = "total", Where = Is("Customer.Country", "Japan") });
         Assert.Equal(orders.Where(o => o.Customer.Country == "Japan").Sum(o => o.Total), decimal.Parse(((NumberResult)number.Data).Value!.ToString()!, System.Globalization.CultureInfo.InvariantCulture));
@@ -84,7 +84,7 @@ public sealed class QuestionTests(Databases databases)
         // Two values at once cannot be cut off without telling something wrong. An average has no rest, and customers without a limit come last.
         await Assert.ThrowsAsync<KalvatoException>(() => AskAsync(shop, question with { SplitBy = "Status" }));
         var limits = (ChartResult)(await shop.Engine.AnswerAsync(shop.As("Finance"), new() { Resource = "customers", Show = AnswerKind.Bar, Measure = AggregateFunction.Average, Of = "CreditLimit", GroupBy = "Name", Limit = 3 })).Data;
-        var customers = await shop.Services.GetRequiredService<ShopDb>().Customers.AsNoTracking().Where(c => c.CreditLimit != null).ToListAsync(Stop);
+        var customers = await (await shop.ShopAsync()).Customers.AsNoTracking().Where(c => c.CreditLimit != null).ToListAsync(Stop);
         Assert.Equal(customers.GroupBy(c => c.Name).Select(g => (double)g.Average(c => c.CreditLimit!.Value)).OrderDescending().Take(3), limits.Series[0].Values, (left, right) => Math.Abs(left - right) < 0.01);
     }
 
