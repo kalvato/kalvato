@@ -41,15 +41,15 @@ public sealed class Databases : IAsyncLifetime
                 _connections[kind] = new OracleConnectionStringBuilder(server) { UserID = Name, Password = "kalvato", Pooling = false }.ConnectionString;
             }
             else
-            if (kind == DatabaseKind.Sqlite)
-            {
-                _connections[kind] = "Data Source=" + SqliteFile;
-            }
-            else
-            {
-                await RunAsync(server!, kind, null, $"create database {Name}");
-                _connections[kind] = new DbConnectionStringBuilder { ConnectionString = server!, ["Database"] = Name }.ConnectionString;
-            }
+                if (kind == DatabaseKind.Sqlite)
+                {
+                    _connections[kind] = "Data Source=" + SqliteFile;
+                }
+                else
+                {
+                    await RunAsync(server!, kind, null, $"create database {Name}");
+                    _connections[kind] = new DbConnectionStringBuilder { ConnectionString = server!, ["Database"] = Name }.ConnectionString;
+                }
 
             await using var connection = Open(_connections[kind], kind, Name);
             await connection.OpenAsync();
