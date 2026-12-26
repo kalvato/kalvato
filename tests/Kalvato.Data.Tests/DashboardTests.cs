@@ -49,7 +49,7 @@ public class DashboardTests(Databases databases)
 
     public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
 
-    private static readonly DateOnly To = DateOnly.FromDateTime(SampleData.LastDay);
+    private static readonly DateOnly To = DateOnly.FromDateTime(Databases.LastDay);
 
     private static PeriodRequest Days(int days) => new(To.AddDays(1 - days), To);
 
@@ -62,7 +62,7 @@ public class DashboardTests(Databases databases)
     public async Task Numbers_match_the_database(Source source)
     {
         await using var session = await OpenAsync(source);
-        var (from, end) = (SampleData.LastDay.Date.AddDays(-29), SampleData.LastDay.Date.AddDays(1));
+        var (from, end) = (Databases.LastDay.Date.AddDays(-29), Databases.LastDay.Date.AddDays(1));
         var orders = session.Services.GetRequiredService<ShopDb>().Orders;
         var expected = await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from && o.PlacedAt < end).SumAsync(o => o.Total, TestContext.Current.CancellationToken);
         var before = await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from.AddDays(-30) && o.PlacedAt < from).SumAsync(o => o.Total, TestContext.Current.CancellationToken);

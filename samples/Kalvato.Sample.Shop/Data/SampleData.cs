@@ -2,14 +2,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kalvato.Sample.Shop.Data;
 
-/// <summary>Fills an empty shop. The same numbers come out every time.</summary>
+/// <summary>Fills an empty shop. The same numbers come out every time, only the days move along, so that the last weeks are never empty.</summary>
 public static class SampleData
 {
-    /// <summary>The day the sample data ends.</summary>
-    public static readonly DateTime LastDay = new(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc);
+    /// <summary>The moment that new sample data ends: the last time it was nine in the morning, UTC. So no order lies in the future.</summary>
+    public static DateTime LastDay => DateTime.UtcNow.AddHours(-9).Date.AddHours(9);
 
-    public static async Task FillAsync(ShopDb db, int orders = 600, CancellationToken cancellationToken = default)
+    /// <summary>Fills the shop if it is empty. The data ends at <paramref name="until"/>, or at <see cref="LastDay"/>.</summary>
+    public static async Task FillAsync(ShopDb db, int orders = 600, DateTime? until = null, CancellationToken cancellationToken = default)
     {
+        var lastDay = until ?? LastDay;
         if (await db.Customers.AnyAsync(cancellationToken))
         {
             return;
@@ -30,7 +32,7 @@ public static class SampleData
                 CreditLimit = index % 4 == 0 ? null : 500 + (index % 10 * 250),
                 IsActive = index % 9 != 0,
                 BirthDate = new DateOnly(1960 + (index % 45), 1 + (index % 12), 1 + (index % 28)),
-                CreatedAt = LastDay.AddDays(-400 + (index * 4)),
+                CreatedAt = lastDay.AddDays(-400 + (index * 4)),
             };
         }).ToList();
 
@@ -64,7 +66,7 @@ public static class SampleData
 
         var list = Enumerable.Range(0, orders).Select(index =>
         {
-            var placed = LastDay.AddHours(-(orders - index) * 14);
+            var placed = lastDay.AddHours(-(orders - index) * 14);
             var status = index > orders - 40 ? (OrderStatus)(index % 3) : index % 12 == 0 ? OrderStatus.Cancelled : OrderStatus.Delivered;
             var lines = products.OrderBy(_ => random.Next()).Take(1 + random.Next(4))
                 .Select(product => new OrderLine { Product = product, Quantity = 1 + random.Next(3), UnitPrice = product.Price }).ToList();
@@ -95,10 +97,10 @@ public static class SampleData
             OnTime = 58 + (index * 17 % 42),
             Channels = index % 2 == 0 ? "email,phone" : "portal",
             DeliveryDays = index % 3 == 0 ? "monday,thursday" : "tuesday,wednesday,friday",
-            ReviewMonth = new DateOnly(2027, 1 + (index % 6), 1),
-            ContractFrom = new DateOnly(2025, 1 + index, 1),
-            ContractTo = new DateOnly(2027, 1 + index, 1).AddDays(-1),
-            LastOrderAt = LastDay.AddHours(-(5 + (index * index * 31))),
+            ReviewMonth = new DateOnly(lastDay.Year + 1, 1 + (index % 6), 1),
+            ContractFrom = new DateOnly(lastDay.Year - 1, 1 + index, 1),
+            ContractTo = new DateOnly(lastDay.Year + 1, 1 + index, 1).AddDays(-1),
+            LastOrderAt = lastDay.AddHours(-(5 + (index * index * 31))),
             Page = """[{"type":"text","values":{"Title":"Who we are","Body":"<p>A family workshop that delivers to shops <strong>every week</strong>.</p>"}},{"type":"quote","values":{"Text":"Good wood needs time.","Name":"The founder"}}]""",
             Contacts = [new() { Name = "Sales desk", Position = 1, Email = $"sales{index}@example.com" }, new() { Name = "Accounts", Position = 2 }],
         }));

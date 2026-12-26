@@ -29,6 +29,9 @@ public enum Source
 /// </summary>
 public sealed class Databases : IAsyncLifetime
 {
+    /// <summary>The day the data ends. It never changes, so the tests give the same numbers on every day.</summary>
+    public static readonly DateTime LastDay = new(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc);
+
     private static readonly string Name = "kalvato_test_net" + Environment.Version.Major;
     private readonly Dictionary<bool, ServiceProvider> _services = [];
 
@@ -61,7 +64,7 @@ public sealed class Databases : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<ShopDb>();
             await db.Database.EnsureDeletedAsync();
             await db.Database.EnsureCreatedAsync();
-            await SampleData.FillAsync(db, 200);
+            await SampleData.FillAsync(db, 200, LastDay);
         }
     }
 

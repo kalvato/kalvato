@@ -80,7 +80,7 @@ public class ReadTests(Databases databases)
         await using var session = await OpenAsync(source);
         var db = session.Services.GetRequiredService<ShopDb>();
         var customer = await db.Orders.Select(o => o.CustomerId).FirstAsync(TestContext.Current.CancellationToken);
-        var from = SampleData.LastDay.AddDays(-20).Date;
+        var from = Databases.LastDay.AddDays(-20).Date;
         (string Json, IQueryable<Order> Expected)[] cases =
         [
             ("""{"Status":"Cancelled"}""", db.Orders.Where(o => o.Status == OrderStatus.Cancelled)),

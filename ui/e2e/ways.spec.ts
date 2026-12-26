@@ -27,16 +27,24 @@ test('a card moves to another column with a drag and with the menu', async ({ pa
 })
 
 test('a calendar goes from month to month and moves a record to another day', async ({ page }) => {
-  await page.goto('orders?view=calendar&day=2026-12-01')
-  await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible()
+  // The sample orders end on the day that the shop was filled, so the month comes from the order itself.
+  await page.goto('orders/577/edit')
+  await expect(page.getByRole('textbox', { name: 'Number', exact: true })).toHaveValue('SO-1577')
+  const month = (await page.getByRole('textbox', { name: 'Placed at', exact: true }).inputValue()).slice(0, 7)
+  const [year, number] = month.split('-').map(Number)
+  const name = (offset: number) => new Date(Date.UTC(year!, number! - 1 + offset, 1)).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const day = (text: string) => page.locator('td', { has: page.locator(`time[datetime="${month}-${text}"]`) })
+
+  await page.goto(`orders?view=calendar&day=${month}-01`)
+  await expect(page.getByRole('heading', { name: name(0) })).toBeVisible()
   const link = page.getByRole('table').getByRole('link', { name: /SO-1577/ })
-  await link.dragTo(page.locator('td', { has: page.locator('time[datetime="2026-12-20"]') }))
-  await expect(page.locator('td', { has: page.locator('time[datetime="2026-12-20"]') }).getByRole('link', { name: /SO-1577/ })).toBeVisible()
-  await link.dragTo(page.locator('td', { has: page.locator('time[datetime="2026-12-06"]') }))
-  await expect(page.locator('td', { has: page.locator('time[datetime="2026-12-06"]') }).getByRole('link', { name: /SO-1577/ })).toBeVisible()
+  await link.dragTo(day('20'))
+  await expect(day('20').getByRole('link', { name: /SO-1577/ })).toBeVisible()
+  await link.dragTo(day('06'))
+  await expect(day('06').getByRole('link', { name: /SO-1577/ })).toBeVisible()
   await page.getByRole('button', { name: 'Previous month' }).click()
-  await expect(page.getByRole('heading', { name: 'November 2026' })).toBeVisible()
-  await expect(page).toHaveURL(/day=2026-11-30/)
+  await expect(page.getByRole('heading', { name: name(-1) })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`day=${new Date(Date.UTC(year!, number! - 1, 0)).toISOString().slice(0, 10)}`))
 })
 
 test('a tree opens, closes and changes its order', async ({ page }) => {

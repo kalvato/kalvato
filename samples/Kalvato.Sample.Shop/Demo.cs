@@ -37,6 +37,7 @@ public sealed class Demo : IAsyncDisposable
     private readonly TimeSpan _idle;
     private readonly TimeSpan _longest;
     private readonly ILogger _logger;
+    private DateTime _lastDay;
     private Task<(string Id, Shop Shop)> _next = Task.FromException<(string, Shop)>(new InvalidOperationException("The demo is not ready."));
 
     private Demo(IConfiguration configuration, ILogger logger)
@@ -108,7 +109,7 @@ public sealed class Demo : IAsyncDisposable
         app.UseForwardedHeaders(options);
     }
 
-    /// <summary>Makes the shop that all others are copied from, and removes what an earlier run left behind.</summary>
+    /// <summary>Removes what an earlier run left behind, and gets the first shop ready.</summary>
     private async Task PrepareAsync()
     {
         foreach (var name in await DatabasesAsync())
@@ -121,16 +122,72 @@ public sealed class Demo : IAsyncDisposable
             Directory.Delete(_files, recursive: true);
         }
 
+        await FillTemplateAsync();
+        _next = CreateAsync();
+        await _next;
+    }
+
+    /// <summary>Makes the shop that all others are copied from. It is always new, because the sample data ends on the current day.</summary>
+    private async Task FillTemplateAsync()
+    {
+        var lastDay = SampleData.LastDay;
+        await SqlAsync($"drop database if exists \"{Template}\" with (force)");
         await using (var db = new ShopDb(new DbContextOptionsBuilder<ShopDb>().UseNpgsql(ConnectionTo(Template)).Options))
         {
             await db.Database.EnsureCreatedAsync();
-            await SampleData.FillAsync(db);
+            await SampleData.FillAsync(db, until: lastDay);
         }
 
         // PostgreSQL only copies a database that nobody is connected to.
-        NpgsqlConnection.ClearAllPools();
-        _next = CreateAsync();
-        await _next;
+        await using (var connection = new NpgsqlConnection(ConnectionTo(Template)))
+        {
+            NpgsqlConnection.ClearPool(connection);
+        }
+
+        _lastDay = lastDay;
+    }
+
+    /// <summary>Once a day, new shops get newer orders. Otherwise the charts of a demo that runs for weeks would become empty.</summary>
+    private async Task RenewAsync(CancellationToken stop)
+    {
+        if (_lastDay == SampleData.LastDay)
+        {
+            return;
+        }
+
+        // Somebody who opens a shop in these seconds waits for the new one. Shops that are open stay as they are.
+        await _handing.WaitAsync(stop);
+        try
+        {
+            await RemoveNextAsync();
+            await FillTemplateAsync();
+            _next = Task.Run(CreateAsync, CancellationToken.None);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // The day stays the old one, so the next minute tries again.
+            _logger.LogWarning(error, "The demo shop could not be renewed.");
+            _next = Task.FromException<(string, Shop)>(error);
+        }
+        finally
+        {
+            _handing.Release();
+        }
+    }
+
+    /// <summary>Removes the shop that was ready for the next visitor.</summary>
+    private async Task RemoveNextAsync()
+    {
+        try
+        {
+            var (id, shop) = await _next;
+            _shops[id] = shop;
+            await RemoveAsync(id);
+        }
+        catch (Exception error) when (error is NpgsqlException or InvalidOperationException)
+        {
+            _logger.LogWarning(error, "The next demo shop was not ready.");
+        }
     }
 
     /// <summary>Passes a request to the shop in its address.</summary>
@@ -247,6 +304,8 @@ public sealed class Demo : IAsyncDisposable
                         await RemoveAsync(id);
                     }
                 }
+
+                await RenewAsync(stop);
             }
         }
         catch (OperationCanceledException)
@@ -336,16 +395,7 @@ public sealed class Demo : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        try
-        {
-            var (id, shop) = await _next;
-            _shops[id] = shop;
-        }
-        catch (Exception error) when (error is NpgsqlException or InvalidOperationException)
-        {
-            _logger.LogWarning(error, "The next demo shop was not ready.");
-        }
-
+        await RemoveNextAsync();
         foreach (var id in _shops.Keys)
         {
             await RemoveAsync(id);
