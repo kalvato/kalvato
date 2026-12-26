@@ -103,9 +103,15 @@ jobs:
       - run: dotnet build tests/Kalvato.Cli.Tests -c Release
       - name: Wait for the database
         run: |
-          for i in $(seq 60); do docker exec database ${{ matrix.ready || 'true' }} && break; sleep 2; done
+          # Oracle sometimes stops while it starts. A second start helps.
+          for i in $(seq 120); do
+            docker exec database ${{ matrix.ready || 'true' }} && ready=1 && break
+            [ "$(docker inspect -f '{{.State.Running}}' database)" = true ] || docker start database
+            sleep 2
+          done
           sleep 5
-          docker logs --tail 5 database
+          docker logs --tail 20 database
+          test -n "$ready"
       - run: python .github/test.py Data net10.0
       - run: python .github/test.py Cli net10.0
         if: always()
