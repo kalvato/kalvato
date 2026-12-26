@@ -136,3 +136,25 @@ test('a person picks a language', async ({ page }) => {
   await page.getByRole('button', { name: 'ایجاد', exact: true }).click()
   await expect(page.getByText('این بخش باید پر شود.').first()).toBeVisible()
 })
+
+test('a relative time looks forward and back', async ({ page }) => {
+  const now = new Date(2026, 5, 15, 18, 0)
+  const at = (hours: number) => new Date(+now + hours * 3_600_000).toISOString()
+  // The last ones are dates without a time. They count days, also late in the evening.
+  const cases = [
+    [at(-49), '2 days ago'], [at(-0.1), '6 minutes ago'], [at(0), 'this minute'], [at(0.1), 'in 6 minutes'], [at(73), 'in 3 days'], [at(24 * 70), 'in 2 months'],
+    ['2026-06-15', 'today'], ['2026-06-16', 'tomorrow'], ['2026-06-10', '5 days ago'],
+  ]
+  let current = ''
+  await page.clock.setFixedTime(now)
+  await page.route('**/api/resources/suppliers/list', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace(/"LastOrderAt":"[^"]*"/g, `"LastOrderAt":"${current}"`) })
+  })
+  for (const [value, text] of cases) {
+    current = value!
+    await page.goto('suppliers')
+    await expect(page.locator('main time').first()).toHaveText(text!)
+  }
+  await expect(page.locator('main time').first()).toHaveAttribute('title', 'Jun 10, 2026')
+})

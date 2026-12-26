@@ -28,6 +28,7 @@ export function formatDate(value: string) {
 }
 
 export function formatDateTime(value: string) {
+  if (value.length === 10) return formatDate(value)
   const date = new Date(value)
   return isNaN(+date) ? value : dates({ dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
@@ -112,10 +113,14 @@ export function formatStep(label: string, unit?: DateUnit, full = false) {
 
 const units = [['year', 31_536_000], ['month', 2_592_000], ['day', 86_400], ['hour', 3600], ['minute', 60]] as const
 
-/** For example "5 minutes ago". */
+/** For example "5 minutes ago" or "in 3 days". A date without a time counts whole days, so it says "today" from morning to evening. */
 export function formatAgo(value: string) {
-  const seconds = (Date.now() - +new Date(value)) / 1000
-  const unit = units.find(([, size]) => seconds >= size)
   const relative = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' })
-  return unit ? relative.format(-Math.floor(seconds / unit[1]), unit[0]) : relative.format(0, 'minute')
+  const isDay = value.length === 10
+  const now = new Date()
+  // Days are counted in UTC, where every day has 24 hours.
+  const seconds = (isDay ? +new Date(value) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) : +new Date(value) - +now) / 1000
+  if (isNaN(seconds)) return value
+  const [unit, size] = units.find(([, size]) => Math.abs(seconds) >= size) ?? (isDay ? units[2] : units[4])
+  return relative.format(Math.trunc(seconds / size), unit)
 }
