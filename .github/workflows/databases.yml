@@ -8,6 +8,10 @@ on:
     - cron: "0 4 * * 1"
   workflow_dispatch:
 
+concurrency:
+  group: databases-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -82,10 +86,10 @@ jobs:
           for i in $(seq 60); do docker exec database ${{ matrix.ready || 'true' }} && break; sleep 2; done
           sleep 5
           docker logs --tail 5 database
-      - run: dotnet test tests/Kalvato.Data.Tests -c Release --no-build -f net10.0
-      - run: dotnet test tests/Kalvato.Cli.Tests -c Release --no-build -f net10.0
+      - run: python .github/test.py Data net10.0
+      - run: python .github/test.py Cli net10.0
         if: always()
-      - run: dotnet test tests/Kalvato.Data.Tests -c Release --no-build -f net8.0
+      - run: python .github/test.py Data net8.0
         if: always() && matrix.old
-      - run: dotnet test tests/Kalvato.Cli.Tests -c Release --no-build -f net8.0
+      - run: python .github/test.py Cli net8.0
         if: always() && matrix.old
