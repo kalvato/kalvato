@@ -101,7 +101,7 @@ public partial class PanelTests
         using var json = JsonDocument.Parse(await (await app.SendAsync("/admin/api/meta")).TextAsync());
 
         Assert.Equal(KalvatoVersion.Current, json.RootElement.GetProperty("version").GetString());
-        Assert.StartsWith("0.3.0", KalvatoVersion.Current);
+        Assert.StartsWith("0.3.1", KalvatoVersion.Current);
         Assert.DoesNotContain('+', KalvatoVersion.Current);
         Assert.Equal("Connected", json.RootElement.GetProperty("status").GetString());
     }
