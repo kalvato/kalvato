@@ -339,7 +339,11 @@ internal abstract partial class Dialect
 
         protected override bool HasSchemas => true;
 
-        public override string StoreExists => "select to_regclass('kalvato.version')::text";
+        /// <summary>
+        /// A connection remembers that a schema is missing, and to_regclass believes it even after another server created the schema.
+        /// The list of tables always shows what is there now.
+        /// </summary>
+        public override string StoreExists => "select 1 from pg_catalog.pg_tables where schemaname = 'kalvato' and tablename = 'version'";
 
         public override string StoreLock => "select pg_advisory_xact_lock(7215309441)";
 
