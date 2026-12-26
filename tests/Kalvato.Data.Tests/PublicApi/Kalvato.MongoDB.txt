@@ -1,4 +1,6 @@
 static class Kalvato.KalvatoMongoExtensions
+  static IClientSessionHandle GetMongoSession<T>(ActionRun<T> run)
+  static IClientSessionHandle GetMongoSession<T>(RecordChange<T> change)
   static PanelBuilder AddMongoDB(PanelBuilder panel, Func<IServiceProvider, IMongoDatabase> database, Action<MongoOptions> configure = null)
 sealed class Kalvato.MongoOptions
   ISet<string> Collections { get; }

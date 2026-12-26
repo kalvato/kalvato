@@ -27,6 +27,8 @@ internal sealed class RecordingSession(IDataSession inner, KalvatoContext contex
     /// <summary>The record whose form is being saved. Changes to its inner records are shown with it.</summary>
     public (EntityModel Entity, string Key)? Parent { get; set; }
 
+    public IDataSession Inner => inner;
+
     public DbConnection Connection => inner.Connection;
 
     public DbTransaction? Transaction => inner.Transaction;

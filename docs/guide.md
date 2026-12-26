@@ -1,6 +1,7 @@
 # Kalvato guide
 
 - [A panel in a few lines](#a-panel-in-a-few-lines)
+- [Databases](#databases)
 - [Fields, columns and lists](#fields-columns-and-lists)
 - [Dashboards](#dashboards)
 - [Import and export](#import-and-export)
@@ -67,7 +68,67 @@ public sealed class OrderResource : Resource<Order>
 
 Forms check your data annotations and database limits, on the server and in the browser. When two people change the same field, the second one sees both values and picks. Uploads go to a folder or to any S3-compatible storage. All rules are plain C#, and every request checks them again.
 
-No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
+No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself.
+
+## Databases
+
+| Database | Tested with | With EF Core | Without EF Core |
+| --- | --- | --- | --- |
+| PostgreSQL | 17 | Npgsql.EntityFrameworkCore.PostgreSQL | `NpgsqlConnection` |
+| SQL Server | 2022 | Microsoft.EntityFrameworkCore.SqlServer | `SqlConnection` |
+| MySQL | 8.4 and 9 | Pomelo.EntityFrameworkCore.MySql, or Microting.EntityFrameworkCore.MySql from .NET 10 | `MySqlConnection` of MySqlConnector |
+| MariaDB | 10.11 and 11.8 | The same as MySQL | `MySqlConnection` of MySqlConnector |
+| Oracle | 21 and 23 | Oracle.EntityFrameworkCore | `OracleConnection` |
+| SQLite | 3 | Microsoft.EntityFrameworkCore.Sqlite | `SqliteConnection` |
+| MongoDB | 6 and 8 | | `Kalvato.MongoDB` |
+
+Supabase, YugabyteDB and CockroachDB work like PostgreSQL, and TiDB works like MySQL. The same tests run on them. Services that run one of these databases for you, such as Neon, Amazon Aurora, Azure SQL or PlanetScale, should work the same way, but the tests do not run there.
+
+With EF Core, nothing changes: `AddEntityFramework<ShopDb>()` uses the provider of your DbContext. Without it, give `AddSql` a connection:
+
+```csharp
+panel.AddSql(_ => new MySqlConnection(connection));
+```
+
+Kalvato then reads the tables, keys and links from the database itself.
+
+### Good to know
+
+- **Supabase**: the tables that Supabase keeps for itself, such as those in `auth` and `storage`, stay hidden. To see one of these schemas, name the schemas that you want: `AddSql(connect, o => o.Schemas.UnionWith(["public", "auth"]))`.
+- **MySQL and MariaDB**: a table that Kalvato creates cannot be undone by the database when a later step fails. Kalvato goes on from the last finished step at the next start. Pomelo brings an old version of MySqlConnector with a [known problem](https://github.com/advisories/GHSA-473q-m89c-ghf8), so add a newer `MySqlConnector` to your project yourself.
+- **Oracle**: an empty text and no text are the same there, and Kalvato treats them so. The user of the database needs the rights to create tables and sequences for the tables of Kalvato. The Oracle packages bring old versions of `System.Security.Cryptography.Pkcs`, `Microsoft.Bcl.Cryptography` and `System.Text.Json` with known problems, so add newer ones to your project yourself.
+- **SQLite**: one change is saved at a time, and others wait for it. That suits small teams and tools on one computer.
+
+### MongoDB
+
+```
+dotnet add package Kalvato.MongoDB
+```
+
+```csharp
+panel.AddMongoDB(services => services.GetRequiredService<IMongoClient>().GetDatabase("shop"));
+```
+
+Kalvato reads the newest and oldest documents of each collection to learn its fields, together with your classes and the validation rules of the collection. A document inside a document, such as an address, becomes part of the form. A field such as `customerId`, or a list such as `tagIds`, becomes a link when there is a collection with that name. Say the rest yourself:
+
+```csharp
+panel.AddMongoDB(database, mongo => mongo
+    .Collection<Order>("shop_orders")                                  // the class of a collection
+    .Link("shop_orders", "buyer", "customers")                         // a link with another name
+    .Link("order_lines", "orderId", "shop_orders", deletesTogether: true));
+```
+
+Lists, forms, dashboards, history, tenants, import, export and questions work as they do on a SQL database. These things are different, because MongoDB is not a relational database:
+
+- It needs MongoDB 5.0 or later.
+- Without a replica set, MongoDB has no transactions. Each document is then saved on its own, and Kalvato takes a change back itself when it is refused. When the app stops halfway, the first part of the change stays. Kalvato writes a warning in the log. MongoDB Atlas always has a replica set.
+- MongoDB does not guard links. Kalvato refuses to delete a document while others point to it, but only for links that it knows, and only for changes made in the panel.
+- Sorting and filtering by a value of a linked document has to read many documents, and is slow on large collections.
+- `SourceQuery` and the `Connection` of an action or a hook need SQL. Use your own `IMongoDatabase` there, with the session from `change.GetMongoSession()` or `run.GetMongoSession()`, so that everything is saved together.
+- A list of documents inside a document is shown, but cannot be changed in the form.
+- An `_id` that is an ObjectId or a UUID is made for you. The form asks for any other `_id`, unless `NumberIds("orders")` lets Kalvato count.
+- Times are kept in milliseconds.
+- `generate` of the command line tool works with SQL databases only. `serve` opens MongoDB too.
 
 ## Fields, columns and lists
 
@@ -309,11 +370,11 @@ Every call goes through the rules, checks and hooks of the panel, and has servic
 
 ## What Kalvato stores
 
-The history, comments, settings, saved views, questions, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
+The history, comments, settings, saved views, questions, messages, tokens and calls of agents, and the progress of imports and exports live in a few tables in the schema `kalvato` of your own database. MySQL, Oracle and SQLite get tables with names such as `kalvato_history` instead, and MongoDB gets collections with these names. Kalvato creates them when they are first needed. Set `panel.Storage.CreateTables = false` to run the script yourself (`StorageOptions.GetScript`), or `panel.Storage.Enabled = false` to work without them.
 
 ## A panel without a project
 
-The command line tool opens a panel on an existing database. It reads the tables, keys, links and enums, and picks sensible columns, filters and forms.
+The command line tool opens a panel on an existing database, with any of the [databases](#databases) above. It reads the tables, keys, links and enums, and picks sensible columns, filters and forms.
 
 ```
 export KALVATO_CONNECTION="Host=localhost;Database=shop;Username=me;Password=..."

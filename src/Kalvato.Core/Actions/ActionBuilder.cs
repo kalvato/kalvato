@@ -139,6 +139,8 @@ public sealed class ActionRun<T> where T : class
     /// <summary>The records the action runs on. Empty for an action above the list.</summary>
     public IReadOnlyList<ActionRecord<T>> Records { get; }
 
+    internal Data.IDataSession Session => _run.Session;
+
     /// <summary>The open connection, for your own SQL.</summary>
     public DbConnection Connection => _run.Session.Connection;
 

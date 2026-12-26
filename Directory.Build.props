@@ -18,7 +18,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <VersionPrefix>0.3.2</VersionPrefix>
+    <VersionPrefix>0.4.0</VersionPrefix>
     <VersionSuffix>dev</VersionSuffix>
     <Authors>Mohsen Vaziri</Authors>
     <Copyright>Copyright (c) Mohsen Vaziri</Copyright>
@@ -28,7 +28,7 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>kalvato-icon-128.png</PackageIcon>
-    <PackageTags>admin;admin-panel;aspnetcore;crud;dashboard;efcore;dapper</PackageTags>
+    <PackageTags>admin;admin-panel;aspnetcore;crud;dashboard;efcore;dapper;postgresql;sqlserver;mysql;oracle;sqlite;mongodb</PackageTags>
   </PropertyGroup>
 
   <!-- Everything in src is a package. Editors show these comments, and debuggers can step into the source. -->

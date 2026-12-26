@@ -4,7 +4,7 @@
     <IsPackable>true</IsPackable>
     <!-- "Kalvato.MongoDB" would hide the namespace of the driver inside Kalvato. -->
     <RootNamespace>Kalvato.Mongo</RootNamespace>
-    <Description>MongoDB provider for Kalvato.</Description>
+    <Description>Admin panels on MongoDB. Finds the fields, links and nested documents of your collections by itself.</Description>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MongoDB.Driver" />

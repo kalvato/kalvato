@@ -150,7 +150,7 @@ public sealed class MongoTests : IAsyncLifetime
         await using var session = await OpenAsync();
         var authors = await session.ViewAsync("authors");
         Assert.Equal((typeof(DateTime), "retiredAt"), (authors.Resource.Entity.FindProperty("RetiredAt")!.Type, authors.Resource.Entity.FindProperty("RetiredAt")!.Column));
-        var key = await SaveAsync(session, authors, null, new { Name = "Cy", RetiredAt = "2026-05-01T00:00:00Z", Address = new { City = "Rome" } });
+        var key = await SaveAsync(session, authors, null, new Dictionary<string, object> { ["Name"] = "Cy", ["RetiredAt"] = "2026-05-01T00:00:00Z", ["Address.City"] = "Rome" });
         var stored = await FindAsync("authors", key);
         Assert.Equal((new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), "Rome"), (stored["retiredAt"].ToUniversalTime(), stored["address"]["city"].AsString));
     }

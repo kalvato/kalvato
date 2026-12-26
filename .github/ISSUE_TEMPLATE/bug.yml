@@ -19,7 +19,7 @@ body:
     id: version
     attributes:
       label: Version of Kalvato and .NET
-      placeholder: Kalvato 0.3.2 on .NET 10
+      placeholder: Kalvato 0.4.0 on .NET 10
     validations:
       required: true
   - type: dropdown
@@ -31,6 +31,14 @@ body:
         - PostgreSQL with SQL
         - SQL Server with EF Core
         - SQL Server with SQL
+        - MySQL or MariaDB with EF Core
+        - MySQL or MariaDB with SQL
+        - Oracle with EF Core
+        - Oracle with SQL
+        - SQLite with EF Core
+        - SQLite with SQL
+        - MongoDB
+        - Another one (please name it above)
         - It has nothing to do with the database
     validations:
       required: true

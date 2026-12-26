@@ -12,7 +12,7 @@
 
 **Kalvato is an open-source framework for admin panels and business apps on ASP.NET Core.**
 
-Describe your records in C#, and Kalvato gives you the lists, forms, dashboards and rules around them. It works with EF Core or plain SQL, on PostgreSQL and SQL Server, inside the app that you already have. None of this needs JavaScript, and there is no code to copy.
+Describe your records in C#, and Kalvato gives you the lists, forms, dashboards and rules around them. It works inside the app that you already have, with EF Core or without it, on PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite and MongoDB. None of this needs JavaScript, and there is no code to copy.
 
 **[Try the live demo](https://demo.kalvato.com)** (no sign-up, you get your own shop to play with) or read more on **[kalvato.com](https://kalvato.com)**.
 
@@ -26,6 +26,7 @@ Describe your records in C#, and Kalvato gives you the lists, forms, dashboards 
 - **Tenants**: one line keeps companies in a shared database apart.
 - **Questions**: people ask in plain language, and the language model of your choice never sees the records.
 - **Agents**: tools for agents over the Model Context Protocol, limited to the rights of a real user.
+- **Databases**: PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite and MongoDB, and also Supabase, CockroachDB, YugabyteDB and TiDB. The tests run on real servers of each.
 - **Languages**: sixteen of them, including right-to-left layouts.
 
 [Guide](docs/guide.md) • [NuGet](https://www.nuget.org/packages/Kalvato) • [Sample shop](samples/Kalvato.Sample.Shop) • [Discussions](https://github.com/kalvato/kalvato/discussions)
@@ -95,7 +96,7 @@ public sealed class OrderResource : Resource<Order>
 
 Forms check your data annotations and database limits, on the server and in the browser. When two people change the same field, the second one sees both values and picks. Uploads go to a folder or to any S3-compatible storage. All rules are plain C#, and every request checks them again.
 
-No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
+No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. For MongoDB, add the package `Kalvato.MongoDB` and use `panel.AddMongoDB(...)`. The guide lists [every database](docs/guide.md#databases) and what is different about each.
 
 The [guide](docs/guide.md) covers everything else.
 
@@ -114,6 +115,7 @@ dotnet kalvato serve
 | Package | What it is for |
 | --- | --- |
 | [Kalvato](https://www.nuget.org/packages/Kalvato) | The panel, with EF Core and SQL |
+| [Kalvato.MongoDB](https://www.nuget.org/packages/Kalvato.MongoDB) | Panels on MongoDB |
 | [Kalvato.Identity](https://www.nuget.org/packages/Kalvato.Identity) | Sign-in pages, users and roles |
 | [Kalvato.Ask](https://www.nuget.org/packages/Kalvato.Ask) | Questions in plain language |
 | [Kalvato.Mcp](https://www.nuget.org/packages/Kalvato.Mcp) | Tools for agents |

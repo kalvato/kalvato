@@ -27,6 +27,8 @@ public sealed class RecordChange<T> where T : class
     /// <summary>The key as text. Null before a new record is saved.</summary>
     public string? Key { get; }
 
+    internal IDataSession Session => _session;
+
     /// <summary>The open connection, for your own SQL.</summary>
     public DbConnection Connection => _session.Connection;
 

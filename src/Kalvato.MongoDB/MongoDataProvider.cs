@@ -52,15 +52,20 @@ internal sealed class MongoDataProvider(Func<IServiceProvider, IMongoDatabase> c
         var database = connect(services);
         try
         {
-            if (!transaction || !await HasTransactionsAsync(database, services, cancellationToken))
+            if (!transaction)
             {
-                return await work(new MongoSession(database, null));
+                return await work(new MongoSession(database, null, null));
+            }
+
+            if (!await HasTransactionsAsync(database, services, cancellationToken))
+            {
+                return await UndoAsync(database, work);
             }
 
             // Everything in one transaction sees the same moment, and two changes of the same document make the later one start again.
             using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
             return await session.WithTransactionAsync(
-                (_, _) => work(new MongoSession(database, session)),
+                (_, _) => work(new MongoSession(database, session, null)),
                 new TransactionOptions(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority), cancellationToken);
         }
         catch (Exception error) when (Dialect.IsCancelled(error, cancellationToken))
@@ -70,6 +75,25 @@ internal sealed class MongoDataProvider(Func<IServiceProvider, IMongoDatabase> c
         catch (Exception error) when (MongoProblem.Explain(error) is { } known)
         {
             throw known;
+        }
+    }
+
+    /// <summary>Without transactions, a change that is refused halfway is taken back step by step.</summary>
+    private static async Task<T> UndoAsync<T>(IMongoDatabase database, Func<IDataSession, Task<T>> work)
+    {
+        var steps = new Stack<Func<Task>>();
+        try
+        {
+            return await work(new MongoSession(database, null, steps));
+        }
+        catch
+        {
+            while (steps.TryPop(out var step))
+            {
+                await step();
+            }
+
+            throw;
         }
     }
 
@@ -86,7 +110,7 @@ internal sealed class MongoDataProvider(Func<IServiceProvider, IMongoDatabase> c
         if (!result)
         {
             (services.GetService(typeof(ILoggerFactory)) as ILoggerFactory)?.CreateLogger("Kalvato").LogWarning(
-                "This MongoDB server is not a replica set, so it has no transactions. Kalvato saves each document on its own: when something fails halfway, the first part of a change stays.");
+                "This MongoDB server is not a replica set, so it has no transactions. Kalvato saves each document on its own. When the app stops halfway, the first part of a change stays.");
         }
 
         _hasTransactions = result;
@@ -97,15 +121,20 @@ internal sealed class MongoDataProvider(Func<IServiceProvider, IMongoDatabase> c
 }
 
 /// <summary>One unit of work.</summary>
-internal sealed class MongoSession(IMongoDatabase database, IClientSessionHandle? session) : IDataSession, IStoreSource
+/// <param name="database">The database.</param>
+/// <param name="session">The transaction, if there is one.</param>
+/// <param name="undo">Gets what takes each step back, when there is no transaction that does it.</param>
+internal sealed class MongoSession(IMongoDatabase database, IClientSessionHandle? session, Stack<Func<Task>>? undo) : IDataSession, IStoreSource
 {
     private static readonly AggregateOptions Options = new() { AllowDiskUse = true };
 
-    public DbConnection Connection => throw new NotSupportedException("MongoDB has no SQL connection. Use the IMongoDatabase of your app instead.");
+    public DbConnection Connection => throw new NotSupportedException("MongoDB has no SQL connection. Use the IMongoDatabase of your app instead, with the session from GetMongoSession().");
 
     public DbTransaction? Transaction => null;
 
-    public StoreSession OpenStore(CancellationToken cancellationToken) => new MongoStore(database, session, cancellationToken);
+    public IClientSessionHandle? Handle => session;
+
+    public StoreSession OpenStore(CancellationToken cancellationToken) => new MongoStore(database, session, undo, cancellationToken);
 
     public async Task<IReadOnlyList<object?[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken)
     {
@@ -194,6 +223,7 @@ internal sealed class MongoSession(IMongoDatabase database, IClientSessionHandle
         }
 
         await (session is null ? Collection(entity).InsertOneAsync(document, cancellationToken: cancellationToken) : Collection(entity).InsertOneAsync(session, document, cancellationToken: cancellationToken));
+        undo?.Push(() => Collection(entity).DeleteOneAsync(new BsonDocument("_id", id), CancellationToken.None));
         return [MongoValues.Read(id, key.Type)!];
     }
 
@@ -276,6 +306,7 @@ internal sealed class MongoSession(IMongoDatabase database, IClientSessionHandle
         }
 
         var filter = Key(entity, key);
+        await RememberAsync(entity, filter, cancellationToken);
         var result = await (session is null ? Collection(entity).DeleteOneAsync(filter, cancellationToken) : Collection(entity).DeleteOneAsync(session, filter, cancellationToken: cancellationToken));
         return result.DeletedCount > 0;
     }
@@ -348,11 +379,31 @@ internal sealed class MongoSession(IMongoDatabase database, IClientSessionHandle
         return session is null ? Collection(entity).AggregateAsync(pipeline, Options, cancellationToken) : Collection(entity).AggregateAsync(session, pipeline, Options, cancellationToken);
     }
 
-    private async Task<long> ChangeAsync(EntityModel entity, BsonDocument filter, BsonDocument change, CancellationToken cancellationToken) =>
-        (await (session is null ? Collection(entity).UpdateOneAsync(filter, change, cancellationToken: cancellationToken) : Collection(entity).UpdateOneAsync(session, filter, change, cancellationToken: cancellationToken))).MatchedCount;
+    /// <summary>Keeps documents as they are now, to bring them back when the change fails.</summary>
+    private async Task RememberAsync(EntityModel entity, BsonDocument filter, CancellationToken cancellationToken)
+    {
+        if (undo is null)
+        {
+            return;
+        }
 
-    private Task ChangeAllAsync(EntityModel entity, BsonDocument filter, BsonDocument change, CancellationToken cancellationToken) =>
-        session is null ? Collection(entity).UpdateManyAsync(filter, change, cancellationToken: cancellationToken) : Collection(entity).UpdateManyAsync(session, filter, change, cancellationToken: cancellationToken);
+        foreach (var document in await Collection(entity).Find(filter).ToListAsync(cancellationToken))
+        {
+            undo.Push(() => Collection(entity).ReplaceOneAsync(new BsonDocument("_id", document["_id"]), document, new ReplaceOptions { IsUpsert = true }, CancellationToken.None));
+        }
+    }
+
+    private async Task<long> ChangeAsync(EntityModel entity, BsonDocument filter, BsonDocument change, CancellationToken cancellationToken)
+    {
+        await RememberAsync(entity, filter, cancellationToken);
+        return (await (session is null ? Collection(entity).UpdateOneAsync(filter, change, cancellationToken: cancellationToken) : Collection(entity).UpdateOneAsync(session, filter, change, cancellationToken: cancellationToken))).MatchedCount;
+    }
+
+    private async Task ChangeAllAsync(EntityModel entity, BsonDocument filter, BsonDocument change, CancellationToken cancellationToken)
+    {
+        await RememberAsync(entity, filter, cancellationToken);
+        await (session is null ? Collection(entity).UpdateManyAsync(filter, change, cancellationToken: cancellationToken) : Collection(entity).UpdateManyAsync(session, filter, change, cancellationToken: cancellationToken));
+    }
 
     private IMongoCollection<BsonDocument> Collection(EntityModel entity) => database.GetCollection<BsonDocument>(entity.Table!);
 

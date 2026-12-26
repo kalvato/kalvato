@@ -11,7 +11,7 @@ namespace Kalvato.Mongo;
 /// Keeps the data of Kalvato in collections such as kalvato_history. The rest of Kalvato writes a small set of SQL statements for its own tables,
 /// and this class runs the same statements on collections. No statement holds text of a user: those are all parameters.
 /// </summary>
-internal sealed partial class MongoStore(IMongoDatabase database, IClientSessionHandle? session, CancellationToken cancellationToken) : StoreSession(Dialect.PostgreSql)
+internal sealed partial class MongoStore(IMongoDatabase database, IClientSessionHandle? session, Stack<Func<Task>>? undo, CancellationToken cancellationToken) : StoreSession(Dialect.PostgreSql)
 {
     public const string Prefix = "kalvato_";
 
@@ -229,9 +229,11 @@ internal sealed partial class MongoStore(IMongoDatabase database, IClientSession
         return (int)(await (session is null ? collection.DeleteManyAsync(filter, cancellationToken) : collection.DeleteManyAsync(session, filter, cancellationToken: cancellationToken))).DeletedCount;
     }
 
-    private Task AddAsync(string table, BsonDocument document) => session is null
-        ? Collection(table).InsertOneAsync(document, cancellationToken: cancellationToken)
-        : Collection(table).InsertOneAsync(session, document, cancellationToken: cancellationToken);
+    private async Task AddAsync(string table, BsonDocument document)
+    {
+        await (session is null ? Collection(table).InsertOneAsync(document, cancellationToken: cancellationToken) : Collection(table).InsertOneAsync(session, document, cancellationToken: cancellationToken));
+        undo?.Push(() => Collection(table).DeleteOneAsync(new BsonDocument("_id", document["_id"]), CancellationToken.None));
+    }
 
     /// <summary>The next id of a table. This is outside the transaction, like a sequence in SQL, so that two changes do not wait for each other.</summary>
     private async Task<long> NextAsync(string table) => (await Collection("counter").FindOneAndUpdateAsync<BsonDocument>(

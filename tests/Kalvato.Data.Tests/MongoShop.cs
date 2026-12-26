@@ -41,6 +41,18 @@ internal static class MongoShop
         }
     }
 
+    public static bool Holds(ShopDb db) => db.Database.GetConnectionString()!.EndsWith("_mongo.db", StringComparison.Ordinal);
+
+    /// <summary>What a hook of an app could do: writes the total of an order in the same transaction.</summary>
+    public static async Task SumAsync(IClientSessionHandle? session, int order)
+    {
+        var (lines, orders, mine) = (Database.GetCollection<BsonDocument>("order_lines"), Database.GetCollection<BsonDocument>("orders"), new BsonDocument("order_id", order));
+        var found = await (session is null ? lines.Find(mine) : lines.Find(session, mine)).ToListAsync();
+        var change = new BsonDocument("$set", new BsonDocument("total", new BsonDecimal128(found.Sum(line => line["quantity"].ToInt32() * line["unit_price"].ToDecimal()))));
+        var filter = new BsonDocument("_id", order);
+        await (session is null ? orders.UpdateOneAsync(filter, change) : orders.UpdateOneAsync(session, filter, change));
+    }
+
     private static BsonValue Value(object value) => value switch
     {
         decimal number => new BsonDecimal128(number),

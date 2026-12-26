@@ -3,12 +3,12 @@ using Kalvato.Sql;
 
 namespace Kalvato;
 
-/// <summary>Connects a panel to PostgreSQL or SQL Server without EF Core.</summary>
+/// <summary>Connects a panel to PostgreSQL, SQL Server, MySQL, MariaDB, Oracle or SQLite without EF Core.</summary>
 public static class KalvatoSqlExtensions
 {
     /// <summary>Reads and writes with SQL. Tables, keys and links come from the database itself.</summary>
     /// <param name="panel">The panel.</param>
-    /// <param name="connect">Creates a closed NpgsqlConnection or SqlConnection.</param>
+    /// <param name="connect">Creates a closed connection: NpgsqlConnection, SqlConnection, MySqlConnection of MySqlConnector, OracleConnection or SqliteConnection.</param>
     /// <param name="configure">Changes which schemas are read.</param>
     public static PanelBuilder AddSql(this PanelBuilder panel, Func<IServiceProvider, DbConnection> connect, Action<SqlOptions>? configure = null)
     {

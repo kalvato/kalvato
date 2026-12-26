@@ -67,7 +67,9 @@ public sealed class OrderResource : Resource<Order>
 
 Forms check your data annotations and database limits, on the server and in the browser. When two people change the same field, the second one sees both values and picks. Uploads go to a folder or to any S3-compatible storage. All rules are plain C#, and every request checks them again.
 
-No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
+No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself.
+
+It works with PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite, and with MongoDB through the package `Kalvato.MongoDB`. The guide lists [every database](https://github.com/kalvato/kalvato/blob/main/docs/guide.md#databases) and what is different about each.
 
 [Website](https://kalvato.com) | [Guide](https://github.com/kalvato/kalvato/blob/main/docs/guide.md) | [Source](https://github.com/kalvato/kalvato) | [Report a problem](https://github.com/kalvato/kalvato/issues)
 

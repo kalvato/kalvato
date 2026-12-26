@@ -394,14 +394,14 @@ internal static class MongoCatalog
             return entities[said.Target].Entity.Key.Count == 1 ? (entities[said.Target].Entity, stem) : null;
         }
 
-        var kinds = isList ? field.Items : [field.Kind()];
-        var isId = kinds.Count == 1 && kinds.First() == "objectId";
+        var kind = isList ? Field.Merge(field.Items) : field.Kind();
+        var isId = kind == "objectId";
         if (!isId && !hasId)
         {
             return null;
         }
 
-        bool Fits((EntityModel Entity, Field Root) other) => other.Entity.Key.Count == 1 && kinds.Count == 1 && Same(kinds.First(), other.Root.Child("_id").Kind());
+        bool Fits((EntityModel Entity, Field Root) other) => other.Entity.Key.Count == 1 && Same(kind, other.Root.Child("_id").Kind());
         var exact = entities.Values.FirstOrDefault(other => other.Entity.Name.Equals(stem, StringComparison.OrdinalIgnoreCase) && Fits(other));
         if (exact.Entity is not null)
         {
@@ -502,16 +502,18 @@ internal static class MongoCatalog
                 return MongoValues.Json;
             }
 
-            return Kinds.Count switch
-            {
-                // Only empty values so far.
-                0 => "string",
-                1 when Kinds.First() == MongoValues.Array => Items.Count > 1 || Items.Contains(MongoValues.Json) ? MongoValues.Json : MongoValues.Array,
-                1 => Kinds.First(),
-                _ when Kinds.IsSubsetOf(["int", "long", "double", "decimal"]) => new[] { "decimal", "double", "long" }.First(Kinds.Contains),
-                _ => MongoValues.Json,
-            };
+            var kind = Merge(Kinds);
+            return kind == MongoValues.Array && Merge(Items) == MongoValues.Json ? MongoValues.Json : kind;
         }
+
+        public static string Merge(HashSet<string> kinds) => kinds.Count switch
+        {
+            // Only empty values so far.
+            0 => "string",
+            1 => kinds.First(),
+            _ when kinds.IsSubsetOf(["int", "long", "double", "decimal"]) => new[] { "decimal", "double", "long" }.First(kinds.Contains),
+            _ => MongoValues.Json,
+        };
 
         /// <summary>All fields below this one that hold values, with their paths.</summary>
         public IEnumerable<(string Path, Field Field)> Leaves(string path) => Children.SelectMany(child =>

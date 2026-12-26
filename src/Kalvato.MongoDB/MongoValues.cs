@@ -73,7 +73,7 @@ internal static class MongoValues
                 "string" => value as string ?? ValueCodec.ToJson(value)?.ToString() ?? "",
                 "int" or "long" when value is TimeOnly time => time.Ticks,
                 "int" or "long" when value is TimeSpan span => span.Ticks,
-                "int" when Convert.ToInt64(value, CultureInfo.InvariantCulture) is var number => number is >= int.MinValue and <= int.MaxValue ? (int)number : number,
+                "int" when Convert.ToInt64(value, CultureInfo.InvariantCulture) is var number => number is >= int.MinValue and <= int.MaxValue ? new BsonInt32((int)number) : new BsonInt64(number),
                 "long" => Convert.ToInt64(value, CultureInfo.InvariantCulture),
                 "double" => Convert.ToDouble(value, CultureInfo.InvariantCulture),
                 "decimal" => new BsonDecimal128(Convert.ToDecimal(value, CultureInfo.InvariantCulture)),

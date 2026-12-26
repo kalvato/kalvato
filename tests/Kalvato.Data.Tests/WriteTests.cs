@@ -340,6 +340,17 @@ public sealed class WriteTests(Databases databases)
                 .Repeater(o => o.Lines, line => line.Field(l => l.Product).Field(l => l.Quantity).Field(l => l.UnitPrice)));
             r.AfterSave(async change =>
             {
+                if (MongoShop.Holds(change.Context.Get<ShopDb>()))
+                {
+                    await MongoShop.SumAsync(change.GetMongoSession(), int.Parse(change.Key!, System.Globalization.CultureInfo.InvariantCulture));
+                    if (change.Get(o => o.Number)!.StartsWith("FAIL", StringComparison.Ordinal))
+                    {
+                        throw change.Refuse("This order cannot be saved.");
+                    }
+
+                    return;
+                }
+
                 await using var command = change.Connection.CreateCommand();
                 command.Transaction = change.Transaction;
                 command.CommandText = $"UPDATE orders SET total = (SELECT COALESCE(SUM(quantity * unit_price), 0) FROM order_lines WHERE order_id = {change.Key}) WHERE id = {change.Key}";

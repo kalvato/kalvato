@@ -37,7 +37,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           dotnet pack -c Release "-p:Version=$version" -o artifacts/packages
           ls -l artifacts/packages
-          test "$(ls artifacts/packages/*."$version".nupkg | wc -l)" = 10
+          test "$(ls artifacts/packages/*."$version".nupkg | wc -l)" = 11
       - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: login
         with:

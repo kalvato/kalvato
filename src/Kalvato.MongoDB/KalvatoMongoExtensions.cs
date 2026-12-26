@@ -1,3 +1,7 @@
+using Kalvato.Actions;
+using Kalvato.Data;
+using Kalvato.Forms;
+using Kalvato.History;
 using Kalvato.Mongo;
 using MongoDB.Driver;
 
@@ -23,6 +27,31 @@ public static class KalvatoMongoExtensions
         panel.Providers.Add(new MongoDataProvider(database, options));
         return panel;
     }
+
+    /// <summary>The session of the driver with the transaction of this change. Pass it to your own calls, so that they are saved together with it. Null when the server has no transactions.</summary>
+    /// <typeparam name="T">The entity.</typeparam>
+    /// <param name="change">The change.</param>
+    public static IClientSessionHandle? GetMongoSession<T>(this RecordChange<T> change) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        return Find(change.Session);
+    }
+
+    /// <summary>The session of the driver with the transaction of this action. Pass it to your own calls, so that they are saved together with it. Null when the server has no transactions.</summary>
+    /// <typeparam name="T">The entity.</typeparam>
+    /// <param name="run">The run of the action.</param>
+    public static IClientSessionHandle? GetMongoSession<T>(this ActionRun<T> run) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return Find(run.Session);
+    }
+
+    private static IClientSessionHandle? Find(IDataSession session) => session switch
+    {
+        MongoSession mongo => mongo.Handle,
+        RecordingSession recording => Find(recording.Inner),
+        _ => throw new KalvatoConfigurationException("This resource is not on MongoDB."),
+    };
 }
 
 /// <summary>Settings for a MongoDB database.</summary>
