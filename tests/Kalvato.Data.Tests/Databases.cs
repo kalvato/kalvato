@@ -80,9 +80,8 @@ public sealed record Server(string? Variable, Func<string, DbConnection> Connect
 
     /// <summary>The sources to test, those with EF Core only or all of them.</summary>
     /// <param name="onlyEf">True for EF Core only.</param>
-    /// <param name="onlyReads">True when the tests change nothing, so that they also hold for the copy in MongoDB.</param>
-    public static TheoryData<Source> Sources(bool onlyEf = false, bool onlyReads = false) =>
-        [.. Enum.GetValues<Source>().Where(source => (!onlyEf || IsEf(source)) && (source != Source.Mongo || onlyReads || Environment.GetEnvironmentVariable("KALVATO_TEST_TRY") is { Length: > 0 }))];
+    public static TheoryData<Source> Sources(bool onlyEf = false) =>
+        [.. Enum.GetValues<Source>().Where(source => !onlyEf || IsEf(source))];
 
     public static bool IsEf(Source source) => source.ToString().EndsWith("Ef", StringComparison.Ordinal);
 
@@ -211,7 +210,8 @@ public sealed class Databases : IAsyncLifetime
             await SampleData.FillAsync(db, 200, LastDay);
             if (server == Server.Mongo)
             {
-                await MongoShop.FillAsync(db);
+                await MongoShop.DropAsync();
+                await MongoShop.WriteAsync(db);
             }
         }
     }
@@ -295,6 +295,21 @@ public sealed class Session : IAsyncDisposable
         var panel = await Panel.BuildAsync(options, scope.ServiceProvider, TestContext.Current.CancellationToken);
         return new(scope, new PanelEngine(panel), CreateContext(scope.ServiceProvider, []));
     }
+
+    /// <summary>The shop as it is now, to compare with. For MongoDB, it is read into SQLite first.</summary>
+    public async Task<ShopDb> ShopAsync()
+    {
+        var db = Services.GetRequiredService<ShopDb>();
+        if (MongoShop.Holds(db))
+        {
+            await MongoShop.ReadAsync(db);
+        }
+
+        return db;
+    }
+
+    /// <summary>Takes over what a test wrote with EF Core.</summary>
+    public static Task StoreAsync(ShopDb db) => MongoShop.Holds(db) ? MongoShop.WriteAsync(db) : Task.CompletedTask;
 
     /// <summary>The same panel for another user.</summary>
     public KalvatoContext As(params string[] roles) => CreateContext(Services, roles);

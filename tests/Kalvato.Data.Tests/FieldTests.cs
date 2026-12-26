@@ -174,7 +174,7 @@ public sealed class FieldTests(Databases databases)
     {
         var id = int.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
         return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
-            session.Services.GetRequiredService<ShopDb>().Suppliers.Where(s => s.Id == id).Select(s => s.AccessKey), TestContext.Current.CancellationToken);
+            (await session.ShopAsync()).Suppliers.Where(s => s.Id == id).Select(s => s.AccessKey), TestContext.Current.CancellationToken);
     }
 
     private sealed class Quote

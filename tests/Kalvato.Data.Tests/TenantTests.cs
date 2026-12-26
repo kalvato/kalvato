@@ -15,7 +15,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Customers stand for tenants here: their orders are their own, and the products belong to everybody.</summary>
 public class TenantTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -54,7 +54,7 @@ public class TenantTests(Databases databases)
     /// <summary>Two customers with orders, and an order of each.</summary>
     private static async Task<(Order Mine, Order Theirs)> PrepareAsync(Session session)
     {
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         foreach (var customer in new[] { 1, 2 })
         {
             var product = await db.Products.OrderBy(p => p.Id).FirstAsync(Stop);
@@ -62,6 +62,7 @@ public class TenantTests(Databases databases)
         }
 
         await db.SaveChangesAsync(Stop);
+        await Session.StoreAsync(db);
         db.ChangeTracker.Clear();
         return (await Newest(1), await Newest(2));
 
@@ -74,7 +75,7 @@ public class TenantTests(Databases databases)
         await using var session = await OpenAsync(source);
         var (mine, theirs) = await PrepareAsync(session);
         await session.Engine.EnterAsync(session.Context, "1");
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         var numbers = await db.Orders.Where(o => o.CustomerId == 1).Select(o => o.Number).ToListAsync(Stop);
         var orders = await session.ViewAsync("orders");
 
@@ -148,7 +149,7 @@ public class TenantTests(Databases databases)
         await using var session = await OpenAsync(source);
         var (mine, theirs) = await PrepareAsync(session);
         await session.Engine.EnterAsync(session.Context, "1");
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         var (orders, lines) = (await session.ViewAsync("orders"), await session.ViewAsync("order-lines"));
 
         // The tenant is filled in. Nobody can send another one.
@@ -159,7 +160,7 @@ public class TenantTests(Databases databases)
         await SaveAsync(orders, key, new { Total = "8" });
         await Assert.ThrowsAsync<KalvatoException>(() => SaveAsync(orders, key, new { Customer = "2" }));
         await Assert.ThrowsAsync<KalvatoException>(() => SaveAsync(orders, null, new { Number = number + "x", Customer = "2", Status = "Pending", PlacedAt = "2001-01-01T10:00:00Z", Total = "7" }));
-        var saved = await db.Orders.AsNoTracking().SingleAsync(o => o.Number == number, Stop);
+        var saved = await (await session.ShopAsync()).Orders.AsNoTracking().SingleAsync(o => o.Number == number, Stop);
         Assert.Equal((1, 8m), (saved.CustomerId, saved.Total));
 
         // Records of another tenant cannot be changed, deleted or linked.
@@ -169,7 +170,7 @@ public class TenantTests(Databases databases)
         await Assert.ThrowsAsync<KalvatoException>(() => SaveAsync(lines, null, new { Order = theirs.Id.ToString(), Product = product.ToString(), Quantity = 1, UnitPrice = "1" }));
         await Assert.ThrowsAsync<KalvatoException>(() => SaveAsync(lines, mine.Lines[0].Id.ToString(), new { Order = theirs.Id.ToString() }));
         await SaveAsync(lines, null, new { Order = mine.Id.ToString(), Product = product.ToString(), Quantity = 1, UnitPrice = "1" });
-        Assert.Equal(5, (await db.Orders.AsNoTracking().SingleAsync(o => o.Id == theirs.Id, Stop)).Total);
+        Assert.Equal(5, (await (await session.ShopAsync()).Orders.AsNoTracking().SingleAsync(o => o.Id == theirs.Id, Stop)).Total);
 
         // An import cannot reach another tenant either.
         var content = Encoding.UTF8.GetBytes($"Order,Product,Quantity,Unit price\n{theirs.Number},{product},1,1\n{mine.Number},{product},1,1\n");

@@ -75,8 +75,6 @@ jobs:
             mongo: mongodb://127.0.0.1:27017
     env:
       KALVATO_TEST_MONGO: ${{ matrix.mongo }}
-      # Also runs the tests that write on the copy in MongoDB.
-      KALVATO_TEST_TRY: ${{ matrix.mongo && 1 }}
       KALVATO_TEST_MYSQL: ${{ matrix.mysql }}
       KALVATO_TEST_ORACLE: ${{ matrix.oracle }}
       KALVATO_TEST_POSTGRES: ${{ matrix.postgres }}

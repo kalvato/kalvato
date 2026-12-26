@@ -9,7 +9,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Tabs, boards, calendars, trees and the order of a list.</summary>
 public sealed class ListViewTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     [Theory, MemberData(nameof(Sources))]
     public async Task Tabs_count_and_show_their_part(Source source)

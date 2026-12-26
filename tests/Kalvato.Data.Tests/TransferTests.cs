@@ -74,6 +74,7 @@ public class TransferTests(Databases databases)
     {
         var sizes = new List<int>();
         await using var session = await Session.OpenAsync(databases, source, panel => panel.AddResource(new LoadedOrders(sizes)));
+        await session.ShopAsync();
         var list = await session.ListAsync("orders", new ListRequest { PageSize = 25 });
         Assert.All(list.Rows, row => Assert.Equal("Order " + row.Key, row.Values["Looked up"]));
         Assert.Equal([list.Rows.Count], sizes);
@@ -104,7 +105,7 @@ public class TransferTests(Databases databases)
     {
         await using var session = await OpenAsync(source);
         var id = Guid.NewGuid().ToString("N")[..8];
-        var categories = session.Services.GetRequiredService<ShopDb>().Categories;
+        var categories = (await session.ShopAsync()).Categories;
         var category = await categories.OrderBy(c => c.Id).Select(c => c.Name).FirstAsync(TestContext.Current.CancellationToken);
 
         var (result, problems) = await ImportAsync(session, "products", $"""
@@ -123,7 +124,7 @@ public class TransferTests(Databases databases)
         Assert.Contains("Another record already has this value.", problems);
         Assert.Contains("Name: This field is required.", problems);
         Assert.StartsWith("\uFEFFName,SKU,Price,Stock,Category,Problem", problems);
-        var saved = await session.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().SingleAsync(p => p.Sku == id + "-1", TestContext.Current.CancellationToken);
+        var saved = await (await session.ShopAsync()).Products.AsNoTracking().SingleAsync(p => p.Sku == id + "-1", TestContext.Current.CancellationToken);
         Assert.Equal(("Good chair", 1250.50m, 4), (saved.Name, saved.Price, saved.Stock));
     }
 
@@ -132,14 +133,14 @@ public class TransferTests(Databases databases)
     {
         await using var session = await OpenAsync(source);
         var id = Guid.NewGuid().ToString("N")[..8];
-        var category = await session.Services.GetRequiredService<ShopDb>().Categories.OrderBy(c => c.Id).Select(c => c.Id).FirstAsync(TestContext.Current.CancellationToken);
+        var category = await (await session.ShopAsync()).Categories.OrderBy(c => c.Id).Select(c => c.Id).FirstAsync(TestContext.Current.CancellationToken);
         await ImportAsync(session, "products", $"Name,Sku,Price,Stock,Category\nLamp,{id},10,1,{category}");
 
         // An empty cell keeps what is there.
         var (result, problems) = await ImportAsync(session, "products", $"Name,Sku,Price,Stock,Category\n,{id},12,,\nNew,{id}-n,3,1,{category}\n", new() { MatchBy = "Sku" });
 
         Assert.Equal((new ImportResult(2, 0), 1), (result, problems.Trim().Split('\n').Length));
-        var lamp = await session.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().SingleAsync(p => p.Sku == id, TestContext.Current.CancellationToken);
+        var lamp = await (await session.ShopAsync()).Products.AsNoTracking().SingleAsync(p => p.Sku == id, TestContext.Current.CancellationToken);
         Assert.Equal(("Lamp", 12m, 1), (lamp.Name, lamp.Price, lamp.Stock));
     }
 

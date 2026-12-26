@@ -384,7 +384,7 @@ internal static partial class Catalog
         left join pg_description cd on cd.objoid = c.oid and cd.classoid = 'pg_class'::regclass and cd.objsubid = a.attnum
         left join pg_description td on td.objoid = c.oid and td.classoid = 'pg_class'::regclass and td.objsubid = 0
         left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
-        where c.relkind in ('r', 'v', 'm', 'p', 'f') and not c.relispartition
+        where c.relkind in ('r', 'v', 'm', 'p', 'f') and c.relispartition is not true
             and n.nspname not in ('pg_catalog', 'information_schema', 'kalvato') and n.nspname not like 'pg\_%'
             and has_table_privilege(c.oid, 'select')
             and not exists (select 1 from pg_depend x where x.objid = c.oid and x.deptype = 'e')

@@ -101,7 +101,7 @@ public sealed class HistoryTests(Databases databases)
         async Task<List<(string Key, Guid Product, int Quantity, decimal Price)>> LinesAsync()
         {
             var id = int.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
-            var lines = await session.Services.GetRequiredService<ShopDb>().OrderLines.AsNoTracking().Where(line => line.OrderId == id).OrderBy(line => line.Id).ToListAsync(Stop);
+            var lines = await (await session.ShopAsync()).OrderLines.AsNoTracking().Where(line => line.OrderId == id).OrderBy(line => line.Id).ToListAsync(Stop);
             return lines.ConvertAll(line => (line.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), line.ProductId, line.Quantity, line.UnitPrice));
         }
     }
@@ -111,7 +111,7 @@ public sealed class HistoryTests(Databases databases)
     {
         await using var session = await Session.OpenAsync(databases, source, panel => panel.AddResource<PlainOrders>().AddResource<PricedLines>().AddResource<Products>(), "PriceEditor");
         var view = await session.ViewAsync("orders");
-        var products = await session.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().OrderBy(p => p.Sku).Take(2).ToListAsync(Stop);
+        var products = await (await session.ShopAsync()).Products.AsNoTracking().OrderBy(p => p.Sku).Take(2).ToListAsync(Stop);
         var key = await SaveAsync(session, view, null, new
         {
             Number = Unique(),
@@ -137,7 +137,7 @@ public sealed class HistoryTests(Databases databases)
         Assert.Contains("Unit price", result.Left);
 
         async Task<List<OrderLine>> LinesAsync() =>
-            await session.Services.GetRequiredService<ShopDb>().OrderLines.AsNoTracking().Where(line => line.OrderId == id).OrderBy(line => line.Id).ToListAsync(Stop);
+            await (await session.ShopAsync()).OrderLines.AsNoTracking().Where(line => line.OrderId == id).OrderBy(line => line.Id).ToListAsync(Stop);
     }
 
     [Theory, MemberData(nameof(Sources))]
@@ -237,7 +237,7 @@ public sealed class HistoryTests(Databases databases)
         // A hidden change is newer than what the editor saw. It is no reason to refuse, and it stays as it is.
         var back = await shop.Engine.RestoreVersionAsync(editor, products, key, seen.Entries[1].Id, seen.Entries[0].Id);
         Assert.Empty(back.Left);
-        var stored = await office.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().SingleAsync(product => product.Sku == sku, Stop);
+        var stored = await (await office.ShopAsync()).Products.AsNoTracking().SingleAsync(product => product.Sku == sku, Stop);
         Assert.Equal((5m, 7, 333.33m), (stored.Price, stored.Stock, stored.CostPrice));
 
         await SaveAsync(office, view, key, new { IsPublished = false });
@@ -250,7 +250,7 @@ public sealed class HistoryTests(Databases databases)
         Assert.Equal("Lamp", gone.Title);
         Assert.Equal(["Name", "Photo", "Price"], gone.Fields.Select(field => field.Name).Order());
         await shop.Engine.RestoreRemovedAsync(editor, products, gone.Id);
-        Assert.Equal(333.33m, (await office.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().SingleAsync(product => product.Sku == sku, Stop)).CostPrice);
+        Assert.Equal(333.33m, (await (await office.ShopAsync()).Products.AsNoTracking().SingleAsync(product => product.Sku == sku, Stop)).CostPrice);
     }
 
     [Theory, MemberData(nameof(Sources))]

@@ -18,7 +18,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Asks the sample shop questions. No test here needs a language model, except the last one, which is skipped without one.</summary>
 public sealed class QuestionTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -134,7 +134,7 @@ public sealed class QuestionTests(Databases databases)
         // The name is a column of the orders themselves.
         await AskAsync(session, question with { GroupBy = "Customer.Name" });
         var count = await AskAsync(session, new() { Resource = "customers", Show = AnswerKind.Number });
-        var local = await session.Services.GetRequiredService<ShopDb>().Customers.CountAsync(c => c.Country == "South Africa", Stop);
+        var local = await (await session.ShopAsync()).Customers.CountAsync(c => c.Country == "South Africa", Stop);
         Assert.Equal(local.ToString(System.Globalization.CultureInfo.InvariantCulture), ((NumberResult)count.Data).Value!.ToString());
     }
 

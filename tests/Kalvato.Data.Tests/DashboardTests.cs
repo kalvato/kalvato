@@ -47,7 +47,7 @@ public class DashboardTests(Databases databases)
         public override void Configure(DashboardBuilder d) => d.Chart<Order>("Wrong", w => w.By(o => o.Status).Heatmap());
     }
 
-    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private static readonly DateOnly To = DateOnly.FromDateTime(Databases.LastDay);
 
@@ -63,7 +63,7 @@ public class DashboardTests(Databases databases)
     {
         await using var session = await OpenAsync(source);
         var (from, end) = (Databases.LastDay.Date.AddDays(-29), Databases.LastDay.Date.AddDays(1));
-        var orders = session.Services.GetRequiredService<ShopDb>().Orders;
+        var orders = (await session.ShopAsync()).Orders;
         var expected = (await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from && o.PlacedAt < end).Select(o => o.Total).ToListAsync(TestContext.Current.CancellationToken)).Sum();
         var before = (await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from.AddDays(-30) && o.PlacedAt < from).Select(o => o.Total).ToListAsync(TestContext.Current.CancellationToken)).Sum();
 
@@ -282,7 +282,7 @@ public class DashboardTests(Databases databases)
 
         var menu = await session.Engine.MenuAsync(session.Context);
         var badge = Assert.Single(await session.Engine.BadgesAsync(session.Context));
-        var pending = await session.Services.GetRequiredService<ShopDb>().Orders.CountAsync(o => o.Status == OrderStatus.Pending, TestContext.Current.CancellationToken);
+        var pending = await (await session.ShopAsync()).Orders.CountAsync(o => o.Status == OrderStatus.Pending, TestContext.Current.CancellationToken);
 
         Assert.Equal(["Start", "Customers", "Orders", "Help"], menu.Select(item => item.Label));
         Assert.Equal("", menu[0].Name);

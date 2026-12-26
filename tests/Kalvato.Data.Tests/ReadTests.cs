@@ -8,7 +8,7 @@ namespace Kalvato.Data.Tests;
 
 public class ReadTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private Task<Session> OpenAsync(Source source, params string[] roles) =>
         Session.OpenAsync(databases, source, panel => panel.AddResource<Orders>().AddResource<Customers>().AddResource<Products>().AddResource<Categories>().AddResource<ClosedTags>(), roles);
@@ -49,7 +49,7 @@ public class ReadTests(Databases databases)
     public async Task Values_match_the_database(Source source)
     {
         await using var session = await OpenAsync(source, "Finance");
-        var expected = await session.Services.GetRequiredService<ShopDb>().Orders.Include(o => o.Customer).Include(o => o.Lines)
+        var expected = await (await session.ShopAsync()).Orders.Include(o => o.Customer).Include(o => o.Lines)
             .SingleAsync(o => o.Number == "SO-1150", TestContext.Current.CancellationToken);
 
         var row = Assert.Single((await session.ListAsync("orders", new() { Search = "SO-1150" })).Rows);
@@ -91,7 +91,7 @@ public class ReadTests(Databases databases)
     public async Task Filters_limit_the_list(Source source)
     {
         await using var session = await OpenAsync(source);
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         var customer = await db.Orders.Select(o => o.CustomerId).FirstAsync(TestContext.Current.CancellationToken);
         var from = Databases.LastDay.AddDays(-20).Date;
         (string Json, IQueryable<Order> Expected)[] cases =
@@ -118,7 +118,7 @@ public class ReadTests(Databases databases)
     public async Task Filter_on_many_to_many_works(Source source)
     {
         await using var session = await OpenAsync(source);
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         var tag = await db.Tags.SingleAsync(t => t.Name == "Sale", TestContext.Current.CancellationToken);
 
         var sale = await session.ListAsync("products", new() { Filters = Filters($$"""{"Tags":["{{tag.Id}}"]}""") });
@@ -137,7 +137,7 @@ public class ReadTests(Databases databases)
             """{"any":true,"items":[{"path":"Status","operator":0,"value":"Pending"},{"items":[{"path":"Total","operator":4,"value":400},{"path":"Customer.Name","operator":6,"value":"smith"}]}]}""",
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
-        var count = await session.Services.GetRequiredService<ShopDb>().Orders
+        var count = await (await session.ShopAsync()).Orders
             .CountAsync(o => o.Status == OrderStatus.Pending || (o.Total > 400 && o.Customer.Name.Contains("Smith")), TestContext.Current.CancellationToken);
 
         Assert.InRange(count, 1, 199);
@@ -161,7 +161,7 @@ public class ReadTests(Databases databases)
     public async Task Totals_cover_the_whole_list(Source source)
     {
         await using var session = await OpenAsync(source);
-        var orders = session.Services.GetRequiredService<ShopDb>().Orders.Where(o => o.Status == OrderStatus.Delivered);
+        var orders = (await session.ShopAsync()).Orders.Where(o => o.Status == OrderStatus.Delivered);
 
         var list = await session.ListAsync("orders", new() { PageSize = 5, Filters = Filters("""{"Status":"Delivered"}""") });
 
@@ -232,7 +232,7 @@ public class ReadTests(Databases databases)
     public async Task Linked_records_belong_to_the_parent(Source source)
     {
         await using var session = await OpenAsync(source);
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         var order = await db.Orders.Include(o => o.Lines).FirstAsync(o => o.Lines.Count > 2, TestContext.Current.CancellationToken);
         var product = await db.Products.Include(p => p.Tags).FirstAsync(p => p.Tags.Count > 1, TestContext.Current.CancellationToken);
 
@@ -272,7 +272,7 @@ public class ReadTests(Databases databases)
         Assert.Empty((await session.Engine.SearchAsync(session.Context, "  ")).Groups);
 
         // The scope of a resource hides records here too.
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         var foreign = await db.Customers.FirstAsync(c => c.Country == "Germany", TestContext.Current.CancellationToken);
         Assert.Contains((await session.Engine.SearchAsync(session.Context, foreign.Email)).Groups, group => group.Resource == "customers");
         Assert.DoesNotContain((await session.Engine.SearchAsync(session.As("Local"), foreign.Email)).Groups, group => group.Resource == "customers");
@@ -312,7 +312,7 @@ public class ReadTests(Databases databases)
     {
         await using var session = await OpenAsync(source);
         var orders = (await session.ViewAsync("orders")).Resource;
-        var db = session.Services.GetRequiredService<ShopDb>();
+        var db = await session.ShopAsync();
         var expected = (await db.Orders.Select(o => new { o.PlacedAt, o.Total }).ToListAsync(TestContext.Current.CancellationToken))
             .GroupBy(o => new DateOnly(o.PlacedAt.Year, o.PlacedAt.Month, 1)).ToDictionary(g => g.Key, g => (g.Count(), g.Sum(o => o.Total)));
 
