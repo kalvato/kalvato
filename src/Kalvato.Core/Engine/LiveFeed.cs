@@ -137,22 +137,14 @@ internal sealed class LiveFeed(Panel panel, PanelStore store)
             var database = StoreSession.Of(session, stop);
             if (_from < 0)
             {
-                _from = _next = Convert.ToInt64(await database.ScalarAsync("select coalesce(max(id), 0) from kalvato.history" + Hint(database)), System.Globalization.CultureInfo.InvariantCulture);
+                _from = _next = Convert.ToInt64(await database.ScalarAsync("select coalesce(max(id), 0) from kalvato.history" + database.Hint), System.Globalization.CultureInfo.InvariantCulture);
                 _moved = Stopwatch.GetTimestamp();
                 return [];
             }
 
             var moves = Stopwatch.GetElapsedTime(_moved) >= Overlap;
             var later = moves ? _next : _from;
-            var rows = await database.ListAsync(
-                $"""
-                select entity, parent_entity, panel, tenant, max(id) as last, count(*) as total, sum(case when id > @p1 then 1 else 0 end) as later
-                from kalvato.history{Hint(database)} where id > @p0 group by entity, parent_entity, panel, tenant
-                """,
-                row => (Entity: row.Text("entity"), Parent: row["parent_entity"] as string, Panel: row.Text("panel"), Tenant: row["tenant"] as string,
-                    Last: Number(row["last"]), Total: Number(row["total"]), Later: Number(row["later"])),
-                _from, later);
-
+            var rows = await database.MovesAsync(_from, later);
             var (changes, known) = (new List<LiveChange>(), new Dictionary<LiveChange, (long, long)>());
             foreach (var group in rows)
             {
@@ -181,11 +173,6 @@ internal sealed class LiveFeed(Panel panel, PanelStore store)
 
             return changes;
         }, stop);
-
-        /// <summary>A change that is still being saved must not hold up the reader. It is found later.</summary>
-        private static string Hint(StoreSession session) => session.Dialect == Dialect.SqlServer ? " with (readpast)" : "";
-
-        private static long Number(object? value) => Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>One open page.</summary>

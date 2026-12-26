@@ -1,0 +1,9 @@
+static class Kalvato.KalvatoMongoExtensions
+  static PanelBuilder AddMongoDB(PanelBuilder panel, Func<IServiceProvider, IMongoDatabase> database, Action<MongoOptions> configure = null)
+sealed class Kalvato.MongoOptions
+  ISet<string> Collections { get; }
+  MongoOptions Collection<T>(string collection)
+  MongoOptions Link(string collection, string field, string target, bool deletesTogether = False)
+  bool ReadOnly { get; set; }
+  int SampleSize { get; set; }
+  new()

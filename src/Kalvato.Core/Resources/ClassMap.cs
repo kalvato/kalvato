@@ -35,6 +35,13 @@ internal static class ClassMap
                 continue;
             }
 
+            // A document inside a document has a class of its own, but no table.
+            if (entity.FindNavigation(member.Name) is { IsOwned: true } part)
+            {
+                Apply(model, part.Target, memberType, done);
+                continue;
+            }
+
             var isList = memberType != typeof(string) && memberType.IsGenericType && typeof(System.Collections.IEnumerable).IsAssignableFrom(memberType);
             var target = isList ? memberType.GetGenericArguments()[0] : memberType;
             if (!target.IsClass || target == typeof(string) || FindTable(model, target) is not { } targetEntity)

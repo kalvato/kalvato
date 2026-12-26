@@ -15,7 +15,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Customers stand for tenants here: their orders are their own, and the products belong to everybody.</summary>
 public class TenantTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = Server.Sources();
+    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 

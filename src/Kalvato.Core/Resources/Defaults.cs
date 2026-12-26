@@ -249,7 +249,7 @@ internal static class Defaults
             var column = Column(resource, DataPath.Resolve(entity, path));
             var property = column.Path!.Property!;
             column.IsSortable = !IsJson(property);
-            column.IsSearchable = property.Type == typeof(string) && property.EnumValues is null && !IsJson(property) && column.Path.Navigations.Count == 0;
+            column.IsSearchable = property.Type == typeof(string) && property.EnumValues is null && !IsJson(property) && property.ColumnType != "objectId" && column.Path.Navigations.Count == 0;
             column.IsHidden = table.Columns.Count(c => !c.IsHidden) >= 7 || (property.IsKey && path != resource.TitlePath) || IsLongText(property) || IsJson(property);
             table.Columns.Add(column);
         }

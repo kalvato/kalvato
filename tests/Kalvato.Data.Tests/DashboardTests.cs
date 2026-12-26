@@ -47,7 +47,7 @@ public class DashboardTests(Databases databases)
         public override void Configure(DashboardBuilder d) => d.Chart<Order>("Wrong", w => w.By(o => o.Status).Heatmap());
     }
 
-    public static readonly TheoryData<Source> Sources = Server.Sources();
+    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
 
     private static readonly DateOnly To = DateOnly.FromDateTime(Databases.LastDay);
 

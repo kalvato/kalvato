@@ -508,12 +508,12 @@ public sealed class Panel
 
         throw new KalvatoConfigurationException(
             $"No table was found for {resource.GetType().Name}. " +
-            (models.Count == 0 ? "The panel has no database. Call AddEntityFramework or AddSql." : $"Check that {resource.EntityType.Name} is in your DbContext, or override SourceTable."));
+            (models.Count == 0 ? "The panel has no database. Call AddEntityFramework, AddSql or AddMongoDB." : $"Check that {resource.EntityType.Name} is in your DbContext, or override SourceTable."));
     }
 
     /// <summary>Finds the table of a class.</summary>
     internal static EntityModel? FindEntity(IDataProvider provider, DataModel model, Type type) =>
-        model.Find(type) ?? (provider is IQuerySource ? ClassMap.FindTable(model, type) : null);
+        model.Find(type) ?? (provider is IQuerySource or IPlainSource ? ClassMap.FindTable(model, type) : null);
 
     internal static EntityModel? FindTable(DataModel model, string text)
     {

@@ -343,6 +343,12 @@ public sealed class WriteTests(Databases databases)
                 await using var command = change.Connection.CreateCommand();
                 command.Transaction = change.Transaction;
                 command.CommandText = $"UPDATE orders SET total = (SELECT COALESCE(SUM(quantity * unit_price), 0) FROM order_lines WHERE order_id = {change.Key}) WHERE id = {change.Key}";
+                if (change.Connection is Oracle.ManagedDataAccess.Client.OracleConnection)
+                {
+                    // Names in small letters need quotes there.
+                    command.CommandText = System.Text.RegularExpressions.Regex.Replace(command.CommandText, "\\b[a-z_]+\\b", "\"$0\"");
+                }
+
                 await command.ExecuteNonQueryAsync();
                 if (change.Get(o => o.Number)!.StartsWith("FAIL", StringComparison.Ordinal))
                 {

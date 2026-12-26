@@ -30,6 +30,7 @@ public enum Source
     OracleSql,
     SqliteEf,
     SqliteSql,
+    Mongo,
 }
 
 /// <summary>What the tests need to know about one database.</summary>
@@ -64,8 +65,12 @@ public sealed record Server(string? Variable, Func<string, DbConnection> Connect
 
     public static readonly Server Sqlite = new(null, text => new SqliteConnection(text), (options, text) => options.UseSqlite(text));
 
+    /// <summary>The shop is filled with EF Core on SQLite, and its records are then copied to MongoDB. A test can so compare both.</summary>
+    public static readonly Server Mongo = new("KALVATO_TEST_MONGO", Sqlite.Connect, Sqlite.Use);
+
     public static Server Of(Source source) => source switch
     {
+        Source.Mongo => Mongo,
         Source.PostgresEf or Source.PostgresSql => Postgres,
         Source.SqlServerEf or Source.SqlServerSql => SqlServer,
         Source.MySqlEf or Source.MySqlSql => MySql,
@@ -74,7 +79,10 @@ public sealed record Server(string? Variable, Func<string, DbConnection> Connect
     };
 
     /// <summary>The sources to test, those with EF Core only or all of them.</summary>
-    public static TheoryData<Source> Sources(bool onlyEf = false) => [.. Enum.GetValues<Source>().Where(source => !onlyEf || IsEf(source))];
+    /// <param name="onlyEf">True for EF Core only.</param>
+    /// <param name="onlyReads">True when the tests change nothing, so that they also hold for the copy in MongoDB.</param>
+    public static TheoryData<Source> Sources(bool onlyEf = false, bool onlyReads = false) =>
+        [.. Enum.GetValues<Source>().Where(source => (!onlyEf || IsEf(source)) && (source != Source.Mongo || onlyReads || Environment.GetEnvironmentVariable("KALVATO_TEST_TRY") is { Length: > 0 }))];
 
     public static bool IsEf(Source source) => source.ToString().EndsWith("Ef", StringComparison.Ordinal);
 
@@ -82,6 +90,11 @@ public sealed record Server(string? Variable, Func<string, DbConnection> Connect
     public string? Database(string? name = null)
     {
         name ??= Name;
+        if (this == Mongo)
+        {
+            return Environment.GetEnvironmentVariable(Variable!) is { Length: > 0 } ? $"Data Source={Path.Combine(Path.GetTempPath(), name + "_mongo.db")}" : null;
+        }
+
         return this == Oracle ? OracleUser(name) : Variable is null ? $"Data Source={Path.Combine(Path.GetTempPath(), name + ".db")}"
             : Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } text ? new DbConnectionStringBuilder { ConnectionString = text, ["Database"] = name }.ConnectionString
             : null;
@@ -196,6 +209,10 @@ public sealed class Databases : IAsyncLifetime
             await server.DropAsync(db);
             await server.CreateAsync(db);
             await SampleData.FillAsync(db, 200, LastDay);
+            if (server == Server.Mongo)
+            {
+                await MongoShop.FillAsync(db);
+            }
         }
     }
 
@@ -216,7 +233,7 @@ public sealed class Databases : IAsyncLifetime
     {
         if (!_services.TryGetValue(Server.Of(source), out var services))
         {
-            Assert.SkipWhen(Environment.GetEnvironmentVariable("KALVATO_TEST_REQUIRE_ALL") is null || Server.Of(source) == Server.Oracle, $"No connection string for {source}.");
+            Assert.SkipWhen(Environment.GetEnvironmentVariable("KALVATO_TEST_REQUIRE_ALL") is null || Server.Of(source) == Server.Oracle || source == Source.Mongo, $"No connection string for {source}.");
             Assert.Fail($"No connection string for {source}.");
         }
 
@@ -229,7 +246,9 @@ public sealed class Databases : IAsyncLifetime
         return scope.ServiceProvider.GetRequiredService<DbConnection>().ConnectionString;
     }
 
-    public static PanelBuilder Connect(PanelBuilder panel, Source source) => Server.IsEf(source)
+    public static PanelBuilder Connect(PanelBuilder panel, Source source) => source == Source.Mongo
+        ? panel.AddMongoDB(_ => MongoShop.Database, options => options.Link("order_lines", "order_id", "orders", deletesTogether: true).Link("supplier_contacts", "supplier_id", "suppliers", deletesTogether: true))
+        : Server.IsEf(source)
         ? panel.AddEntityFramework<ShopDb>()
         : panel.AddSql(services => Server.Of(source).Connect(services.GetRequiredService<DbConnection>().ConnectionString));
 
@@ -265,6 +284,16 @@ public sealed class Session : IAsyncDisposable
         configure(options);
         var panel = await Panel.BuildAsync(options, scope.ServiceProvider, TestContext.Current.CancellationToken);
         return new(scope, new PanelEngine(panel), CreateContext(scope.ServiceProvider, roles));
+    }
+
+    /// <summary>Opens a panel on a database that has nothing to do with the shop.</summary>
+    public static async Task<Session> OpenPlainAsync(Action<PanelBuilder> configure)
+    {
+        var scope = new ServiceCollection().AddLogging().BuildServiceProvider().CreateAsyncScope();
+        var options = new PanelBuilder("plain");
+        configure(options);
+        var panel = await Panel.BuildAsync(options, scope.ServiceProvider, TestContext.Current.CancellationToken);
+        return new(scope, new PanelEngine(panel), CreateContext(scope.ServiceProvider, []));
     }
 
     /// <summary>The same panel for another user.</summary>

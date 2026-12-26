@@ -8,7 +8,7 @@ namespace Kalvato.Data.Tests;
 
 public class ReadTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = Server.Sources();
+    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
 
     private Task<Session> OpenAsync(Source source, params string[] roles) =>
         Session.OpenAsync(databases, source, panel => panel.AddResource<Orders>().AddResource<Customers>().AddResource<Products>().AddResource<Categories>().AddResource<ClosedTags>(), roles);

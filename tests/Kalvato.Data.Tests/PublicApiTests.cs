@@ -33,6 +33,7 @@ public sealed class PublicApiTests
     [InlineData("Kalvato.Sql")]
     [InlineData("Kalvato.Identity")]
     [InlineData("Kalvato.Mcp")]
+    [InlineData("Kalvato.MongoDB")]
     [InlineData("Kalvato.Ask")]
     [InlineData("Kalvato.Testing")]
     public async Task Public_types_and_members_are_the_known_ones(string name)

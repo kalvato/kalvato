@@ -197,6 +197,9 @@ public sealed record NavigationModel
     /// <summary>True when this side holds the foreign key.</summary>
     public bool HoldsForeignKey { get; init; }
 
+    /// <summary>The place of the foreign key in a document of MongoDB.</summary>
+    internal string? LocalColumn { get; init; }
+
     /// <summary>True when the link must have a value.</summary>
     public bool IsRequired { get; init; }
 

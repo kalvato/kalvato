@@ -12,6 +12,7 @@
     <InternalsVisibleTo Include="Kalvato.AspNetCore" />
     <InternalsVisibleTo Include="Kalvato.EntityFrameworkCore" />
     <InternalsVisibleTo Include="Kalvato.Sql" />
+    <InternalsVisibleTo Include="Kalvato.MongoDB" />
     <InternalsVisibleTo Include="Kalvato.Identity" />
     <InternalsVisibleTo Include="Kalvato.Ask" />
     <InternalsVisibleTo Include="Kalvato.Mcp" />

@@ -8,7 +8,7 @@ namespace Kalvato.Data.Tests;
 
 public sealed class AccessTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = Server.Sources();
+    public static readonly TheoryData<Source> Sources = Server.Sources(onlyReads: true);
 
     [Theory, MemberData(nameof(Sources))]
     public async Task Second_line_of_a_column_follows_the_same_rules(Source source)

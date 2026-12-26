@@ -264,11 +264,33 @@ internal sealed class PanelStore(PanelBuilder options)
 
         try
         {
-            await provider.RunAsync(services, true, async session =>
+            // Most of the time there is nothing to do, and that needs no transaction.
+            var isWhole = false;
+            var isReady = await provider.RunAsync(services, false, async session =>
             {
-                await StoreSession.Of(session, cancellationToken).PrepareAsync(UpgradeAsync);
-                return true;
+                var store = StoreSession.Of(session, cancellationToken);
+                if (await store.PrepareAsync(options.Storage.CreateTables) || await VersionAsync(store) >= StoreTables.Steps.Count)
+                {
+                    return true;
+                }
+
+                if (!options.Storage.CreateTables)
+                {
+                    throw new KalvatoConfigurationException("The tables of Kalvato are missing or too old. Run the script from StorageOptions.GetScript, or set Storage.CreateTables to true.");
+                }
+
+                // CockroachDB speaks the language of PostgreSQL, but it cannot create tables inside a transaction.
+                isWhole = store.Dialect.KeepsTablesInTransaction && (store.Dialect != Dialect.PostgreSql || (await store.ScalarAsync("select version()"))?.ToString()?.Contains("CockroachDB", StringComparison.Ordinal) != true);
+                return false;
             }, cancellationToken);
+            if (!isReady)
+            {
+                await provider.RunAsync(services, isWhole, async session =>
+                {
+                    await UpgradeAsync(StoreSession.Of(session, cancellationToken), isWhole);
+                    return true;
+                }, cancellationToken);
+            }
         }
         catch (Exception error) when (cancellationToken.IsCancellationRequested && error is not OperationCanceledException)
         {
@@ -287,19 +309,10 @@ internal sealed class PanelStore(PanelBuilder options)
         _ready[provider] = true;
     }
 
-    private async Task UpgradeAsync(StoreSession session)
+    /// <param name="session">The connection.</param>
+    /// <param name="isWhole">True when a transaction keeps all steps together.</param>
+    private static async Task UpgradeAsync(StoreSession session, bool isWhole)
     {
-        var current = await VersionAsync(session);
-        if (current >= StoreTables.Steps.Count)
-        {
-            return;
-        }
-
-        if (!options.Storage.CreateTables)
-        {
-            throw new KalvatoConfigurationException("The tables of Kalvato are missing or too old. Run the script from StorageOptions.GetScript, or set Storage.CreateTables to true.");
-        }
-
         // Two servers can start at the same time.
         if (session.Dialect.StoreLock is { } wait)
         {
@@ -309,7 +322,7 @@ internal sealed class PanelStore(PanelBuilder options)
         for (var step = await VersionAsync(session); step < StoreTables.Steps.Count; step++)
         {
             var script = StoreTables.Write(StoreTables.Steps[step], session.Dialect);
-            if (session.Dialect.KeepsTablesInTransaction)
+            if (isWhole)
             {
                 await session.ExecuteAsync(script);
                 await session.ExecuteAsync("insert into kalvato.version (number) values (@p0)", step + 1);
@@ -342,17 +355,28 @@ internal sealed class PanelStore(PanelBuilder options)
 /// A connection for the tables of Kalvato. Statements name them kalvato.history and so on.
 /// Databases without schemas get kalvato_history instead.
 /// </summary>
-internal class StoreSession(DbConnection connection, DbTransaction? transaction, CancellationToken cancellationToken)
+internal class StoreSession
 {
-    public Dialect Dialect { get; } = Dialect.For(connection);
+    private readonly DbConnection _connection = null!;
+    private readonly DbTransaction? _transaction;
+    private readonly CancellationToken _cancellationToken;
+
+    public StoreSession(DbConnection connection, DbTransaction? transaction, CancellationToken cancellationToken)
+        : this(Dialect.For(connection)) => (_connection, _transaction, _cancellationToken) = (connection, transaction, cancellationToken);
+
+    /// <summary>For a database without SQL, which overrides everything that runs a statement.</summary>
+    /// <param name="dialect">The kind of SQL in which it wants to get the statements.</param>
+    protected StoreSession(Dialect dialect) => Dialect = dialect;
+
+    public Dialect Dialect { get; }
 
     /// <summary>Opens the tables of Kalvato on the connection that a session uses.</summary>
     public static StoreSession Of(IDataSession session, CancellationToken cancellationToken) =>
         session is IStoreSource source ? source.OpenStore(cancellationToken) : new StoreSession(session.Connection, session.Transaction, cancellationToken);
 
-    /// <summary>Makes sure that the tables exist.</summary>
-    /// <param name="upgrade">Creates them with SQL.</param>
-    public virtual Task PrepareAsync(Func<StoreSession, Task> upgrade) => upgrade(this);
+    /// <summary>Prepares a database that needs no tables. Returns false when it needs them.</summary>
+    /// <param name="canCreate">False when the app may not change how the database is built.</param>
+    public virtual Task<bool> PrepareAsync(bool canCreate) => Task.FromResult(false);
 
     /// <summary>The value true, as a statement writes it.</summary>
     public string True => Dialect.True;
@@ -362,8 +386,8 @@ internal class StoreSession(DbConnection connection, DbTransaction? transaction,
         var rows = 0;
         foreach (var statement in Dialect.TakesMany ? [sql] : sql.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            await using var command = Dialect.StoreCommand(connection, transaction, statement, values);
-            rows = await command.ExecuteNonQueryAsync(cancellationToken);
+            await using var command = Dialect.StoreCommand(_connection, _transaction, statement, values);
+            rows = await command.ExecuteNonQueryAsync(_cancellationToken);
         }
 
         return rows;
@@ -383,8 +407,8 @@ internal class StoreSession(DbConnection connection, DbTransaction? transaction,
 
     public virtual async Task<object?> ScalarAsync(string sql, params object?[] values)
     {
-        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
-        return await command.ExecuteScalarAsync(cancellationToken) is { } value and not DBNull ? value : null;
+        await using var command = Dialect.StoreCommand(_connection, _transaction, sql, values);
+        return await command.ExecuteScalarAsync(_cancellationToken) is { } value and not DBNull ? value : null;
     }
 
     /// <summary>Adds a row to a table that counts its own ids, and returns the id.</summary>
@@ -399,16 +423,16 @@ internal class StoreSession(DbConnection connection, DbTransaction? transaction,
             return Convert.ToInt64(await ScalarAsync(sql, values), CultureInfo.InvariantCulture);
         }
 
-        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
-        return (long)(await Dialect.InsertAsync(command, [typeof(long)], cancellationToken))[0]!;
+        await using var command = Dialect.StoreCommand(_connection, _transaction, sql, values);
+        return (long)(await Dialect.InsertAsync(command, [typeof(long)], _cancellationToken))[0]!;
     }
 
     public virtual async Task<List<T>> ListAsync<T>(string sql, Func<StoreRow, T> read, params object?[] values)
     {
-        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await using var command = Dialect.StoreCommand(_connection, _transaction, sql, values);
+        await using var reader = await command.ExecuteReaderAsync(_cancellationToken);
         var rows = new List<T>();
-        while (await reader.ReadAsync(cancellationToken))
+        while (await reader.ReadAsync(_cancellationToken))
         {
             rows.Add(read(new StoreRow(name => reader[name])));
         }
@@ -416,9 +440,28 @@ internal class StoreSession(DbConnection connection, DbTransaction? transaction,
         return rows;
     }
 
+    /// <summary>Counts the new entries of the history, in groups that belong to the same pages.</summary>
+    /// <param name="from">Only entries after this one count.</param>
+    /// <param name="later">Entries after this one are also counted on their own.</param>
+    public virtual Task<List<HistoryMove>> MovesAsync(long from, long later) => ListAsync(
+        $"""
+        select entity, parent_entity, panel, tenant, max(id) as last, count(*) as total, sum(case when id > @p1 then 1 else 0 end) as later
+        from kalvato.history{Hint} where id > @p0 group by entity, parent_entity, panel, tenant
+        """,
+        row => new HistoryMove(row.Text("entity"), row["parent_entity"] as string, row.Text("panel"), row["tenant"] as string, Count(row["last"]), Count(row["total"]), Count(row["later"])),
+        from, later);
+
+    /// <summary>A change that is still being saved must not hold up the reader. It is found later.</summary>
+    public string Hint => Dialect == Dialect.SqlServer ? " with (readpast)" : "";
+
+    private static long Count(object? value) => Convert.ToInt64(value, CultureInfo.InvariantCulture);
+
     /// <summary>Limits a statement to some rows.</summary>
     public string Page(int take) => Dialect.Page(" ", take.ToString(CultureInfo.InvariantCulture), null);
 }
+
+/// <summary>New entries of the history that belong to the same pages.</summary>
+internal sealed record HistoryMove(string Entity, string? Parent, string Panel, string? Tenant, long Last, long Total, long Later);
 
 /// <summary>A session of a database without SQL, which keeps the data of Kalvato in its own way.</summary>
 internal interface IStoreSource

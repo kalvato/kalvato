@@ -145,6 +145,9 @@ public enum AggregateFunction
     Max,
 }
 
+/// <summary>A provider that finds its tables by name, because it knows no classes.</summary>
+internal interface IPlainSource;
+
 /// <summary>A provider that can read a custom SELECT statement.</summary>
 public interface IQuerySource
 {

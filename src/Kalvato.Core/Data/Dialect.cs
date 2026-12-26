@@ -337,9 +337,7 @@ internal abstract partial class Dialect
 
         public override string StoreExists => "select to_regclass('kalvato.version')::text";
 
-        // CockroachDB speaks the same language, but would otherwise end the transaction before it creates a table.
-        public override string StoreLock =>
-            "select pg_advisory_xact_lock(7215309441); select case when version() like '%CockroachDB%' then set_config('autocommit_before_ddl', 'off', true) end";
+        public override string StoreLock => "select pg_advisory_xact_lock(7215309441)";
 
         public override string? StoreType(string kind, string length, string key) => kind switch
         {

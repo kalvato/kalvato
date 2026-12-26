@@ -63,7 +63,7 @@ internal static partial class Catalog
             var own = indexes.Where(index => index.Key.Schema == table.Key.Schema && index.Key.Table == table.Key.Table).ToList();
             var primary = own.Find(index => index.First().IsPrimary)?.OrderBy(row => row.Position).Select(row => row.Column).ToList() ?? [];
             var properties = Properties(table, own, primary, enums, kind);
-            var name = Names.Pascal(Names.Singular(table.Key.Table));
+            var name = Names.Pascal(Names.Singular(Lower(table.Key.Table)));
             if (!names.Add(name))
             {
                 names.Add(name = Names.Pascal(table.Key.Schema) + name);
@@ -95,6 +95,9 @@ internal static partial class Catalog
         var joinTables = joins.Select(join => join.Table).ToHashSet();
         return new DataModel { Entities = [.. entities.Where(pair => !joinTables.Contains(pair.Key)).Select(pair => pair.Value).OrderBy(entity => entity.Name, StringComparer.Ordinal)] };
     }
+
+    /// <summary>Oracle writes names in capitals unless they are quoted.</summary>
+    private static string Lower(string name) => name.Any(char.IsLower) ? name : name.ToLowerInvariant();
 
     /// <summary>Finds the .NET type for a database type.</summary>
     public static (Type Type, bool AsText) MapType(string type, DatabaseKind kind) => (kind switch

@@ -64,7 +64,19 @@ jobs:
           - name: YugabyteDB
             run: -p 5433:5433 yugabytedb/yugabyte:2025.2.9.1-b3 bin/yugabyted start --background=false
             postgres: Host=127.0.0.1;Port=5433;Username=yugabyte
+          - name: MongoDB 8
+            run: -p 27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+            ready: mongosh --quiet --eval 'try { rs.status().ok } catch { rs.initiate({ _id:"rs0", members:[{ _id:0, host:"127.0.0.1:27017" }] }).ok }'
+            mongo: mongodb://127.0.0.1:27017/?replicaSet=rs0
+            old: true
+          - name: MongoDB 6 without transactions
+            run: -p 27017:27017 mongo:6
+            ready: mongosh --quiet --eval 1
+            mongo: mongodb://127.0.0.1:27017
     env:
+      KALVATO_TEST_MONGO: ${{ matrix.mongo }}
+      # Also runs the tests that write on the copy in MongoDB.
+      KALVATO_TEST_TRY: ${{ matrix.mongo && 1 }}
       KALVATO_TEST_MYSQL: ${{ matrix.mysql }}
       KALVATO_TEST_ORACLE: ${{ matrix.oracle }}
       KALVATO_TEST_POSTGRES: ${{ matrix.postgres }}

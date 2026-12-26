@@ -282,7 +282,9 @@ public sealed class HistoryTests(Databases databases)
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.PrepareAsync(provider, services, request.Token));
         await store.PrepareAsync(provider, services, Stop);
-        Assert.Equal(2, provider.Runs);
+
+        // The second request looks at the tables, and then creates them.
+        Assert.Equal(3, provider.Runs);
 
         // A real problem is remembered, so that not every request waits for it.
         var broken = new PanelStore(new PanelBuilder("test"));
