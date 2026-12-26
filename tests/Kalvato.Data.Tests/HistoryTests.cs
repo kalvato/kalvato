@@ -201,6 +201,113 @@ public sealed class HistoryTests(Databases databases)
     }
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task Another_panel_only_tells_what_its_own_pages_show(Source source)
+    {
+        await using var office = await Session.OpenPanelAsync(databases, source, "office", panel => panel.AddResource<AllOfProduct>());
+        await using var shop = await Session.OpenPanelAsync(databases, source, "shop", panel => panel.AddResource<PublicProduct>());
+        var view = await office.ViewAsync("products");
+        var sku = Unique()[..12];
+        var key = await SaveAsync(office, view, null, new { Name = "Lamp", Sku = sku, Price = "5", CostPrice = "111.11", Stock = 7, Category = "3", Photo = "photos/lamp.png", IsPublished = true });
+        await SaveAsync(office, view, key, new { CostPrice = "222.22" });
+        await SaveAsync(office, view, key, new { Price = "6", Stock = 8 });
+        await SaveAsync(office, view, key, new { CostPrice = "333.33" });
+
+        // The office sees everything, under its own name for the record.
+        var all = await office.Engine.HistoryAsync(office.Context, view, key);
+        Assert.Equal((4, sku), (all.Entries.Count, all.Entries[0].Title));
+        Assert.Equal(("222.22", "333.33"), Sides(all.Entries[0], "CostPrice"));
+
+        // Whoever only reads the shop sees the values of its table and its view.
+        var products = await shop.ViewAsync("products");
+        var read = await shop.Engine.HistoryAsync(shop.Context, products, key);
+        var listed = (await shop.Engine.ListHistoryAsync(shop.Context, products, new())).Entries.Where(entry => entry.Key == key).ToList();
+        Assert.Equal<string[]>([["Price"], ["Name", "Photo", "Price"]], read.Entries.Select(entry => entry.Fields.Select(field => field.Name).Order().ToArray()));
+        Assert.Equal(JsonSerializer.Serialize(read.Entries.Select(entry => entry.Fields)), JsonSerializer.Serialize(listed.Select(entry => entry.Fields)));
+        Assert.All(read.Entries.Concat(listed), entry => Assert.Equal("Lamp", entry.Title));
+
+        // Whoever may change the record also sees what is on the form, as long as that form opens.
+        var editor = shop.As("Editor");
+        var seen = await shop.Engine.HistoryAsync(editor, products, key);
+        Assert.Equal(["Price", "Stock"], seen.Entries[0].Fields.Select(field => field.Name).Order());
+        Assert.DoesNotContain("CostPrice", JsonSerializer.Serialize(seen));
+        Assert.DoesNotContain(sku, JsonSerializer.Serialize(seen));
+        Assert.Equal([false, true], seen.Entries.Select(entry => entry.CanRestore));
+
+        // A hidden change is newer than what the editor saw. It is no reason to refuse, and it stays as it is.
+        var back = await shop.Engine.RestoreVersionAsync(editor, products, key, seen.Entries[1].Id, seen.Entries[0].Id);
+        Assert.Empty(back.Left);
+        var stored = await office.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().SingleAsync(product => product.Sku == sku, Stop);
+        Assert.Equal((5m, 7, 333.33m), (stored.Price, stored.Stock, stored.CostPrice));
+
+        await SaveAsync(office, view, key, new { IsPublished = false });
+        Assert.DoesNotContain("Stock", JsonSerializer.Serialize(await shop.Engine.HistoryAsync(editor, products, key)));
+        Assert.DoesNotContain((await shop.Engine.ListHistoryAsync(editor, products, new())).Entries.Where(entry => entry.Key == key), entry => entry.Fields.Any(field => field.Name == "Stock"));
+
+        // A removed record keeps the same silence, and still comes back whole.
+        await office.Engine.ChangeAsync(office.Context, view, Ability.Delete, new() { Keys = [key] });
+        var gone = (await shop.Engine.ListHistoryAsync(editor, products, new(Kind: HistoryKind.Removed))).Entries.First(entry => entry.Key == key);
+        Assert.Equal("Lamp", gone.Title);
+        Assert.Equal(["Name", "Photo", "Price"], gone.Fields.Select(field => field.Name).Order());
+        await shop.Engine.RestoreRemovedAsync(editor, products, gone.Id);
+        Assert.Equal(333.33m, (await office.Services.GetRequiredService<ShopDb>().Products.AsNoTracking().SingleAsync(product => product.Sku == sku, Stop)).CostPrice);
+    }
+
+    [Theory, MemberData(nameof(Sources))]
+    public async Task A_file_opens_from_every_page_that_shows_it(Source source)
+    {
+        await using var office = await Session.OpenPanelAsync(databases, source, "office", panel => panel.AddResource<AllOfProduct>());
+        await using var shop = await Session.OpenPanelAsync(databases, source, "shop", panel => panel.AddResource<PublicProduct>());
+        await using var form = await Session.OpenPanelAsync(databases, source, "form", panel => panel.AddResource<UploadedProduct>());
+        var key = await SaveAsync(office, await office.ViewAsync("products"), null, new { Name = "Lamp", Sku = Unique()[..12], Price = "5", Stock = 1, Category = "3", Photo = "photos/lamp.png" });
+
+        // The form of the shop has no field for the photo, but its view shows it.
+        Assert.Equal("photos/lamp.png", await shop.Engine.FileAsync(shop.Context, await shop.ViewAsync("products"), key, "Photo"));
+        await FailAsync(async () => await shop.Engine.FileAsync(shop.Context, await shop.ViewAsync("products"), key, "Sku"));
+        await FailAsync(async () => await shop.Engine.FileAsync(shop.Context, await shop.ViewAsync("products"), key, "Name"));
+
+        // Here only the form shows it, so the file is for whoever can open that form.
+        var editor = form.As("Editor");
+        Assert.Equal("photos/lamp.png", await form.Engine.FileAsync(editor, await form.ViewAsync("products"), key, "Photo"));
+        await FailAsync(async () => await form.Engine.FileAsync(form.Context, await form.ViewAsync("products"), key, "Photo"));
+    }
+
+    [Fact]
+    public async Task A_cancelled_first_request_does_not_close_the_tables()
+    {
+        var store = new PanelStore(new PanelBuilder("test"));
+        using var request = new CancellationTokenSource();
+        var provider = new BusyProvider(request);
+        await using var services = new ServiceCollection().BuildServiceProvider();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.PrepareAsync(provider, services, request.Token));
+        await store.PrepareAsync(provider, services, Stop);
+        Assert.Equal(2, provider.Runs);
+
+        // A real problem is remembered, so that not every request waits for it.
+        var broken = new PanelStore(new PanelBuilder("test"));
+        var closed = new BusyProvider(null);
+        await Assert.ThrowsAsync<KalvatoConfigurationException>(() => broken.PrepareAsync(closed, services, Stop));
+        await Assert.ThrowsAsync<KalvatoConfigurationException>(() => broken.PrepareAsync(closed, services, Stop));
+        Assert.Equal(1, closed.Runs);
+    }
+
+    /// <summary>A database that fails the first time, the way SQL Server reports a cancelled statement.</summary>
+    private sealed class BusyProvider(CancellationTokenSource? request) : IDataProvider
+    {
+        public int Runs { get; private set; }
+
+        public Task<DataModel> GetModelAsync(IServiceProvider services, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<T> RunAsync<T>(IServiceProvider services, bool transaction, Func<IDataSession, Task<T>> work, CancellationToken cancellationToken)
+        {
+            request?.Cancel();
+            return ++Runs == 1 ? throw new StatementException() : Task.FromResult(default(T)!);
+        }
+
+        private sealed class StatementException() : System.Data.Common.DbException("Operation cancelled by user.");
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task A_change_that_fails_leaves_no_trace_and_hidden_values_are_not_kept(Source source)
     {
         await using var session = await OpenAsync(source);
@@ -368,6 +475,41 @@ public sealed class HistoryTests(Databases databases)
             r.Title(o => o.Number);
             r.Form(f => f.Field(o => o.Number).Field(o => o.Customer).Field(o => o.PlacedAt).Field(o => o.Total)
                 .Repeater(o => o.Lines, line => line.Field(l => l.Product).Field(l => l.Quantity).Field(l => l.UnitPrice)));
+        }
+    }
+
+    private sealed class AllOfProduct : Resource<Product>
+    {
+        public override string? Name => "products";
+
+        public override void Configure(ResourceBuilder<Product> r) => r.Title(p => p.Sku);
+    }
+
+    private sealed class PublicProduct : Resource<Product>
+    {
+        public override string? Name => "products";
+
+        public override void Configure(ResourceBuilder<Product> r)
+        {
+            r.Title(p => p.Name);
+            r.Policy(Ability.Update, "Editor");
+            r.AllowWhen(Ability.Update, _ => p => p.IsPublished);
+            r.Table(t => t.Column(p => p.Name).Column(p => p.Price));
+            r.View(v => v.Entry(p => p.Name).Entry(p => p.Photo, e => e.Image()));
+            r.Form(f => f.Field(p => p.Name).Field(p => p.Stock));
+        }
+    }
+
+    private sealed class UploadedProduct : Resource<Product>
+    {
+        public override string? Name => "products";
+
+        public override void Configure(ResourceBuilder<Product> r)
+        {
+            r.Policy(Ability.Update, "Editor");
+            r.Table(t => t.Column(p => p.Name));
+            r.View(v => v.Entry(p => p.Name));
+            r.Form(f => f.Field(p => p.Name).Field(p => p.Photo).Image());
         }
     }
 

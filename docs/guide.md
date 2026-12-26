@@ -117,6 +117,8 @@ r.NoHistory();                              // records nothing for this resource
 panel.Storage.KeepHistory = TimeSpan.FromDays(365);
 ```
 
+The history of a record tells only what its resource shows: the values of the table and the view, and those of the form for whoever can open it. Two panels can use one table, so a customer never reads about a value that only your own panel shows. A form field with `VisibleWhen` counts once the table or the view shows it too. Restoring an earlier version leaves the other values as they are. The name of whoever made a change is always there. Close the history with `r.Allow(Ability.History, _ => false)` where that is too much.
+
 Passwords, tokens and files inside a table are never stored in the history. To also record what your own code saves with EF Core, add one call:
 
 ```csharp

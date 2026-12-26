@@ -34,6 +34,9 @@ internal sealed class HistoryRow
 
     public Guid ChangeId { get; init; }
 
+    /// <summary>The panel that recorded it. Another panel can name its records differently.</summary>
+    public string? Panel { get; init; }
+
     public string? Tenant { get; init; }
 
     public required string Entity { get; init; }
@@ -63,6 +66,7 @@ internal sealed class HistoryRow
     {
         Id = Convert.ToInt64(row["id"], CultureInfo.InvariantCulture),
         ChangeId = (Guid)row["change_id"]!,
+        Panel = row["panel"] as string,
         Tenant = row["tenant"] as string,
         Entity = row.Text("entity"),
         Key = row.Text("record_key"),

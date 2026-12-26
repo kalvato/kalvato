@@ -283,6 +283,11 @@ internal sealed class PanelStore(PanelBuilder options)
                 return true;
             }, cancellationToken);
         }
+        catch (Exception error) when (cancellationToken.IsCancellationRequested && error is not OperationCanceledException)
+        {
+            // SQL Server reports a cancelled statement as an error of its own. Nothing is wrong with the database, so the next request tries again.
+            throw new OperationCanceledException("The request was cancelled while Kalvato prepared its tables.", error, cancellationToken);
+        }
         catch (Exception error) when (error is DbException or KalvatoException or KalvatoConfigurationException)
         {
             var problem = error as KalvatoConfigurationException ?? new KalvatoConfigurationException(

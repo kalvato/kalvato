@@ -248,16 +248,24 @@ public sealed partial class PanelEngine
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(view);
         var resource = view.Resource;
-        if (resource.Form.Find(field) is not { HoldsFiles: true, Path: { } path } found || !await CanSeeAsync(context, resource.Entity, path))
+        var isSetting = Panel.Settings.Contains(resource);
+        var upload = resource.Form.Find(field) is { HoldsFiles: true, Path: not null } found ? found : null;
+
+        // A page can show a file that its own form does not upload, for example when another panel does that.
+        var column = resource.Entries.Concat(resource.Table.Columns).FirstOrDefault(column => column.Path is not null && column.Name.Equals(field, StringComparison.OrdinalIgnoreCase)
+            && (upload is not null || column.Kind is DisplayKind.File or DisplayKind.Image or DisplayKind.Avatar or DisplayKind.Files or DisplayKind.Images));
+        if ((upload?.Path ?? column?.Path) is not { } path || !await CanSeeAsync(context, resource.Entity, path)
+            || (column is null && !isSetting && !await OpensFormAsync(context, resource, key)))
         {
             throw KalvatoException.NotFound("This file does not exist.");
         }
 
-        object?[] row = Panel.Settings.Contains(resource)
+        object?[] row = isSetting
             ? [SettingsValues(resource, (await StoredSettingsAsync(context.Services, resource.Name, context.TenantKey, context.CancellationToken))?.Data).GetValueOrDefault(path.Text)]
             : await FindAsync(context, view, key, [path.Text]);
-        var files = found.Kind == FieldKind.Blocks ? BlockFiles(found, row[0]) : found.HoldsTexts ? FieldCodec.Texts(row[0]) : row[0] is string { Length: > 0 } single ? [single] : [];
-        return (file is null || (found.IsUpload && !found.HoldsTexts) ? files.FirstOrDefault() : files.FirstOrDefault(item => item == file)) is { } name ? name : throw KalvatoException.NotFound("This file does not exist.");
+        var hasSeveral = upload is not null ? upload.HoldsTexts : column!.Kind is DisplayKind.Files or DisplayKind.Images;
+        var files = upload?.Kind == FieldKind.Blocks ? BlockFiles(upload, row[0]) : hasSeveral ? FieldCodec.Texts(row[0]) : row[0] is string { Length: > 0 } single ? [single] : [];
+        return (file is null || (upload?.IsUpload != false && !hasSeveral) ? files.FirstOrDefault() : files.FirstOrDefault(item => item == file)) is { } name ? name : throw KalvatoException.NotFound("This file does not exist.");
     }
 
     /// <summary>Loads every value that a form, a rule or a hook may ask for.</summary>

@@ -99,7 +99,7 @@ public sealed partial class PanelEngine
         await RequireAsync(context, resource, Ability.History);
 
         // Whoever cannot open the record cannot read about it either.
-        await FindAsync(context, view, key, resource.Entity.Key, await CanSeeTrashAsync(context, resource) ? Trash.Both : Trash.Hide);
+        var record = await FindAsync(context, view, key, [.. resource.Entity.Key, resource.TitlePath], await CanSeeTrashAsync(context, resource) ? Trash.Both : Trash.Hide);
         if (!await HasHistoryAsync(context, resource))
         {
             return new HistoryResult([], null);
@@ -111,27 +111,29 @@ public sealed partial class PanelEngine
         var canRestore = Supports(resource, Ability.Update) && await CanAsync(context, resource, Ability.Restore) && await CanAsync(context, resource, Ability.Update);
         var titles = new TitleReader(this, context);
         var entries = new List<HistoryEntry>();
+        var opensForm = await OpensFormAsync(context, resource, key);
+        var shown = ShownBy(resource, opensForm);
         foreach (var change in changes)
         {
             var main = change.Find(row => row.Entity == name && row.Key == id);
             var items = new List<HistoryItem>();
             foreach (var row in change.Where(row => row != main).Reverse())
             {
-                if (await DescribeItemAsync(context, resource, row, titles) is { } item)
+                if (await DescribeItemAsync(context, resource, opensForm, row, titles) is { } item)
                 {
                     items.Add(item);
                 }
             }
 
-            var fields = main is null ? [] : await FieldsAsync(context, resource, main, titles, null);
+            var fields = main is null ? [] : await FieldsAsync(context, resource, shown, main, titles, null);
             if (fields.Count == 0 && items.Count == 0 && main?.Kind is null or HistoryKind.Updated)
             {
                 // Everything that changed here is hidden from this user.
                 continue;
             }
 
-            var isNewest = before is null && change == changes[0];
-            entries.Add(await EntryAsync(context, resource, change, main, items, fields, canRestore && !isNewest && main?.Kind is not (HistoryKind.Removed or HistoryKind.Deleted)));
+            var isNewest = before is null && entries.Count == 0;
+            entries.Add(await EntryAsync(context, resource, change, main, items, fields, TitleText(record[^1]), canRestore && !isNewest && main?.Kind is not (HistoryKind.Removed or HistoryKind.Deleted)));
         }
 
         await titles.FillAsync();
@@ -157,31 +159,31 @@ public sealed partial class PanelEngine
         var where = "entity = @p0 and parent_entity is null and id < @p1" + (request.Kind is null ? "" : " and kind = @p2") + (request.Origin is null ? "" : " and origin = @p3");
         var rows = await ReadHistoryAsync(
             context, resource, where, [HistoryRow.NameOf(resource.Entity), ReadId(request.Before) ?? long.MaxValue, request.Kind?.ToString() ?? "", request.Origin?.ToString() ?? ""], 51);
-        var next = rows.Count > 50 ? Text(rows[49].Id) : null;
+        var next = rows.Count > 50 ? rows[49].Id.ToString(CultureInfo.InvariantCulture) : null;
         rows = [.. rows.Take(50)];
         var present = await PresentAsync(context, resource, rows);
         var canAdd = Supports(resource, Ability.Create) && !resource.Entity.IsReadOnly && await CanAsync(context, resource, Ability.Restore) && await CanAsync(context, resource, Ability.Create);
         var titles = new TitleReader(this, context);
         var entries = new List<HistoryEntry>();
+        var opensForm = await FormReaderAsync(context, resource, rows);
+        var (page, whole) = (ShownBy(resource, false), ShownBy(resource, true));
         foreach (var row in rows)
         {
-            var isThere = present.Contains(row.Key);
+            var isThere = present.ContainsKey(row.Key);
             if (!isThere && !(row.Kind == HistoryKind.Removed && IsInScope(context, resource, row)))
             {
                 continue;
             }
 
-            var fields = await FieldsAsync(context, resource, row, titles, null);
+            var fields = await FieldsAsync(context, resource, opensForm(row) ? whole : page, row, titles, null);
             if (fields.Count > 0 || row.Kind != HistoryKind.Updated)
             {
-                entries.Add(await EntryAsync(context, resource, [row], row, [], fields, row.Kind == HistoryKind.Removed && !isThere && canAdd));
+                entries.Add(await EntryAsync(context, resource, [row], row, [], fields, present.GetValueOrDefault(row.Key), row.Kind == HistoryKind.Removed && !isThere && canAdd));
             }
         }
 
         await titles.FillAsync();
         return new HistoryResult(entries.ConvertAll(titles.Apply), next);
-
-        static string Text(long id) => id.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -212,7 +214,7 @@ public sealed partial class PanelEngine
                 throw KalvatoException.NotFound("This change does not exist.");
             }
 
-            if (newest is not null && rows[0].Id > ReadId(newest))
+            if (newest is not null && await IsSeenAsync(context, session, resource, [.. rows.Where(row => row.Id > ReadId(newest))], name, id))
             {
                 throw new KalvatoException(FailureReason.Conflict, "Someone changed this record in the meantime. Look at the history again.");
             }
@@ -236,6 +238,25 @@ public sealed partial class PanelEngine
             await StoreAsync(session, view, state, key, recheck: true);
             return new RestoreResult(key, [.. left.Select(label => Languages.Text.Get(label))]);
         });
+    }
+
+    /// <summary>True when the history shows one of these changes to this user. Somebody who cannot see a change cannot look at it either.</summary>
+    private async Task<bool> IsSeenAsync(KalvatoContext context, IDataSession session, ResourceDefinition resource, IReadOnlyList<HistoryRow> rows, string name, string id)
+    {
+        var titles = new TitleReader(this, context);
+        var shown = ShownBy(resource, true);
+        foreach (var row in rows)
+        {
+            var isSeen = row.Entity == name && row.Key == id
+                ? row.Kind != HistoryKind.Updated || (await FieldsAsync(context, resource, shown, row, titles, null)).Count > 0
+                : await DescribeItemAsync(context, resource, true, row, titles, session) is not null;
+            if (isSeen)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Adds a removed record again, with the same key and with the linked records that were removed with it.</summary>
@@ -405,11 +426,13 @@ public sealed partial class PanelEngine
         var values = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         var links = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var items = new Dictionary<FieldDefinition, Dictionary<string, (bool IsGone, Dictionary<string, JsonElement> Values)>>();
+        var shown = ShownBy(resource, true);
         foreach (var row in rows)
         {
             if (row.Entity == name && row.Key == id)
             {
-                foreach (var (path, sides) in row.Data.Values)
+                // What this resource never shows stays as it is, without a word about it.
+                foreach (var (path, sides) in row.Data.Values.Where(value => IsKnown(shown, form, value.Key)))
                 {
                     if (sides.Length == 2)
                     {
@@ -425,7 +448,11 @@ public sealed partial class PanelEngine
                 {
                     if (form.Find(path) is not { HoldsMany: true, Items: null } field)
                     {
-                        left.Add(resource.Relations.Find(relation => relation.Navigation.Name == path)?.Label ?? Names.Label(path));
+                        if (shown.Links.Contains(path))
+                        {
+                            left.Add(resource.Relations.Find(relation => relation.Navigation.Name == path)?.Label ?? Names.Label(path));
+                        }
+
                         continue;
                     }
 
@@ -439,7 +466,11 @@ public sealed partial class PanelEngine
 
             if (form.Fields.Find(field => field.Items is not null && HistoryRow.NameOf(field.Items.Entity) == row.Entity) is not { } repeater)
             {
-                left.Add(Names.Label(row.Entity));
+                if (EntityOf(resource, row.Entity) is { } gone && (Panel.Find(gone) is not null || resource.Relations.Exists(relation => relation.Navigation.Target == gone)))
+                {
+                    left.Add(Names.Label(row.Entity));
+                }
+
                 continue;
             }
 
@@ -486,6 +517,8 @@ public sealed partial class PanelEngine
         foreach (var (field, changed) in items)
         {
             var list = (state.Peek(field.Name) as IReadOnlyList<RepeaterItem> ?? []).ToList();
+            var owner = ItemView(view, field);
+            var ownShown = ShownBy(owner.Resource, true);
             foreach (var (key, (isGone, old)) in changed.OrderBy(item => item.Key, StringComparer.Ordinal))
             {
                 var index = list.FindIndex(item => item.Key is not null && HistoryRow.KeyOf(item.Key) == key);
@@ -503,16 +536,25 @@ public sealed partial class PanelEngine
                 var isBlocked = false;
                 foreach (var (path, json) in old)
                 {
+                    var isKnown = IsKnown(ownShown, field.Items!, path);
+                    if (index >= 0 && !isKnown)
+                    {
+                        continue;
+                    }
+
                     if (field.Items!.Entity.FindProperty(path) is { IsKey: false, IsReadOnly: false } property && HistoryData.TryRead(json, property, out var value) && !Equals(value, item.Peek(path)))
                     {
-                        if (await CanGoBackAsync(ItemView(view, field), field.Items, item, path))
+                        if (await CanGoBackAsync(owner, field.Items, item, path))
                         {
                             item.Write(path, value);
                         }
                         else
                         {
                             isBlocked = true;
-                            left.Add(LabelOf(ItemView(view, field).Resource, path));
+                            if (isKnown)
+                            {
+                                left.Add(LabelOf(owner.Resource, path));
+                            }
                         }
                     }
                 }
@@ -538,12 +580,15 @@ public sealed partial class PanelEngine
             await WriteAsync(field, list);
         }
 
+        // A field that shows up only at times is still part of the form, so its value can come back.
+        static bool IsKnown(ShownValues shown, FormDefinition fields, string path) => shown.Paths.Contains(path) || (fields.Find(path) ?? fields.FindWriter(path)) is not null;
+
         // A user can only bring back what the user could also type.
-        async Task<bool> CanGoBackAsync(ResourceView owner, FormDefinition fields, FormState values, string path)
+        async Task<bool> CanGoBackAsync(ResourceView at, FormDefinition fields, FormState values, string path)
         {
             var field = fields.Find(path) ?? fields.FindWriter(path);
             return await CanSeeAsync(state.Context, fields.Entity, DataPath.Resolve(fields.Entity, path))
-                && (field is null ? await CanEditAsync(state.Context, owner.Resource, path) : await IsAllowedAsync(owner, field, state.Context) && !await IsLockedAsync(owner, field, values));
+                && (field is null ? await CanEditAsync(state.Context, at.Resource, path) : await IsAllowedAsync(at, field, state.Context) && !await IsLockedAsync(at, field, values));
         }
 
         async Task WriteAsync(FieldDefinition field, object value)
@@ -649,8 +694,8 @@ public sealed partial class PanelEngine
         return (changes, changes[^1][^1].Id.ToString(CultureInfo.InvariantCulture));
     }
 
-    /// <summary>The keys of the records that are still there and that this user may open.</summary>
-    private async Task<HashSet<string>> PresentAsync(KalvatoContext context, ResourceDefinition resource, IReadOnlyList<HistoryRow> rows)
+    /// <summary>The keys and names of the records that are still there and that this user may open.</summary>
+    private async Task<Dictionary<string, string?>> PresentAsync(KalvatoContext context, ResourceDefinition resource, IReadOnlyList<HistoryRow> rows)
     {
         var entity = resource.Entity;
         var keys = rows.Select(row => row.Key).Distinct().Select(key => ValueCodec.ReadKey(entity, key)).OfType<IReadOnlyList<object>>().ToList();
@@ -660,10 +705,16 @@ public sealed partial class PanelEngine
         }
 
         var trash = await CanSeeTrashAsync(context, resource) ? Trash.Both : Trash.Hide;
-        var found = await RunAsync(context, resource, false, session => session.ListAsync(
-            new EntityQuery(entity) { Select = entity.Key, Filter = Filter.All(Filter.Any(keys.Select(key => KeyFilter(entity, key))), Scope(context, resource, trash)), Take = keys.Count }, context.CancellationToken));
-        return [.. found.Select(row => ValueCodec.WriteKey(row))];
+        var found = await RunAsync(context, resource, false, session => session.ListAsync(new EntityQuery(entity)
+        {
+            Select = [.. entity.Key, resource.TitlePath],
+            Filter = Filter.All(Filter.Any(keys.Select(key => KeyFilter(entity, key))), Scope(context, resource, trash)),
+            Take = keys.Count,
+        }, context.CancellationToken));
+        return found.ToDictionary(row => ValueCodec.WriteKey(row[..^1]), row => TitleText(row[^1]));
     }
+
+    private static string? TitleText(object? value) => ValueCodec.ToJson(value)?.ToString() is { Length: > 0 } text ? text : null;
 
     /// <summary>A removed record cannot be looked up, so the rules are checked on its last values. When that is not possible, it stays hidden.</summary>
     private bool IsInScope(KalvatoContext context, ResourceDefinition resource, HistoryRow row)
@@ -673,11 +724,12 @@ public sealed partial class PanelEngine
             return false;
         }
 
-        if (RuleScope(context, resource) is not { } scope)
-        {
-            return true;
-        }
+        return RuleScope(context, resource) is not { } scope || Fits(resource, row, scope);
+    }
 
+    /// <summary>Checks a condition on the values in the history. When some are missing, the answer is no.</summary>
+    private static bool Fits(ResourceDefinition resource, HistoryRow row, Filter condition)
+    {
         var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (path, sides) in row.Data.Values.Where(item => item.Value.Length == 2))
         {
@@ -689,7 +741,7 @@ public sealed partial class PanelEngine
 
         try
         {
-            return scope.Paths.All(values.ContainsKey) && scope.Matches(path => values[path]);
+            return condition.Paths.All(values.ContainsKey) && condition.Matches(path => values[path]);
         }
         catch (NotSupportedException)
         {
@@ -698,7 +750,8 @@ public sealed partial class PanelEngine
     }
 
     private async Task<HistoryEntry> EntryAsync(
-        KalvatoContext context, ResourceDefinition resource, List<HistoryRow> change, HistoryRow? main, IReadOnlyList<HistoryItem> items, IReadOnlyList<HistoryField> fields, bool canRestore)
+        KalvatoContext context, ResourceDefinition resource, List<HistoryRow> change, HistoryRow? main, IReadOnlyList<HistoryItem> items, IReadOnlyList<HistoryField> fields, string? current,
+        bool canRestore)
     {
         var first = change[0];
         var key = main?.Key ?? first.ParentKey!;
@@ -710,14 +763,27 @@ public sealed partial class PanelEngine
             User = first.UserName,
             At = first.CreatedAt,
             Key = key,
-            Title = main?.Title is { } title && await AllVisibleAsync(context, resource.Entity, [resource.TitlePath]) ? title : key,
+            Title = main is not null && (TitleOf(resource, main) ?? current) is { } title && await AllVisibleAsync(context, resource.Entity, [resource.TitlePath]) ? title : key,
             Fields = fields,
             Items = items,
             CanRestore = canRestore,
         };
     }
 
-    private async Task<HistoryItem?> DescribeItemAsync(KalvatoContext context, ResourceDefinition resource, HistoryRow row, TitleReader titles)
+    /// <summary>The name that a record had, read the way this resource names its records. Another panel may have called it by a value that is not shown here.</summary>
+    private string? TitleOf(ResourceDefinition resource, HistoryRow row)
+    {
+        if (row.Panel == Panel.Name && resource.TitlePath == (Panel.Find(resource.Entity)?.TitlePath ?? ResourceDefinition.DefaultTitle(resource.Entity)))
+        {
+            return row.Title;
+        }
+
+        return row.Data.Values.TryGetValue(resource.TitlePath, out var sides) && sides.Length == 2
+            && sides[row.Kind == HistoryKind.Removed ? 0 : 1].ToString() is { Length: > 0 } text ? text : null;
+    }
+
+    private async Task<HistoryItem?> DescribeItemAsync(
+        KalvatoContext context, ResourceDefinition resource, bool opensForm, HistoryRow row, TitleReader titles, IDataSession? session = null)
     {
         if (EntityOf(resource, row.Entity) is not { } entity)
         {
@@ -726,15 +792,29 @@ public sealed partial class PanelEngine
 
         var navigation = resource.Entity.Navigations.FirstOrDefault(navigation => navigation.Target == entity && navigation.Kind == NavigationKind.Collection);
         var field = navigation is null ? null : resource.Form.Find(navigation.Name);
-        var owner = resource.Relations.Find(relation => relation.Navigation.Target == entity)?.Related ?? Panel.Find(entity) ?? new ResourceDefinition(entity, resource.Provider, Names.Slug(entity.Name));
+        var known = resource.Relations.Find(relation => relation.Navigation.Target == entity)?.Related ?? Panel.Find(entity);
+        var inner = opensForm && field is not null && IsAlwaysShown(field) ? field.Items : null;
+        if (known is null && inner is null)
+        {
+            // No page here shows these records.
+            return null;
+        }
+
+        var owner = known ?? new ResourceDefinition(entity, resource.Provider, Names.Slug(entity.Name));
         if (!await CanAsync(context, owner, Ability.View) || (RuleScope(context, owner) is not null && !IsInScope(context, owner, row)))
         {
             return null;
         }
 
-        var fields = await FieldsAsync(context, owner, row, titles, navigation);
+        var shown = known is null ? new ShownValues() : ShownBy(known, (await FormReaderAsync(context, known, [row], session))(row));
+        if (inner is not null)
+        {
+            AddForm(shown, inner);
+        }
+
+        var fields = await FieldsAsync(context, owner, shown, row, titles, navigation);
         var label = field?.Label ?? resource.Relations.Find(relation => relation.Navigation == navigation)?.Label ?? owner.PluralLabel;
-        var title = row.Title is not null && await AllVisibleAsync(context, entity, [owner.TitlePath]) ? row.Title : row.Key;
+        var title = shown.Paths.Contains(owner.TitlePath) && TitleOf(owner, row) is { } text && await AllVisibleAsync(context, entity, [owner.TitlePath]) ? text : row.Key;
         return fields.Count == 0 && row.Kind == HistoryKind.Updated ? null : new HistoryItem(label, title, row.Kind, fields);
     }
 
@@ -759,12 +839,12 @@ public sealed partial class PanelEngine
         return null;
     }
 
-    /// <summary>The values that this user may see.</summary>
-    private async Task<IReadOnlyList<HistoryField>> FieldsAsync(KalvatoContext context, ResourceDefinition resource, HistoryRow row, TitleReader titles, NavigationModel? parent)
+    /// <summary>The values that the resource shows and that this user may see.</summary>
+    private async Task<IReadOnlyList<HistoryField>> FieldsAsync(KalvatoContext context, ResourceDefinition resource, ShownValues shown, HistoryRow row, TitleReader titles, NavigationModel? parent)
     {
         var entity = resource.Entity;
         var fields = new List<HistoryField>();
-        foreach (var (path, sides) in row.Data.Values.OrderBy(item => Position(resource, item.Key)))
+        foreach (var (path, sides) in row.Data.Values.Where(item => shown.Paths.Contains(item.Key)).OrderBy(item => Position(resource, item.Key)))
         {
             if (DataPath.TryResolve(entity, path) is not { Property: { } property } known || property.IsKey || parent?.TargetKey.Contains(property.Name) == true
                 || (property == resource.SoftDelete && row.Kind != HistoryKind.Updated) || property == Panel.Tenants?.OwnKey(entity) || !await CanSeeAsync(context, entity, known))
@@ -780,9 +860,12 @@ public sealed partial class PanelEngine
                     continue;
                 }
 
-                var label = resource.Form.Find(link.Name)?.Label ?? Names.Label(link.Name);
-                fields.Add(new HistoryField(path, label, DisplayKind.Text, "text", null, null, null, titles.Ask(resource, link, Key(sides[0])), titles.Ask(resource, link, Key(sides[1])), false));
-                continue;
+                if (shown.Links.Contains(link.Name))
+                {
+                    var label = resource.Form.Find(link.Name)?.Label ?? Names.Label(link.Name);
+                    fields.Add(new HistoryField(path, label, DisplayKind.Text, "text", null, null, null, titles.Ask(resource, link, Key(sides[0])), titles.Ask(resource, link, Key(sides[1])), false));
+                    continue;
+                }
             }
 
             var column = resource.Entries.Concat(resource.Table.Columns).FirstOrDefault(column => column.Name.Equals(path, StringComparison.OrdinalIgnoreCase)) ?? Defaults.Column(resource, known);
@@ -791,7 +874,7 @@ public sealed partial class PanelEngine
                 sides.Length == 2 ? sides[0] : null, sides.Length == 2 ? sides[1] : null, sides.Length == 0));
         }
 
-        foreach (var (name, sides) in row.Data.Links)
+        foreach (var (name, sides) in row.Data.Links.Where(item => shown.Links.Contains(item.Key)))
         {
             if (entity.FindNavigation(name) is { } link && (Panel.Find(link.Target) is not { } target || await CanAsync(context, target, Ability.View)) && sides[0].Count + sides[1].Count > 0)
             {

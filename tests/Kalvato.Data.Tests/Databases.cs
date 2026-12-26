@@ -125,10 +125,14 @@ public sealed class Session : IAsyncDisposable
 
     public IServiceProvider Services => _scope.ServiceProvider;
 
-    public static async Task<Session> OpenAsync(Databases databases, Source source, Action<PanelBuilder> configure, params string[] roles)
+    public static Task<Session> OpenAsync(Databases databases, Source source, Action<PanelBuilder> configure, params string[] roles) =>
+        OpenPanelAsync(databases, source, "test", configure, roles);
+
+    /// <summary>Opens a panel with a name of its own, beside another one on the same tables.</summary>
+    public static async Task<Session> OpenPanelAsync(Databases databases, Source source, string name, Action<PanelBuilder> configure, params string[] roles)
     {
         var scope = databases.Scope(source);
-        var options = new PanelBuilder("test");
+        var options = new PanelBuilder(name);
         Databases.Connect(options, source);
         configure(options);
         var panel = await Panel.BuildAsync(options, scope.ServiceProvider, TestContext.Current.CancellationToken);
