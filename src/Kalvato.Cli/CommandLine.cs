@@ -18,14 +18,14 @@ internal static class CommandLine
           generate   Writes C# resource files for the same database.
 
         Databases:
-          PostgreSQL, SQL Server, MySQL, MariaDB and SQLite.
+          PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite.
 
         Connection:
           Set KALVATO_CONNECTION, or name another variable with --env. You can also pass the
           connection string as the first argument, but your shell keeps that in its history.
 
           --env <name>            The environment variable that holds the connection string.
-          --provider <name>       postgres, sqlserver, mysql or sqlite. Only needed when it is not clear.
+          --provider <name>       postgres, sqlserver, mysql, oracle or sqlite. Only needed when it is not clear.
           --schema <name>         Reads only this schema. Can be repeated.
 
         Options of serve:

@@ -187,7 +187,14 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
             sql = $"set identity_insert {table} on; {sql} set identity_insert {table} off;";
         }
 
-        var rows = await QueryAsync(sql, writer.Values, [.. entity.Key.Select(name => entity.FindProperty(name)!.Type)], cancellationToken);
+        Type[] types = [.. entity.Key.Select(name => entity.FindProperty(name)!.Type)];
+        if (_dialect.ReturnsParameters)
+        {
+            await using var command = Dialect.Command(connection, transaction, sql, writer.Values);
+            return [.. (await Dialect.InsertAsync(command, types, cancellationToken)).Select(value => value!)];
+        }
+
+        var rows = await QueryAsync(sql, writer.Values, types, cancellationToken);
         return [.. rows[0].Select(value => value!)];
     }
 
@@ -254,7 +261,7 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
             var row = new object?[types.Length];
             for (var index = 0; index < row.Length; index++)
             {
-                row[index] = DatabaseValue.Read(reader.GetValue(index), types[index]);
+                row[index] = DatabaseValue.Read(_dialect.Read(reader, index, types[index]), types[index]);
             }
 
             yield return row;

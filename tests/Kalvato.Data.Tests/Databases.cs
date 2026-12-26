@@ -6,9 +6,11 @@ using Kalvato.Sample.Shop.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using MySqlConnector;
 using Npgsql;
+using Oracle.ManagedDataAccess.Client;
 
 [assembly: AssemblyFixture(typeof(Kalvato.Data.Tests.Databases))]
 [assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
@@ -24,6 +26,8 @@ public enum Source
     SqlServerSql,
     MySqlEf,
     MySqlSql,
+    OracleEf,
+    OracleSql,
     SqliteEf,
     SqliteSql,
 }
@@ -43,7 +47,20 @@ public sealed record Server(string? Variable, Func<string, DbConnection> Connect
     public static readonly Server SqlServer = new("KALVATO_TEST_SQLSERVER", text => new SqlConnection(text), (options, text) => options.UseSqlServer(text, sql => sql.UseCompatibilityLevel(130)));
 
     /// <summary>MySQL, MariaDB or TiDB: the version of the server tells EF Core which one it is.</summary>
-    public static readonly Server MySql = new("KALVATO_TEST_MYSQL", text => new MySqlConnection(text), (options, text) => options.UseMySql(text, MySqlVersion.Value));
+    public static readonly Server MySql = new("KALVATO_TEST_MYSQL", text => new MySqlConnection(text), (options, text) =>
+    {
+        options.UseMySql(text, MySqlVersion.Value);
+
+        // TiDB does not know the way in which EF Core sorts GUIDs by default.
+        if (text.Contains("Port=4000", StringComparison.OrdinalIgnoreCase))
+        {
+            options.ReplaceService<IModelCustomizer, PlainGuids>();
+        }
+    });
+
+    /// <summary>In Oracle, a user takes the place of a database.</summary>
+    public static readonly Server Oracle = new("KALVATO_TEST_ORACLE", text => new OracleConnection(text), (options, text) => options.UseOracle(
+        text, oracle => oracle.UseOracleSQLCompatibility(text.Contains("XEPDB1", StringComparison.Ordinal) ? OracleSQLCompatibility.DatabaseVersion21 : OracleSQLCompatibility.DatabaseVersion23)));
 
     public static readonly Server Sqlite = new(null, text => new SqliteConnection(text), (options, text) => options.UseSqlite(text));
 
@@ -52,6 +69,7 @@ public sealed record Server(string? Variable, Func<string, DbConnection> Connect
         Source.PostgresEf or Source.PostgresSql => Postgres,
         Source.SqlServerEf or Source.SqlServerSql => SqlServer,
         Source.MySqlEf or Source.MySqlSql => MySql,
+        Source.OracleEf or Source.OracleSql => Oracle,
         _ => Sqlite,
     };
 
@@ -64,16 +82,87 @@ public sealed record Server(string? Variable, Func<string, DbConnection> Connect
     public string? Database(string? name = null)
     {
         name ??= Name;
-        return Variable is null ? $"Data Source={Path.Combine(Path.GetTempPath(), name + ".db")}"
+        return this == Oracle ? OracleUser(name) : Variable is null ? $"Data Source={Path.Combine(Path.GetTempPath(), name + ".db")}"
             : Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } text ? new DbConnectionStringBuilder { ConnectionString = text, ["Database"] = name }.ConnectionString
             : null;
+    }
+
+    /// <summary>CockroachDB speaks the language of PostgreSQL, but EF Core drops and creates databases in a way that it does not know.</summary>
+    private bool IsCockroach => this == Postgres && Environment.GetEnvironmentVariable(Variable!)!.Contains("Port=26257", StringComparison.Ordinal);
+
+    public async Task DropAsync(DbContext db)
+    {
+        if (IsCockroach)
+        {
+            await RunAsync(null, $"drop database if exists {db.Database.GetDbConnection().Database} cascade");
+            return;
+        }
+
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    public async Task CreateAsync(DbContext db)
+    {
+        if (IsCockroach)
+        {
+            var name = db.Database.GetDbConnection().Database;
+            await RunAsync(null, $"create database {name}");
+            await RunAsync(name, db.Database.GenerateCreateScript());
+            return;
+        }
+
+        await db.Database.EnsureCreatedAsync();
+    }
+
+    private static async Task RunAsync(string? database, string sql)
+    {
+        await using var connection = new NpgsqlConnection(Postgres.Database(database ?? "defaultdb"));
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        foreach (var statement in sql.Split(";", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            command.CommandText = statement;
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    private static string? OracleUser(string name)
+    {
+        if (Environment.GetEnvironmentVariable("KALVATO_TEST_ORACLE") is not { Length: > 0 } text)
+        {
+            return null;
+        }
+
+        using var connection = new OracleConnection(text);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"select count(*) from all_users where username = '{name.ToUpperInvariant()}'";
+        if (Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0)
+        {
+            foreach (var sql in new[] { $"create user {name} identified by kalvato quota unlimited on users", $"grant create session, create table, create view, create sequence, create procedure, create trigger to {name}" })
+            {
+                command.CommandText = sql;
+                command.ExecuteNonQuery();
+            }
+        }
+
+        return new OracleConnectionStringBuilder(text) { UserID = name, Password = "kalvato" }.ConnectionString;
+    }
+}
+
+internal sealed class PlainGuids(ModelCustomizerDependencies dependencies) : RelationalModelCustomizer(dependencies)
+{
+    public override void Customize(ModelBuilder modelBuilder, DbContext context)
+    {
+        base.Customize(modelBuilder, context);
+        modelBuilder.HasAnnotation("MySql:GuidCollation", "");
     }
 }
 
 /// <summary>
 /// Creates the sample shop on every database, once for each target framework.
-/// KALVATO_TEST_POSTGRES, KALVATO_TEST_SQLSERVER and KALVATO_TEST_MYSQL hold connection strings. A test is skipped when its database is not configured,
-/// unless KALVATO_TEST_REQUIRE_ALL is set.
+/// KALVATO_TEST_POSTGRES, KALVATO_TEST_SQLSERVER, KALVATO_TEST_MYSQL and KALVATO_TEST_ORACLE hold connection strings. A test is skipped when its database is not configured,
+/// unless KALVATO_TEST_REQUIRE_ALL is set. Oracle is always optional, because it is slow to start.
 /// </summary>
 public sealed class Databases : IAsyncLifetime
 {
@@ -104,19 +193,19 @@ public sealed class Databases : IAsyncLifetime
 
             await using var scope = _services[server].CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ShopDb>();
-            await db.Database.EnsureDeletedAsync();
-            await db.Database.EnsureCreatedAsync();
+            await server.DropAsync(db);
+            await server.CreateAsync(db);
             await SampleData.FillAsync(db, 200, LastDay);
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var services in _services.Values)
+        foreach (var (server, services) in _services)
         {
             await using (var scope = services.CreateAsyncScope())
             {
-                await scope.ServiceProvider.GetRequiredService<ShopDb>().Database.EnsureDeletedAsync();
+                await server.DropAsync(scope.ServiceProvider.GetRequiredService<ShopDb>());
             }
 
             await services.DisposeAsync();
@@ -127,7 +216,7 @@ public sealed class Databases : IAsyncLifetime
     {
         if (!_services.TryGetValue(Server.Of(source), out var services))
         {
-            Assert.SkipWhen(Environment.GetEnvironmentVariable("KALVATO_TEST_REQUIRE_ALL") is null, $"No connection string for {source}.");
+            Assert.SkipWhen(Environment.GetEnvironmentVariable("KALVATO_TEST_REQUIRE_ALL") is null || Server.Of(source) == Server.Oracle, $"No connection string for {source}.");
             Assert.Fail($"No connection string for {source}.");
         }
 

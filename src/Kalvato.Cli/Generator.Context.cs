@@ -61,6 +61,18 @@ internal sealed partial class Generator
         [typeof(byte[])] = "longblob",
     };
 
+    private static readonly Dictionary<Type, string> OracleTypes = new()
+    {
+        [typeof(int)] = "NUMBER(10)",
+        [typeof(long)] = "NUMBER(19)",
+        [typeof(float)] = "BINARY_FLOAT",
+        [typeof(double)] = "BINARY_DOUBLE",
+        [typeof(Guid)] = "RAW(16)",
+        [typeof(DateTime)] = "TIMESTAMP(7)",
+        [typeof(DateTimeOffset)] = "TIMESTAMP(7) WITH TIME ZONE",
+        [typeof(byte[])] = "BLOB",
+    };
+
     private static readonly Dictionary<Type, string> SqliteTypes = new()
     {
         [typeof(string)] = "text",
@@ -238,6 +250,7 @@ internal sealed partial class Generator
                     DatabaseKind.PostgreSql => type == "character varying",
                     DatabaseKind.SqlServer => type == $"nvarchar({length})",
                     DatabaseKind.MySql => type == $"varchar({length})",
+                    DatabaseKind.Oracle => type == $"NVARCHAR2({length})",
                     _ => false,
                 }
                 : (_options.Kind switch
@@ -245,6 +258,7 @@ internal sealed partial class Generator
                     DatabaseKind.PostgreSql => PostgresTypes,
                     DatabaseKind.SqlServer => SqlServerTypes,
                     DatabaseKind.MySql => MySqlTypes,
+                    DatabaseKind.Oracle => OracleTypes,
                     _ => SqliteTypes,
                 }).GetValueOrDefault(property.Type) == type;
             if (!usual)

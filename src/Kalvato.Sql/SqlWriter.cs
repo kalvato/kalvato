@@ -152,13 +152,17 @@ internal sealed class SqlWriter(Dialect dialect)
         var property = path.Property;
         switch (condition.Operator)
         {
+            case FilterOperator.Equal when dialect.EmptyIsNull && condition.Value is "":
+                return $"{column} is null";
+            case FilterOperator.NotEqual when dialect.EmptyIsNull && condition.Value is "":
+                return $"{column} is not null";
             case FilterOperator.IsNull:
                 return $"{column} is null";
             case FilterOperator.IsNotNull:
                 return $"{column} is not null";
             case FilterOperator.In:
                 var items = ((System.Collections.IEnumerable)condition.Value!).Cast<object?>().Select(value => Parameter(value, property)).ToList();
-                return items.Count == 0 ? "1 = 0" : $"{column} in ({string.Join(", ", items)})";
+                return items.Count == 0 ? "1 = 0" : "(" + string.Join(" or ", items.Chunk(dialect.MostInList).Select(some => $"{column} in ({string.Join(", ", some)})")) + ")";
             case FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith:
                 Values.Add((condition.Operator == FilterOperator.StartsWith ? "" : "%") + dialect.EscapeLike((string)condition.Value!) + (condition.Operator == FilterOperator.EndsWith ? "" : "%"));
                 return dialect.Like(column, property, $"@p{Values.Count - 1}");
@@ -227,7 +231,7 @@ internal sealed class SqlWriter(Dialect dialect)
         return aggregate.Function switch
         {
             AggregateFunction.Sum => isWhole ? dialect.SumOfWhole(column) : $"sum({column})",
-            AggregateFunction.Average => isWhole ? dialect.AverageOfWhole(column) : $"avg({column})",
+            AggregateFunction.Average => isWhole ? dialect.AverageOfWhole(column) : dialect.Average(column),
             AggregateFunction.Min => $"min({column})",
             _ => $"max({column})",
         };
@@ -237,7 +241,7 @@ internal sealed class SqlWriter(Dialect dialect)
 
     private string Parameter(object? value, PropertyModel? property)
     {
-        Values.Add(SqlValues.ToDatabase(value, property));
+        Values.Add(dialect.Value(SqlValues.ToDatabase(value, property), property));
         return dialect.Parameter("@p" + (Values.Count - 1).ToString(CultureInfo.InvariantCulture), property);
     }
 

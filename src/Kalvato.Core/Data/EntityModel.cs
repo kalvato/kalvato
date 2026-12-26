@@ -109,7 +109,7 @@ public sealed class PropertyModel
     internal bool ReadAsText { get; init; }
 
     /// <summary>
-    /// True when the column says little about its values, because the database has few types: SQLite keeps dates and GUIDs as text.
+    /// True when the column says little about its values, because the database has few types: SQLite keeps dates and GUIDs as text, and Oracle keeps every number and flag as a number.
     /// A class that names a better type is then right.
     /// </summary>
     internal bool IsLoose { get; init; }

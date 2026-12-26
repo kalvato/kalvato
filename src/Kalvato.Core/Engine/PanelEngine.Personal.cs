@@ -70,7 +70,7 @@ public sealed partial class PanelEngine
             object?[] values = [context.UserId, Panel.Name, UtcNow(context.Services).AddDays(-AnnouncementDays)];
             var unread = Convert.ToInt32(
                 await session.ScalarAsync(
-                    $"select (select count(*) from kalvato.notification where user_id = @p0 and panel = @p1 and read_at is null) + (select count(*) from kalvato.announcement a where {Announced} and {Unseen(1)})", values),
+                    $"select (select count(*) from kalvato.notification where user_id = @p0 and panel = @p1 and read_at is null) + (select count(*) from kalvato.announcement a where {Announced} and {Unseen(1)}){session.Dialect.FromNothing}", values),
                 System.Globalization.CultureInfo.InvariantCulture);
             var items = await session.ListAsync(
                 $"""

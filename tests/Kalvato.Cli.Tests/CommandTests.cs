@@ -12,6 +12,7 @@ public sealed class CommandTests
     [InlineData("postgresql://me@db/my%20shop", DatabaseKind.PostgreSql, "my shop", "db")]
     [InlineData("Server=db;Port=3306;Database=shop;User=me;Password=x", DatabaseKind.MySql, "shop", "db")]
     [InlineData("Server=db;Database=shop;Uid=me;Pwd=x;AllowPublicKeyRetrieval=true", DatabaseKind.MySql, "shop", "db")]
+    [InlineData("Data Source=db:1521/SHOP;User Id=me;Password=x", DatabaseKind.Oracle, "me", "db:1521/SHOP")]
     [InlineData("mysql://me:p%40ss@db/shop?ssl-mode=REQUIRED", DatabaseKind.MySql, "shop", "db")]
     public void Recognizes_the_database(string text, DatabaseKind kind, string name, string server)
     {

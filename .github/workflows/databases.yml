@@ -45,6 +45,15 @@ jobs:
           - name: TiDB
             run: -p 4000:4000 pingcap/tidb:v8.5.4
             mysql: Server=127.0.0.1;Port=4000;User=root
+          - name: Oracle 23
+            run: -p 1521:1521 -e ORACLE_PASSWORD=kalvato gvenzl/oracle-free:23-slim-faststart
+            ready: healthcheck.sh
+            oracle: Data Source=localhost:1521/FREEPDB1;User Id=system;Password=kalvato
+            old: true
+          - name: Oracle 21
+            run: -p 1521:1521 -e ORACLE_PASSWORD=kalvato gvenzl/oracle-xe:21-slim-faststart
+            ready: healthcheck.sh
+            oracle: Data Source=localhost:1521/XEPDB1;User Id=system;Password=kalvato
           - name: Supabase
             run: -p 5432:5432 -e POSTGRES_PASSWORD=kalvato-ci supabase/postgres:17.12.0.013
             ready: pg_isready -h 127.0.0.1 -U postgres
@@ -57,6 +66,7 @@ jobs:
             postgres: Host=127.0.0.1;Port=5433;Username=yugabyte
     env:
       KALVATO_TEST_MYSQL: ${{ matrix.mysql }}
+      KALVATO_TEST_ORACLE: ${{ matrix.oracle }}
       KALVATO_TEST_POSTGRES: ${{ matrix.postgres }}
     steps:
       - uses: actions/checkout@v7

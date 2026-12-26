@@ -190,9 +190,10 @@ sealed class Kalvato.Data.DataPath
   string Text { get; }
 enum Kalvato.Data.DatabaseKind
   MySql = 2
+  Oracle = 3
   PostgreSql = 0
   SqlServer = 1
-  Sqlite = 3
+  Sqlite = 4
 enum Kalvato.Data.DateUnit
   Day = 0
   Month = 1

@@ -215,7 +215,7 @@ internal sealed class RecordingSession(IDataSession inner, KalvatoContext contex
     public async Task FinishAsync(CancellationToken cancellationToken)
     {
         var store = new StoreSession(inner.Connection, inner.Transaction, cancellationToken);
-        foreach (var chunk in _rows.Where(row => !row.Data.IsEmpty || row.Kind != HistoryKind.Updated).Chunk(50))
+        foreach (var chunk in _rows.Where(row => !row.Data.IsEmpty || row.Kind != HistoryKind.Updated).Chunk(store.Dialect.TakesMany ? 50 : 1))
         {
             var values = new List<object?>();
             var lines = chunk.Select(row =>

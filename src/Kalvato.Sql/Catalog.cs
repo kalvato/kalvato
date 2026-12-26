@@ -8,6 +8,12 @@ namespace Kalvato.Sql;
 /// <summary>Reads tables, keys and links from the database.</summary>
 internal static partial class Catalog
 {
+    /// <summary>Supabase keeps its own tables beside those of the app, such as the passwords of auth.users. They are only shown when somebody asks for the schema by name.</summary>
+    private static readonly HashSet<string> SupabaseSchemas = new(StringComparer.Ordinal)
+    {
+        "auth", "storage", "realtime", "_realtime", "vault", "extensions", "graphql", "graphql_public", "supabase_functions", "supabase_migrations", "pgsodium", "pgsodium_masks", "pgbouncer", "net", "cron", "_analytics", "_supavisor",
+    };
+
     public static async Task<DataModel> ReadAsync(DbConnection connection, SqlOptions options, CancellationToken cancellationToken)
     {
         var kind = Dialect.For(connection).Kind;
@@ -16,12 +22,36 @@ internal static partial class Catalog
             DatabaseKind.PostgreSql => (PostgresColumns, PostgresIndexes, PostgresLinks),
             DatabaseKind.SqlServer => (SqlServerColumns, SqlServerIndexes, SqlServerLinks),
             DatabaseKind.MySql => (MySqlColumns, MySqlIndexes, MySqlLinks),
+            DatabaseKind.Oracle => (OracleColumns, OracleIndexes, OracleLinks),
             _ => (SqliteColumns, SqliteIndexes, SqliteLinks),
         };
         async Task<IEnumerable<T>> ReadAsync<T>(string sql) => await connection.QueryAsync<T>(new CommandDefinition(sql, cancellationToken: cancellationToken));
         var columns = (await ReadAsync<ColumnRow>(columnSql)).Where(row => options.Schemas.Count == 0 || row.Schema.Length == 0 || options.Schemas.Contains(row.Schema)).ToList();
+        if (kind == DatabaseKind.PostgreSql && options.Schemas.Count == 0 && columns.Exists(row => SupabaseSchemas.Contains(row.Schema))
+            && await connection.ExecuteScalarAsync<int>(new CommandDefinition("select count(*)::int from pg_roles where rolname = 'supabase_admin'", cancellationToken: cancellationToken)) > 0)
+        {
+            columns.RemoveAll(row => SupabaseSchemas.Contains(row.Schema));
+        }
+
         var indexes = (await ReadAsync<IndexRow>(indexSql)).GroupBy(row => (row.Schema, row.Table, row.Name)).ToList();
         var links = (await ReadAsync<LinkRow>(linkSql)).GroupBy(row => (row.Schema, row.Table, row.Name)).ToList();
+        if (kind == DatabaseKind.Oracle)
+        {
+            // The tables of the user need no schema in front of their name.
+            var own = (await ReadAsync<string>("select sys_context('userenv', 'current_schema') from dual")).Single();
+            columns.ForEach(row => row.Schema = row.Schema == own ? "" : row.Schema);
+            links = [.. links.SelectMany(group => group).Select(row =>
+            {
+                (row.Schema, row.TargetSchema) = (row.Schema == own ? "" : row.Schema, row.TargetSchema == own ? "" : row.TargetSchema);
+                return row;
+            }).GroupBy(row => (row.Schema, row.Table, row.Name))];
+            indexes = [.. indexes.SelectMany(group => group).Select(row =>
+            {
+                row.Schema = row.Schema == own ? "" : row.Schema;
+                return row;
+            }).GroupBy(row => (row.Schema, row.Table, row.Name))];
+        }
+
         var enums = kind == DatabaseKind.PostgreSql
             ? (await ReadAsync<(string Type, string Label)>(PostgresEnums)).GroupBy(row => row.Type).ToDictionary(group => group.Key, group => group.Select(row => row.Label).ToList())
             : [];
@@ -72,6 +102,7 @@ internal static partial class Catalog
         DatabaseKind.PostgreSql => PostgresType(type),
         DatabaseKind.SqlServer => SqlServerType(type),
         DatabaseKind.MySql => MySqlType(type),
+        DatabaseKind.Oracle => OracleType(type),
         _ => SqliteType(type),
     }) is { } known ? (known, false) : (typeof(string), true);
 
@@ -127,6 +158,12 @@ internal static partial class Catalog
                 continue;
             }
 
+            // Oracle has no general way to turn an object, a spatial shape or a very old LONG column into text.
+            if (kind == DatabaseKind.Oracle && OracleType(row.Type) is null && !row.Type.EndsWith("rowid", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             var values = kind == DatabaseKind.MySql && row.Type == "enum" ? DatabaseValue.EnumValues(row.FullType) : enums.GetValueOrDefault(row.FullType);
             var (type, asText) = MapType(row.Type, kind);
             var name = Names.Pascal(row.Column);
@@ -143,7 +180,7 @@ internal static partial class Catalog
                 ColumnType = row.FullType,
                 Type = type,
                 ReadAsText = asText && values is null,
-                IsLoose = kind == DatabaseKind.Sqlite,
+                IsLoose = kind is DatabaseKind.Sqlite or DatabaseKind.Oracle,
                 EnumValues = values,
                 IsNullable = row.IsNullable,
                 IsKey = primary.Contains(row.Column),

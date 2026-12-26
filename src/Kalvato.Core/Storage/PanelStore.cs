@@ -351,8 +351,14 @@ internal sealed class StoreSession(DbConnection connection, DbTransaction? trans
 
     public async Task<int> ExecuteAsync(string sql, params object?[] values)
     {
-        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        var rows = 0;
+        foreach (var statement in Dialect.TakesMany ? [sql] : sql.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            await using var command = Dialect.StoreCommand(connection, transaction, statement, values);
+            rows = await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return rows;
     }
 
     /// <summary>Runs a statement that does no harm when it already ran.</summary>
@@ -377,8 +383,17 @@ internal sealed class StoreSession(DbConnection connection, DbTransaction? trans
     /// <param name="table">The table.</param>
     /// <param name="columns">The columns, with commas.</param>
     /// <param name="values">One value for each column.</param>
-    public async Task<long> InsertAsync(string table, string columns, params object?[] values) => Convert.ToInt64(await ScalarAsync(
-        Dialect.StoreInsert(table, columns, string.Join(", ", Enumerable.Range(0, values.Length).Select(index => "@p" + index.ToString(CultureInfo.InvariantCulture)))), values), CultureInfo.InvariantCulture);
+    public async Task<long> InsertAsync(string table, string columns, params object?[] values)
+    {
+        var sql = Dialect.StoreInsert(table, columns, string.Join(", ", Enumerable.Range(0, values.Length).Select(index => "@p" + index.ToString(CultureInfo.InvariantCulture))));
+        if (!Dialect.ReturnsParameters)
+        {
+            return Convert.ToInt64(await ScalarAsync(sql, values), CultureInfo.InvariantCulture);
+        }
+
+        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
+        return (long)(await Dialect.InsertAsync(command, [typeof(long)], cancellationToken))[0]!;
+    }
 
     public async Task<List<T>> ListAsync<T>(string sql, Func<StoreRow, T> read, params object?[] values)
     {

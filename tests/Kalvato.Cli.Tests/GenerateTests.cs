@@ -27,7 +27,7 @@ public sealed class GenerateTests(Databases databases)
         // Older versions of the EF provider need another way to map database enums, and another driver.
         Assert.SkipWhen(kind == DatabaseKind.PostgreSql && forEf && Environment.Version.Major < 10, "The printed setup is for EF Core 10 and later.");
 
-        var database = new Database(databases.Connection(kind), null, []);
+        var database = new Database(databases.Connection(kind), kind.ToString(), []);
         var generator = await GenerateCommand.ReadAsync(database, new("Shop.Admin", forEf ? "ShopDb" : null, kind), Token);
         var assembly = Compile([.. generator.Files().Values, Setup(generator.Program())]);
 
@@ -127,6 +127,7 @@ public sealed class GenerateTests(Databases databases)
             using Microsoft.EntityFrameworkCore;
             using MySqlConnector;
             using Npgsql;
+            using Oracle.ManagedDataAccess.Client;
             public sealed record Builder(IServiceCollection Services);
             public static class Setup
             {
@@ -150,7 +151,7 @@ public sealed class GenerateTests(Databases databases)
     {
         // The test program references everything that a web project with Kalvato has.
         _ = (typeof(KalvatoEntityFrameworkExtensions), typeof(Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure.NpgsqlDbContextOptionsBuilder),
-            typeof(Microsoft.EntityFrameworkCore.ServerVersion), typeof(Microsoft.EntityFrameworkCore.Infrastructure.SqliteDbContextOptionsBuilder));
+            typeof(Microsoft.EntityFrameworkCore.ServerVersion), typeof(Microsoft.EntityFrameworkCore.OracleSQLCompatibility), typeof(Microsoft.EntityFrameworkCore.Infrastructure.SqliteDbContextOptionsBuilder));
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create(
             "Generated" + Guid.NewGuid().ToString("N"),

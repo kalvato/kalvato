@@ -214,7 +214,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         var dialect = Dialect.For(Connection);
         var type = context.Model.FindEntityType(entity.ClrType!)!;
         var values = entity.Key.Zip(key, (name, value) =>
-            type.FindProperty(name)!.GetRelationalTypeMapping().Converter?.ConvertToProvider(value) ?? value).ToList();
+            dialect.Value(type.FindProperty(name)!.GetRelationalTypeMapping().Converter?.ConvertToProvider(value) ?? value, entity.FindProperty(name))).ToList();
         var where = string.Join(" and ", entity.Key.Select((name, index) => $"{dialect.Quote(entity.FindProperty(name)!.Column!)} = @p{index}"));
         await ExecuteAsync(dialect.LockSql(dialect.Table(entity.Schema, entity.Table), where), values, cancellationToken);
     }

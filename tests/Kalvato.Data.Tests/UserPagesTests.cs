@@ -213,8 +213,8 @@ public sealed class UserPagesTests(Databases databases)
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<Accounts>();
-                await db.Database.EnsureDeletedAsync(Stop);
-                await db.Database.EnsureCreatedAsync(Stop);
+                await Server.Of(source).DropAsync(db);
+                await Server.Of(source).CreateAsync(db);
                 var (users, roles) = (scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>(), scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>());
                 foreach (var role in new[] { Owner, "Editors", "Writers", "Readers" })
                 {

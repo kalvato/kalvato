@@ -5,6 +5,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using MySqlConnector;
 using Npgsql;
+using Oracle.ManagedDataAccess.Client;
 
 namespace Kalvato.Cli;
 
@@ -13,7 +14,7 @@ internal sealed class Database
 {
     public const string Variable = "KALVATO_CONNECTION";
 
-    private const string Providers = "postgres, sqlserver, mysql or sqlite";
+    private const string Providers = "postgres, sqlserver, mysql, oracle or sqlite";
 
     private static readonly string[] MySqlWords =
         ["allowpublickeyretrieval", "allowuservariables", "allowzerodatetime", "convertzerodatetime", "characterset", "charset", "guidformat", "treattinyasboolean", "servercharset"];
@@ -38,6 +39,7 @@ internal sealed class Database
                     "postgres" or "postgresql" or "npgsql" => DatabaseKind.PostgreSql,
                     "sqlserver" or "mssql" => DatabaseKind.SqlServer,
                     "mysql" or "mariadb" => DatabaseKind.MySql,
+                    "oracle" => DatabaseKind.Oracle,
                     "sqlite" => DatabaseKind.Sqlite,
                     null => Guess(text),
                     _ => throw new CommandException($"--provider must be {Providers}, not '{provider}'."),
@@ -62,6 +64,10 @@ internal sealed class Database
                         throw new CommandException("The connection string has no database. Add Database=... to it.");
                     }
 
+                    break;
+                case DatabaseKind.Oracle:
+                    var oracle = new OracleConnectionStringBuilder(text);
+                    (_text, Name, Server) = (oracle.ConnectionString, oracle.UserID.Length > 0 ? oracle.UserID : "oracle", oracle.DataSource);
                     break;
                 default:
                     // Opening a file that is not there would create an empty one.
@@ -95,6 +101,7 @@ internal sealed class Database
                 "  Host=localhost;Database=shop;Username=me;Password=...\n" +
                 "  Server=localhost;Database=shop;Integrated Security=true;TrustServerCertificate=true\n" +
                 "  Server=localhost;Port=3306;Database=shop;User=me;Password=...\n" +
+                "  Data Source=localhost:1521/FREEPDB1;User Id=me;Password=...\n" +
                 "  Data Source=shop.db");
         }
 
@@ -106,6 +113,7 @@ internal sealed class Database
         DatabaseKind.PostgreSql => new NpgsqlConnection(_text),
         DatabaseKind.SqlServer => new SqlConnection(_text),
         DatabaseKind.MySql => new MySqlConnection(_text),
+        DatabaseKind.Oracle => new OracleConnection(_text),
         _ => new SqliteConnection(_text),
     };
 
@@ -143,7 +151,8 @@ internal sealed class Database
             key => key.Replace(" ", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal).ToLowerInvariant(), key => words[key].ToString()!);
         var source = known.GetValueOrDefault("datasource") ?? known.GetValueOrDefault("filename") ?? "";
         return known.ContainsKey("filename") || source == ":memory:" || Path.GetExtension(source).ToLowerInvariant() is ".db" or ".db3" or ".sqlite" or ".sqlite3" || File.Exists(source) ? DatabaseKind.Sqlite
-            : known.GetValueOrDefault("port") == "3306" || MySqlWords.Any(known.ContainsKey) ? DatabaseKind.MySql
+            : source.Contains(":1521", StringComparison.Ordinal) || source.Contains('/', StringComparison.Ordinal) || source.Contains("(description", StringComparison.OrdinalIgnoreCase) ? DatabaseKind.Oracle
+            : known.GetValueOrDefault("port") is "3306" or "4000" || MySqlWords.Any(known.ContainsKey) ? DatabaseKind.MySql
             : PostgresWords.Any(known.ContainsKey) ? DatabaseKind.PostgreSql
             : SqlServerWords.Any(known.ContainsKey) ? DatabaseKind.SqlServer
             : throw new CommandException($"It is not clear which database this is. Add --provider {Providers}.");

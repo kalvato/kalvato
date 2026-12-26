@@ -12,6 +12,9 @@ public enum DatabaseKind
     /// <summary>MySQL and MariaDB.</summary>
     MySql,
 
+    /// <summary>Oracle Database 12.2 or later.</summary>
+    Oracle,
+
     /// <summary>SQLite.</summary>
     Sqlite,
 }

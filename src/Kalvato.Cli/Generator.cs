@@ -107,6 +107,7 @@ internal sealed partial class Generator
             DatabaseKind.PostgreSql => ("NpgsqlConnection", "UseNpgsql(connection"),
             DatabaseKind.SqlServer => ("SqlConnection", "UseSqlServer(connection"),
             DatabaseKind.MySql => ("MySqlConnection", "UseMySql(connection, ServerVersion.AutoDetect(connection)"),
+            DatabaseKind.Oracle => ("OracleConnection", "UseOracle(connection"),
             _ => ("SqliteConnection", "UseSqlite(connection"),
         };
         var enums = string.Concat(_enums.Select(pair => $"\n        .MapEnum<{pair.Value.Name}>({Text(EnumName(pair.Key).Name)}{(EnumName(pair.Key).Schema is { } schema ? ", " + Text(schema) : "")})"));

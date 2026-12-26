@@ -12,6 +12,8 @@ internal abstract partial class Dialect
 
     public static readonly Dialect MySql = new MySqlDialect();
 
+    public static readonly Dialect Oracle = new OracleDialect();
+
     public static readonly Dialect Sqlite = new SqliteDialect();
 
     /// <summary>Recognizes the database from its connection, so that Kalvato does not depend on a driver.</summary>
@@ -20,8 +22,9 @@ internal abstract partial class Dialect
         "NpgsqlConnection" => PostgreSql,
         "SqlConnection" => SqlServer,
         "MySqlConnection" => MySql,
+        "OracleConnection" => Oracle,
         "SqliteConnection" => Sqlite,
-        var name => throw new KalvatoConfigurationException($"Kalvato supports PostgreSQL, SQL Server, MySQL, MariaDB and SQLite, not {name}."),
+        var name => throw new KalvatoConfigurationException($"Kalvato supports PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite, not {name}."),
     };
 
     public static Dialect For(DatabaseKind kind) => kind switch
@@ -29,6 +32,7 @@ internal abstract partial class Dialect
         DatabaseKind.PostgreSql => PostgreSql,
         DatabaseKind.SqlServer => SqlServer,
         DatabaseKind.MySql => MySql,
+        DatabaseKind.Oracle => Oracle,
         DatabaseKind.Sqlite => Sqlite,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
@@ -51,12 +55,12 @@ internal abstract partial class Dialect
             return null;
         }
 
-        await using var command = Command(connection, transaction, sql, [EstimateName(schema, table)]);
+        await using var command = Command(connection, transaction, sql, EstimateValues(schema, table));
         var value = await command.ExecuteScalarAsync(cancellationToken);
         return value is null or DBNull || Convert.ToInt64(value, CultureInfo.InvariantCulture) is < 0 ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture);
     }
 
-    protected virtual string EstimateName(string? schema, string table) => Table(schema, table);
+    protected virtual object?[] EstimateValues(string? schema, string table) => [Table(schema, table)];
 
     /// <summary>Creates a command. Values become the parameters @p0, @p1 and so on.</summary>
     public static DbCommand Command(DbConnection connection, DbTransaction? transaction, string sql, IReadOnlyList<object?> values)
@@ -64,6 +68,12 @@ internal abstract partial class Dialect
         var command = connection.CreateCommand();
         command.CommandText = sql;
         command.Transaction = transaction;
+        For(connection).Fill(command, values);
+        return command;
+    }
+
+    protected virtual void Fill(DbCommand command, IReadOnlyList<object?> values)
+    {
         for (var index = 0; index < values.Count; index++)
         {
             var parameter = command.CreateParameter();
@@ -71,16 +81,50 @@ internal abstract partial class Dialect
             parameter.Value = values[index] ?? DBNull.Value;
 
             // SQL Server otherwise reads DateTime as the older, less exact type.
-            if (values[index] is DateTime && connection.GetType().Name == "SqlConnection")
+            if (values[index] is DateTime && Kind == DatabaseKind.SqlServer)
             {
                 parameter.DbType = System.Data.DbType.DateTime2;
             }
 
             command.Parameters.Add(parameter);
         }
-
-        return command;
     }
+
+    /// <summary>Prepares a value for the column that it is compared with or stored in.</summary>
+    public virtual object? Value(object? value, PropertyModel? property) => value;
+
+    /// <summary>Reads one value of a row as the driver gives it.</summary>
+    public virtual object? Read(DbDataReader reader, int index, Type type) => reader.GetValue(index);
+
+    /// <summary>True when an insert gives its key back in parameters called k0, k1 and so on, and not as a row.</summary>
+    public virtual bool ReturnsParameters => false;
+
+    /// <summary>Adds the parameters for the key, runs the insert and returns the key.</summary>
+    public static async Task<object?[]> InsertAsync(DbCommand command, IReadOnlyList<Type> types, CancellationToken cancellationToken)
+    {
+        var keys = new List<DbParameter>();
+        foreach (var type in types)
+        {
+            var key = command.CreateParameter();
+            key.ParameterName = "k" + keys.Count.ToString(CultureInfo.InvariantCulture);
+            key.Direction = System.Data.ParameterDirection.Output;
+            (key.DbType, key.Size) = type == typeof(Guid) || type == typeof(byte[]) ? (System.Data.DbType.Binary, 2000)
+                : type == typeof(DateTime) || type == typeof(DateOnly) ? (System.Data.DbType.DateTime, 0)
+                : type == typeof(string) || type.IsEnum ? (System.Data.DbType.String, 2000)
+                : (System.Data.DbType.Decimal, 0);
+            command.Parameters.Add(key);
+            keys.Add(key);
+        }
+
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        return [.. keys.Zip(types, (key, type) => DatabaseValue.Read(key.Value, type))];
+    }
+
+    /// <summary>The most values that a list after "in" can have.</summary>
+    public virtual int MostInList => int.MaxValue;
+
+    /// <summary>True when an empty text and no text are the same, as in Oracle.</summary>
+    public virtual bool EmptyIsNull => false;
 
     /// <summary>Turns a database error into a message for the user, or returns null when the user cannot do anything about it.</summary>
     public static KalvatoException? Explain(Exception error)
@@ -148,6 +192,18 @@ internal abstract partial class Dialect
                 (5 or 6, _) => Problem.Busy,
                 _ => Problem.Unknown,
             },
+            "OracleException" => Code("Number") switch
+            {
+                1 => Problem.Duplicate,
+                2291 or 2292 => Problem.Linked,
+                1400 or 1407 => Problem.Missing,
+                2290 or 32795 or 1722 or 1839 or 1843 => Problem.Refused,
+                12899 => Problem.TooLong,
+                1438 or 1426 => Problem.TooLarge,
+                54 or 60 or 8177 => Problem.Busy,
+                955 or 1408 => Problem.Exists,
+                _ => Problem.Unknown,
+            },
             "SqlException" => Code("Number") switch
             {
                 2601 or 2627 => Problem.Duplicate,
@@ -198,6 +254,8 @@ internal abstract partial class Dialect
 
     public abstract string AverageOfWhole(string column);
 
+    public virtual string Average(string column) => $"avg({column})";
+
     /// <summary>Writes a parameter that is compared with a column or stored in it.</summary>
     public virtual string Parameter(string name, PropertyModel? property) => name;
 
@@ -226,6 +284,9 @@ internal abstract partial class Dialect
 
     /// <summary>False when creating a table ends the transaction.</summary>
     public virtual bool KeepsTablesInTransaction => true;
+
+    /// <summary>False when a command holds one statement only, and an insert one row only.</summary>
+    public virtual bool TakesMany => true;
 
     /// <summary>Returns something when the tables of Kalvato exist.</summary>
     public abstract string StoreExists { get; }
@@ -426,7 +487,7 @@ internal abstract partial class Dialect
 
         public override string EstimateSql => "select table_rows from information_schema.tables where table_schema = database() and table_name = @p0";
 
-        protected override string EstimateName(string? schema, string table) => table;
+        protected override object?[] EstimateValues(string? schema, string table) => [table];
 
         public override string Quote(string name) => $"`{name.Replace("`", "``", StringComparison.Ordinal)}`";
 
@@ -456,6 +517,152 @@ internal abstract partial class Dialect
         {
             var keys = Keys(entity).Select(key => properties.ToList().FindIndex(property => property.Name == key.Name) is var index and >= 0 ? parameters[index] : "last_insert_id()");
             return $"insert into {table} ({Columns(properties, this)}) values ({string.Join(", ", parameters)}); select {string.Join(", ", keys)}";
+        }
+    }
+
+    private sealed partial class OracleDialect : Dialect
+    {
+        /// <summary>A longer text has to be sent as a large object.</summary>
+        private const int MostLetters = 1300;
+
+        public override DatabaseKind Kind => DatabaseKind.Oracle;
+
+        public override string FromNothing => " from dual";
+
+        public override bool KeepsTablesInTransaction => false;
+
+        public override bool TakesMany => false;
+
+        public override bool ReturnsParameters => true;
+
+        public override bool EmptyIsNull => true;
+
+        public override int MostInList => 1000;
+
+        public override string StoreExists => "select table_name from user_tables where table_name = 'KALVATO_VERSION'";
+
+        public override string? StoreType(string kind, string length, string key) => kind switch
+        {
+            "uuid" => "varchar2(36)",
+            "string" => $"nvarchar2({length})",
+            "text" => "nclob",
+            "bool" => "number(1)",
+            "time" => "timestamp(6)",
+            "int" => "number(10)",
+            "long" => "number(19)",
+            "serial" => "number(19) generated by default on null as identity",
+            _ => null,
+        } is { } type ? type + key : null;
+
+        // Two column names are words of the language here. An empty text is the same as none, so no text column can demand one.
+        public override string Store(string sql)
+        {
+            sql = base.Store(sql).Replace("version (number int ", "version (number number(10) ", StringComparison.Ordinal);
+            sql = ReservedWords().Replace(sql, match => $"\"{match.Value.ToUpperInvariant()}\"");
+            sql = RequiredText().Replace(sql, "$1");
+            return Tenant().Replace(sql, "coalesce(tenant, ' ') = coalesce($1, ' ')");
+        }
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"\bresource\b|\bnumber\b(?!\()")]
+        private static partial System.Text.RegularExpressions.Regex ReservedWords();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"(nvarchar2\(\d+\)|nclob) not null")]
+        private static partial System.Text.RegularExpressions.Regex RequiredText();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"(?:coalesce\(tenant, ''\)|\btenant) = (@p\d+)")]
+        private static partial System.Text.RegularExpressions.Regex Tenant();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"@([pk])(\d+)\b")]
+        private static partial System.Text.RegularExpressions.Regex Parameters();
+
+        public override string StoreInsert(string table, string columns, string values) => $"insert into {table} ({columns}) values ({values}) returning id into @k0";
+
+        protected override object? StoreValue(object? value) => value is Guid id ? id.ToString() : value;
+
+        // The driver of Oracle has settings of its own, which only its own types have.
+        protected override void Fill(DbCommand command, IReadOnlyList<object?> values)
+        {
+            Set(command, "BindByName", true);
+            Set(command, "InitialLOBFetchSize", -1);
+            var used = new SortedSet<int>();
+            command.CommandText = Parameters().Replace(command.CommandText, match =>
+            {
+                if (match.Groups[1].Value == "p")
+                {
+                    used.Add(int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture));
+                }
+
+                return $":{match.Groups[1].Value}{match.Groups[2].Value}";
+            });
+            foreach (var index in used)
+            {
+                var parameter = command.CreateParameter();
+                parameter.ParameterName = "p" + index.ToString(CultureInfo.InvariantCulture);
+                parameter.Value = Value(values[index], null) ?? DBNull.Value;
+                if (values[index] is string { Length: > MostLetters })
+                {
+                    var type = parameter.GetType().GetProperty("OracleDbType")!;
+                    type.SetValue(parameter, Enum.Parse(type.PropertyType, "NClob"));
+                }
+
+                command.Parameters.Add(parameter);
+            }
+        }
+
+        private static void Set(object target, string property, object value) => target.GetType().GetProperty(property)?.SetValue(target, value);
+
+        public override object? Value(object? value, PropertyModel? property) => value switch
+        {
+            // Before version 23, true and false were numbers.
+            bool flag when property?.ColumnType?.Equals("boolean", StringComparison.OrdinalIgnoreCase) != true || property is null => flag ? 1 : 0,
+            Guid id when property?.ColumnType is { } type && type.Contains("char", StringComparison.OrdinalIgnoreCase) => id.ToString(),
+            Guid id => id.ToByteArray(),
+            DateOnly date => date.ToDateTime(TimeOnly.MinValue),
+            TimeOnly time => time.ToTimeSpan(),
+            _ => value,
+        };
+
+        public override object? Read(DbDataReader reader, int index, Type type)
+        {
+            // A division can have more digits than a decimal in .NET, and the driver would fail.
+            Set(reader, "SuppressGetDecimalInvalidCastException", true);
+            return type == typeof(DateTimeOffset) && !reader.IsDBNull(index) ? reader.GetFieldValue<DateTimeOffset>(index) : reader.GetValue(index);
+        }
+
+        public override string EstimateSql => "select num_rows from all_tables where owner = coalesce(@p0, sys_context('userenv', 'current_schema')) and table_name = @p1";
+
+        protected override object?[] EstimateValues(string? schema, string table) => [schema, table];
+
+        public override string Quote(string name) => $"\"{name}\"";
+
+        public override string LockSql(string table, string where) => $"select 1 from {table} where {where} for update";
+
+        public override string Page(string order, string? take, string? skip) =>
+            order + (skip is null ? "" : $" offset {skip} rows") + (take is null ? "" : $" fetch next {take} rows only");
+
+        public override string Highest(string total) => $" order by {total} desc nulls last";
+
+        public override string Like(string column, PropertyModel? property, string pattern) => $"lower({column}) like lower({pattern}) escape '|'";
+
+        // A large text cannot be sorted, grouped or compared, but its beginning can.
+        public override string Comparable(string column, PropertyModel property) =>
+            property.ColumnType?.EndsWith("clob", StringComparison.OrdinalIgnoreCase) == true ? $"to_nchar(substr({column}, 1, 1000))" : column;
+
+        public override string AsText(string column) => $"to_char({column})";
+
+        public override string Unit(string column, DateUnit unit, bool isUtc) => $"trunc({column}, '{unit switch { DateUnit.Day => "DD", DateUnit.Month => "MM", _ => "YYYY" }}')";
+
+        public override string SumOfWhole(string column) => $"sum({column})";
+
+        public override string AverageOfWhole(string column) => $"cast(avg({column}) as binary_double)";
+
+        public override string Average(string column) => $"round(avg({column}), 10)";
+
+        public override string Insert(string table, EntityModel entity, IReadOnlyList<PropertyModel> properties, IReadOnlyList<string> parameters, bool keepKey)
+        {
+            var keys = Keys(entity).ToList();
+            var (columns, values) = properties.Count == 0 ? (Columns(keys, this), string.Join(", ", keys.Select(_ => "default"))) : (Columns(properties, this), string.Join(", ", parameters));
+            return $"insert into {table} ({columns}) values ({values}) returning {Columns(keys, this)} into {string.Join(", ", keys.Select((_, index) => $"@k{index}"))}";
         }
     }
 

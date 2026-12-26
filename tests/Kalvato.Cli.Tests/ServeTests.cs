@@ -16,7 +16,7 @@ public sealed class ServeTests(Databases databases)
     public async Task Opens_an_unknown_database_quickly_and_read_only(DatabaseKind kind)
     {
         var watch = Stopwatch.StartNew();
-        await using var app = await Running.StartAsync(new Database(databases.Connection(kind), null, []), canWrite: false);
+        await using var app = await Running.StartAsync(new Database(databases.Connection(kind), kind.ToString(), []), canWrite: false);
         var panel = await app.Client.GetFromJsonAsync<JsonElement>("admin/api/meta", Token);
         var response = await app.PostAsync("resources/customers/list", new { });
         var list = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
@@ -35,7 +35,7 @@ public sealed class ServeTests(Databases databases)
     [Theory, MemberData(nameof(Databases.Kinds), MemberType = typeof(Databases))]
     public async Task Saves_when_writing_is_allowed(DatabaseKind kind)
     {
-        await using var app = await Running.StartAsync(new Database(databases.Connection(kind), null, []), canWrite: true);
+        await using var app = await Running.StartAsync(new Database(databases.Connection(kind), kind.ToString(), []), canWrite: true);
         var saved = await app.PostAsync("resources/employees/records", new { values = new { FullName = "Cleo" } });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Token));
         Assert.Equal("Cleo", await databases.ReadAsync(kind, "select max(full_name) from employees"));
