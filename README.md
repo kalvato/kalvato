@@ -12,7 +12,7 @@
 
 **Kalvato is an open-source framework for admin panels and business apps on ASP.NET Core.**
 
-Describe your records in C#, and Kalvato gives you the lists, forms, dashboards and rules around them. It works with EF Core or plain SQL, on PostgreSQL and SQL Server, inside the app that you already have. There is no JavaScript to write and no code to copy.
+Describe your records in C#, and Kalvato gives you the lists, forms, dashboards and rules around them. It works with EF Core or plain SQL, on PostgreSQL and SQL Server, inside the app that you already have. None of this needs JavaScript, and there is no code to copy.
 
 **[Try the live demo](https://demo.kalvato.com)** (no sign-up, you get your own shop to play with) or read more on **[kalvato.com](https://kalvato.com)**.
 

@@ -4,6 +4,8 @@
 
 **An open-source framework for admin panels and business apps on ASP.NET Core.**
 
+**[Try the live demo](https://demo.kalvato.com)** (no sign-up, you get your own shop to play with) or read more on **[kalvato.com](https://kalvato.com)**.
+
 - **Lists**: search, filter, sort and group records, and show them as a table, cards, a board, a calendar or a tree.
 - **Forms**: more than twenty kinds of fields, with sections, tabs, steps, repeating rows and rules that depend on each other.
 - **Dashboards**: numbers with goals, charts, heat maps and tables, each with the rights of the person who looks.
@@ -67,6 +69,6 @@ Forms check your data annotations and database limits, on the server and in the 
 
 No EF Core? Use `panel.AddSql(_ => new NpgsqlConnection(connection))`. Kalvato then reads the tables from the database itself. It works with PostgreSQL and SQL Server.
 
-[Guide](https://github.com/kalvato/kalvato/blob/main/docs/guide.md) | [Source](https://github.com/kalvato/kalvato) | [Report a problem](https://github.com/kalvato/kalvato/issues)
+[Website](https://kalvato.com) | [Guide](https://github.com/kalvato/kalvato/blob/main/docs/guide.md) | [Source](https://github.com/kalvato/kalvato) | [Report a problem](https://github.com/kalvato/kalvato/issues)
 
 Kalvato is young. Until version 1.0, the API can still change. It is free to use under the MIT license.
