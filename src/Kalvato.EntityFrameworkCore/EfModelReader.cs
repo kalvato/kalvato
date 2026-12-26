@@ -122,6 +122,7 @@ internal static class EfModelReader
                         Type = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType,
                         Column = p.GetColumnName(),
                         ColumnType = columnType,
+                        EnumValues = p.ClrType == typeof(string) && columnType.StartsWith("enum(", StringComparison.OrdinalIgnoreCase) ? DatabaseValue.EnumValues(columnType) : null,
                         IsNullable = p.IsNullable,
                         IsKey = key?.Properties.Contains(p) == true,
                         IsGenerated = p.ValueGenerated != ValueGenerated.Never,

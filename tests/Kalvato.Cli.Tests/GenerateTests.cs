@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Security.Claims;
+using Kalvato.Data;
 using Kalvato.Engine;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -18,17 +19,19 @@ public sealed class GenerateTests(Databases databases)
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Theory, InlineData(true, false), InlineData(false, false), InlineData(true, true), InlineData(false, true)]
-    public async Task Code_compiles_and_shows_the_same_panel(bool isPostgres, bool forEf)
+    public static MatrixTheoryData<DatabaseKind, bool> Everything => new(Enum.GetValues<DatabaseKind>(), [false, true]);
+
+    [Theory, MemberData(nameof(Everything))]
+    public async Task Code_compiles_and_shows_the_same_panel(DatabaseKind kind, bool forEf)
     {
         // Older versions of the EF provider need another way to map database enums, and another driver.
-        Assert.SkipWhen(isPostgres && forEf && Environment.Version.Major < 10, "The printed setup is for EF Core 10 and later.");
+        Assert.SkipWhen(kind == DatabaseKind.PostgreSql && forEf && Environment.Version.Major < 10, "The printed setup is for EF Core 10 and later.");
 
-        var database = new Database(databases.Connection(isPostgres), null, []);
-        var generator = await GenerateCommand.ReadAsync(database, new("Shop.Admin", forEf ? "ShopDb" : null, isPostgres), Token);
+        var database = new Database(databases.Connection(kind), null, []);
+        var generator = await GenerateCommand.ReadAsync(database, new("Shop.Admin", forEf ? "ShopDb" : null, kind), Token);
         var assembly = Compile([.. generator.Files().Values, Setup(generator.Program())]);
 
-        await using var services = Build(assembly, databases.Connection(isPostgres));
+        await using var services = Build(assembly, databases.Connection(kind));
         await using var scope = services.CreateAsyncScope();
         var actual = await Panel.BuildAsync(services.GetRequiredService<PanelBuilder>(), scope.ServiceProvider, Token);
         var expected = await Panel.BuildAsync(database.AddTo(new PanelBuilder("serve"), readOnly: false).AddAllTables(), scope.ServiceProvider, Token);
@@ -98,7 +101,7 @@ public sealed class GenerateTests(Databases databases)
         {
             await File.WriteAllTextAsync(Path.Combine(folder, "My-Shop.Web.csproj"), "<Project />", Token);
             var (output, error) = (new StringWriter(), new StringWriter());
-            var code = await CommandLine.RunAsync(["generate", databases.Connection(true), "--schema", "sales", "--output", Path.Combine(folder, "Back office")], output, error, Token);
+            var code = await CommandLine.RunAsync(["generate", databases.Connection(DatabaseKind.PostgreSql), "--schema", "sales", "--output", Path.Combine(folder, "Back office")], output, error, Token);
 
             Assert.Equal("", error.ToString());
             Assert.Equal(0, code);
@@ -120,7 +123,9 @@ public sealed class GenerateTests(Databases databases)
         return $$"""
             {{string.Join('\n', usings)}}
             using Microsoft.Data.SqlClient;
+            using Microsoft.Data.Sqlite;
             using Microsoft.EntityFrameworkCore;
+            using MySqlConnector;
             using Npgsql;
             public sealed record Builder(IServiceCollection Services);
             public static class Setup
@@ -144,7 +149,8 @@ public sealed class GenerateTests(Databases databases)
     private static Assembly Compile(IEnumerable<string> files)
     {
         // The test program references everything that a web project with Kalvato has.
-        _ = (typeof(KalvatoEntityFrameworkExtensions), typeof(Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure.NpgsqlDbContextOptionsBuilder));
+        _ = (typeof(KalvatoEntityFrameworkExtensions), typeof(Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure.NpgsqlDbContextOptionsBuilder),
+            typeof(Microsoft.EntityFrameworkCore.ServerVersion), typeof(Microsoft.EntityFrameworkCore.Infrastructure.SqliteDbContextOptionsBuilder));
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create(
             "Generated" + Guid.NewGuid().ToString("N"),

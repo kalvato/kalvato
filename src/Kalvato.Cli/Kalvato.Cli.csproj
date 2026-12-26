@@ -6,11 +6,13 @@
     <IsPackable>true</IsPackable>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dotnet-kalvato</ToolCommandName>
-    <Description>Opens an admin panel on any PostgreSQL or SQL Server database, and turns it into C# code.</Description>
+    <Description>Opens an admin panel on any PostgreSQL, SQL Server, MySQL, MariaDB or SQLite database, and turns it into C# code.</Description>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="MySqlConnector" />
     <PackageReference Include="Npgsql" />
     <ProjectReference Include="../Kalvato.AspNetCore/Kalvato.AspNetCore.csproj" />
     <ProjectReference Include="../Kalvato.Sql/Kalvato.Sql.csproj" />

@@ -28,9 +28,17 @@ jobs:
           MSSQL_SA_PASSWORD: Kalvato-ci-1
         ports:
           - 1433:1433
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "1"
+        ports:
+          - 3306:3306
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 30
     env:
       KALVATO_TEST_POSTGRES: Host=localhost;Username=kalvato
       KALVATO_TEST_SQLSERVER: Server=localhost;User Id=sa;Password=Kalvato-ci-1;TrustServerCertificate=true;Connect Timeout=60
+      KALVATO_TEST_MYSQL: Server=127.0.0.1;User=root
       KALVATO_TEST_REQUIRE_ALL: "1"
     steps:
       - uses: actions/checkout@v7

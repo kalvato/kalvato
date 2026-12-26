@@ -12,7 +12,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>What is recorded, who can read it, and what can come back.</summary>
 public sealed class HistoryTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -32,7 +32,8 @@ public sealed class HistoryTests(Databases databases)
         Assert.Equal([false, true, true], history.Entries.Select(entry => entry.CanRestore));
         Assert.Equal(["Name"], history.Entries[0].Fields.Select(field => field.Name));
         Assert.Equal(("Ada Byron", "Ada Lovelace"), Sides(history.Entries[0], "Name"));
-        Assert.Equal(("100.00", "250.50"), Sides(history.Entries[1], "CreditLimit"));
+        var (before, now) = Sides(history.Entries[1], "CreditLimit");
+        Assert.Equal((100m, 250.50m), (decimal.Parse((string)before!, System.Globalization.CultureInfo.InvariantCulture), decimal.Parse((string)now!, System.Globalization.CultureInfo.InvariantCulture)));
 
         var back = await session.Engine.RestoreVersionAsync(session.Context, view, key, history.Entries[2].Id, history.Entries[0].Id);
         var values = (await session.Engine.GetAsync(session.Context, view, key)).Values;
@@ -349,7 +350,7 @@ public sealed class HistoryTests(Databases databases)
         Assert.Equal([HistoryKind.Updated], (await next.Engine.HistoryAsync(next.Context, view, key)).Entries.Select(entry => entry.Kind));
     }
 
-    public static readonly TheoryData<Source> EfSources = [Source.PostgresEf, Source.SqlServerEf];
+    public static readonly TheoryData<Source> EfSources = Server.Sources(onlyEf: true);
 
     [Theory, MemberData(nameof(EfSources))]
     public async Task Changes_of_the_host_app_are_recorded_when_it_asks_for_it(Source source)

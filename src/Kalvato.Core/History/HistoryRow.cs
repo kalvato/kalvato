@@ -65,7 +65,7 @@ internal sealed class HistoryRow
     public static HistoryRow Read(StoreRow row) => new()
     {
         Id = Convert.ToInt64(row["id"], CultureInfo.InvariantCulture),
-        ChangeId = (Guid)row["change_id"]!,
+        ChangeId = row.Id("change_id"),
         Panel = row["panel"] as string,
         Tenant = row["tenant"] as string,
         Entity = row.Text("entity"),
@@ -77,7 +77,7 @@ internal sealed class HistoryRow
         Origin = Enum.TryParse<Origin>(row.Text("origin"), out var origin) ? origin : Origin.System,
         UserName = row["user_name"] as string,
         CreatedAt = row.Time("created_at")!.Value,
-        IsComplete = (bool)row["is_complete"]!,
+        IsComplete = row.Flag("is_complete"),
         Data = JsonSerializer.Deserialize<HistoryData>(row.Text("data"), HistoryData.Json)!,
     };
 

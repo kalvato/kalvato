@@ -72,7 +72,7 @@ public sealed partial class PanelEngine
             object?[] values = [Panel.Name, context.TenantKey ?? "", page.Name, data, Cut(context.RecordedName ?? "", 300), UtcNow(context.Services), stored?.Version ?? 0, Guid.NewGuid()];
             var changed = await Store.RunAsync(context.Services, false, session => session.ExecuteAsync(
                 stored is null
-                    ? "insert into kalvato.setting (id, panel, tenant, name, data, version, user_name, updated_at) select @p7, @p0, @p1, @p2, @p3, @p6 + 1, @p4, @p5 where not exists (select 1 from kalvato.setting where panel = @p0 and tenant = @p1 and name = @p2)"
+                    ? $"insert into kalvato.setting (id, panel, tenant, name, data, version, user_name, updated_at) select @p7, @p0, @p1, @p2, @p3, @p6 + 1, @p4, @p5{session.Dialect.FromNothing} where not exists (select 1 from kalvato.setting where panel = @p0 and tenant = @p1 and name = @p2)"
                     : "update kalvato.setting set data = @p3, version = version + 1, user_name = @p4, updated_at = @p5 where panel = @p0 and tenant = @p1 and name = @p2 and version = @p6",
                 values), context.CancellationToken);
 
@@ -113,7 +113,7 @@ public sealed partial class PanelEngine
     private Task<StoredSettings?> StoredSettingsAsync(IServiceProvider services, string name, string? tenant, CancellationToken cancellationToken) =>
         Store.RunAsync(services, false, async session => (await session.ListAsync(
             "select data, version, user_name, updated_at from kalvato.setting where panel = @p0 and tenant = @p1 and name = @p2",
-            row => new StoredSettings(row.Text("data"), (int)row["version"]!, row["user_name"] as string, row.Time("updated_at")!.Value),
+            row => new StoredSettings(row.Text("data"), row.Number("version") ?? 0, row["user_name"] as string, row.Time("updated_at")!.Value),
             Panel.Name, tenant ?? "", name)).FirstOrDefault(), cancellationToken);
 
     private static object ReadSettings(ResourceDefinition page, string? data) =>

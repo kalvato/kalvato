@@ -44,6 +44,31 @@ internal sealed partial class Generator
         [typeof(byte[])] = "varbinary(max)",
     };
 
+    private static readonly Dictionary<Type, string> MySqlTypes = new()
+    {
+        [typeof(string)] = "longtext",
+        [typeof(byte)] = "tinyint unsigned",
+        [typeof(short)] = "smallint",
+        [typeof(int)] = "int",
+        [typeof(long)] = "bigint",
+        [typeof(float)] = "float",
+        [typeof(double)] = "double",
+        [typeof(bool)] = "tinyint(1)",
+        [typeof(Guid)] = "char(36)",
+        [typeof(DateOnly)] = "date",
+        [typeof(DateTime)] = "datetime(6)",
+        [typeof(TimeOnly)] = "time(6)",
+        [typeof(byte[])] = "longblob",
+    };
+
+    private static readonly Dictionary<Type, string> SqliteTypes = new()
+    {
+        [typeof(string)] = "text",
+        [typeof(long)] = "integer",
+        [typeof(double)] = "real",
+        [typeof(byte[])] = "blob",
+    };
+
     private string Enum(string type, string name, IReadOnlyList<string> values)
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
@@ -112,14 +137,14 @@ internal sealed partial class Generator
     {
         const string Indent = "            ";
         var code = new StringBuilder($"        modelBuilder.Entity<{name}>(entity =>\n        {{\n");
-        var schema = Text(entity.Schema!);
+        var schema = Schema(entity.Schema);
         if (entity.IsReadOnly)
         {
-            code.Append(CultureInfo.InvariantCulture, $"{Indent}entity.ToView({Text(entity.Table!)}, {schema});\n{Indent}entity.HasNoKey();\n");
+            code.Append(CultureInfo.InvariantCulture, $"{Indent}entity.ToView({Text(entity.Table!)}{schema});\n{Indent}entity.HasNoKey();\n");
         }
         else
         {
-            code.Append(CultureInfo.InvariantCulture, $"{Indent}entity.ToTable({Text(entity.Table!)}, {schema});\n{Indent}entity.HasKey({Members(entity.Key)});\n");
+            code.Append(CultureInfo.InvariantCulture, $"{Indent}entity.ToTable({Text(entity.Table!)}{schema});\n{Indent}entity.HasKey({Members(entity.Key)});\n");
         }
 
         foreach (var property in entity.Properties.Where(IsMapped))
@@ -184,7 +209,7 @@ internal sealed partial class Generator
             {{indent}}    left => left.HasOne<{{_classes[entity]}}>().WithMany().HasForeignKey({{Texts(join.LocalColumns)}}),
             {{indent}}    link =>
             {{indent}}    {
-            {{indent}}        link.ToTable({{Text(join.Table)}}, {{Text(join.Schema!)}});
+            {{indent}}        link.ToTable({{Text(join.Table)}}{{Schema(join.Schema)}});
             {{indent}}        link.HasKey({{Texts([.. join.LocalColumns, .. join.TargetColumns])}});
             {{indent}}    });
 
@@ -208,11 +233,23 @@ internal sealed partial class Generator
         {
             // The length on the class is enough for the usual text type.
             var usual = property.Type == typeof(string) && property.MaxLength is { } length
-                ? _options.IsPostgres ? type == "character varying" : type == $"nvarchar({length})"
-                : (_options.IsPostgres ? PostgresTypes : SqlServerTypes).GetValueOrDefault(property.Type) == type;
+                ? _options.Kind switch
+                {
+                    DatabaseKind.PostgreSql => type == "character varying",
+                    DatabaseKind.SqlServer => type == $"nvarchar({length})",
+                    DatabaseKind.MySql => type == $"varchar({length})",
+                    _ => false,
+                }
+                : (_options.Kind switch
+                {
+                    DatabaseKind.PostgreSql => PostgresTypes,
+                    DatabaseKind.SqlServer => SqlServerTypes,
+                    DatabaseKind.MySql => MySqlTypes,
+                    _ => SqliteTypes,
+                }).GetValueOrDefault(property.Type) == type;
             if (!usual)
             {
-                code += $".HasColumnType({Text(_options.IsPostgres && property.MaxLength is { } max && !type.Contains('(', StringComparison.Ordinal) ? $"{type}({max})" : type)})";
+                code += $".HasColumnType({Text(_options.Kind == DatabaseKind.PostgreSql && property.MaxLength is { } max && !type.Contains('(', StringComparison.Ordinal) ? $"{type}({max})" : type)})";
             }
         }
 
@@ -225,6 +262,9 @@ internal sealed partial class Generator
         return property.IsGenerated && canBeGenerated ? code + ".ValueGeneratedOnAdd()"
             : property.IsKey && entity.Key.Count == 1 && !entity.IsReadOnly ? code + ".ValueGeneratedNever()" : code;
     }
+
+    /// <summary>MySQL and SQLite have no schemas inside a database.</summary>
+    private static string Schema(string? name) => name is null ? "" : ", " + Text(name);
 
     private static string Members(IReadOnlyList<string> names) => names.Count == 1 ? $"e => e.{names[0]}" : $"e => new {{ {string.Join(", ", names.Select(name => "e." + name))} }}";
 

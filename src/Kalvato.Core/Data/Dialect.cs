@@ -3,35 +3,60 @@ using System.Globalization;
 
 namespace Kalvato.Data;
 
-/// <summary>The differences between PostgreSQL and SQL Server that Kalvato needs.</summary>
-internal abstract class Dialect
+/// <summary>What Kalvato needs to know about a database: how it writes names, pages, dates and the statements that differ.</summary>
+internal abstract partial class Dialect
 {
     public static readonly Dialect PostgreSql = new PostgreSqlDialect();
 
     public static readonly Dialect SqlServer = new SqlServerDialect();
+
+    public static readonly Dialect MySql = new MySqlDialect();
+
+    public static readonly Dialect Sqlite = new SqliteDialect();
 
     /// <summary>Recognizes the database from its connection, so that Kalvato does not depend on a driver.</summary>
     public static Dialect For(DbConnection connection) => connection.GetType().Name switch
     {
         "NpgsqlConnection" => PostgreSql,
         "SqlConnection" => SqlServer,
-        var name => throw new KalvatoConfigurationException($"Kalvato supports PostgreSQL and SQL Server, not {name}."),
+        "MySqlConnection" => MySql,
+        "SqliteConnection" => Sqlite,
+        var name => throw new KalvatoConfigurationException($"Kalvato supports PostgreSQL, SQL Server, MySQL, MariaDB and SQLite, not {name}."),
     };
+
+    public static Dialect For(DatabaseKind kind) => kind switch
+    {
+        DatabaseKind.PostgreSql => PostgreSql,
+        DatabaseKind.SqlServer => SqlServer,
+        DatabaseKind.MySql => MySql,
+        DatabaseKind.Sqlite => Sqlite,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    public abstract DatabaseKind Kind { get; }
 
     public abstract string Quote(string name);
 
     public string Table(string? schema, string table) => schema is null ? Quote(table) : $"{Quote(schema)}.{Quote(table)}";
 
-    public abstract string EstimateSql { get; }
+    /// <summary>Asks for the size of a table without counting it. Null when the database does not know.</summary>
+    public abstract string? EstimateSql { get; }
 
     public abstract string LockSql(string table, string where);
 
     public async Task<long?> EstimateAsync(DbConnection connection, DbTransaction? transaction, string? schema, string table, CancellationToken cancellationToken)
     {
-        await using var command = Command(connection, transaction, EstimateSql, [Table(schema, table)]);
+        if (EstimateSql is not { } sql)
+        {
+            return null;
+        }
+
+        await using var command = Command(connection, transaction, sql, [EstimateName(schema, table)]);
         var value = await command.ExecuteScalarAsync(cancellationToken);
         return value is null or DBNull || Convert.ToInt64(value, CultureInfo.InvariantCulture) is < 0 ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture);
     }
+
+    protected virtual string EstimateName(string? schema, string table) => Table(schema, table);
 
     /// <summary>Creates a command. Values become the parameters @p0, @p1 and so on.</summary>
     public static DbCommand Command(DbConnection connection, DbTransaction? transaction, string sql, IReadOnlyList<object?> values)
@@ -67,16 +92,15 @@ internal abstract class Dialect
                 continue;
             }
 
-            var number = database.GetType().GetProperty("Number")?.GetValue(database) as int?;
-            return (database.SqlState, number) switch
+            return Reason(database) switch
             {
-                ("23505", _) or (_, 2601 or 2627) => new(FailureReason.Conflict, "Another record already has this value."),
-                ("23503", _) or (_, 547) => new(FailureReason.Conflict, "Other records depend on this one, or a linked record no longer exists."),
-                ("23502", _) or (_, 515) => new(FailureReason.Invalid, "A required value is missing."),
-                ("23514", _) => new(FailureReason.Invalid, "The database refused a value."),
-                ("22001", _) or (_, 2628 or 8152) => new(FailureReason.Invalid, "A value is too long."),
-                ("22003", _) or (_, 8115) => new(FailureReason.Invalid, "A number is too large."),
-                ("40001" or "40P01", _) or (_, 1205) => new(FailureReason.Conflict, "Someone else is changing the same data. Try again."),
+                Problem.Duplicate => new(FailureReason.Conflict, "Another record already has this value."),
+                Problem.Linked => new(FailureReason.Conflict, "Other records depend on this one, or a linked record no longer exists."),
+                Problem.Missing => new(FailureReason.Invalid, "A required value is missing."),
+                Problem.Refused => new(FailureReason.Invalid, "The database refused a value."),
+                Problem.TooLong => new(FailureReason.Invalid, "A value is too long."),
+                Problem.TooLarge => new(FailureReason.Invalid, "A number is too large."),
+                Problem.Busy => new(FailureReason.Conflict, "Someone else is changing the same data. Try again."),
                 _ => null,
             };
         }
@@ -84,21 +108,401 @@ internal abstract class Dialect
         return null;
     }
 
+    /// <summary>What went wrong, in the same words for every database.</summary>
+    internal enum Problem
+    {
+        Unknown,
+        Duplicate,
+        Linked,
+        Missing,
+        Refused,
+        TooLong,
+        TooLarge,
+        Busy,
+        Exists,
+    }
+
+    internal static Problem Reason(DbException error)
+    {
+        int Code(string property) => error.GetType().GetProperty(property)?.GetValue(error) as int? ?? 0;
+        return error.GetType().Name switch
+        {
+            "MySqlException" => Code("Number") switch
+            {
+                1062 or 1586 => Problem.Duplicate,
+                1216 or 1217 or 1451 or 1452 => Problem.Linked,
+                1048 or 1364 => Problem.Missing,
+                1265 or 1366 or 3819 or 4025 => Problem.Refused,
+                1406 => Problem.TooLong,
+                1264 or 1690 => Problem.TooLarge,
+                1205 or 1213 => Problem.Busy,
+                1050 or 1060 or 1061 => Problem.Exists,
+                _ => Problem.Unknown,
+            },
+            "SqliteException" => (Code("SqliteErrorCode"), Code("SqliteExtendedErrorCode")) switch
+            {
+                (_, 1555 or 2067 or 2579) => Problem.Duplicate,
+                (_, 787 or 1811) => Problem.Linked,
+                (_, 1299) => Problem.Missing,
+                (19 or 20, _) => Problem.Refused,
+                (5 or 6, _) => Problem.Busy,
+                _ => Problem.Unknown,
+            },
+            "SqlException" => Code("Number") switch
+            {
+                2601 or 2627 => Problem.Duplicate,
+                547 => Problem.Linked,
+                515 => Problem.Missing,
+                2628 or 8152 => Problem.TooLong,
+                8115 => Problem.TooLarge,
+                1205 => Problem.Busy,
+                _ => Problem.Unknown,
+            },
+            _ => error.SqlState switch
+            {
+                "23505" => Problem.Duplicate,
+                "23503" => Problem.Linked,
+                "23502" => Problem.Missing,
+                "23514" => Problem.Refused,
+                "22001" => Problem.TooLong,
+                "22003" => Problem.TooLarge,
+                "40001" or "40P01" => Problem.Busy,
+                _ => Problem.Unknown,
+            },
+        };
+    }
+
+    /// <summary>Limits a statement to some rows. The numbers are the names of parameters.</summary>
+    public abstract string Page(string order, string? take, string? skip);
+
+    /// <summary>Orders by a total, highest first, with missing totals at the end.</summary>
+    public abstract string Highest(string total);
+
+    /// <summary>Compares text without case. The pattern is the name of a parameter.</summary>
+    public virtual string Like(string column, PropertyModel? property, string pattern) => $"{column} like {pattern} escape '|'";
+
+    public virtual string EscapeLike(string text) =>
+        text.Replace("|", "||", StringComparison.Ordinal).Replace("%", "|%", StringComparison.Ordinal).Replace("_", "|_", StringComparison.Ordinal);
+
+    /// <summary>Prepares a column for comparing, sorting and totals.</summary>
+    public virtual string Comparable(string column, PropertyModel property) => column;
+
+    /// <summary>Reads a value of a type that the driver does not know as text.</summary>
+    public abstract string AsText(string column);
+
+    /// <summary>Turns a date into the first day of its day, month or year.</summary>
+    public abstract string Unit(string column, DateUnit unit, bool isUtc);
+
+    /// <summary>Adds whole numbers up without running out of digits.</summary>
+    public virtual string SumOfWhole(string column) => $"cast(sum(cast({column} as bigint)) as bigint)";
+
+    public abstract string AverageOfWhole(string column);
+
+    /// <summary>Writes a parameter that is compared with a column or stored in it.</summary>
+    public virtual string Parameter(string name, PropertyModel? property) => name;
+
+    /// <summary>Adds a row and returns its key.</summary>
+    public abstract string Insert(string table, EntityModel entity, IReadOnlyList<PropertyModel> properties, IReadOnlyList<string> parameters, bool keepKey);
+
+    /// <summary>True when an insert cannot tell which GUID the database made, so that Kalvato has to make it.</summary>
+    public virtual bool NeedsGuidKeys => false;
+
+    /// <summary>Removes rows of a join table.</summary>
+    /// <param name="table">The join table.</param>
+    /// <param name="source">Both linked tables, named a and b.</param>
+    /// <param name="keys">Finds the two linked rows.</param>
+    /// <param name="pairs">The quoted columns of the join table, and the columns they are equal to.</param>
+    public virtual string Unlink(string table, string source, string keys, IReadOnlyList<(string Column, string Value)> pairs) =>
+        $"delete from {table} where exists (select 1 from {source} where {keys} and {string.Join(" and ", pairs.Select(pair => $"{table}.{pair.Column} = {pair.Value}"))})";
+
+    /// <summary>The value true, as a statement writes it.</summary>
+    public virtual string True => "1";
+
+    /// <summary>What follows a select that reads no table.</summary>
+    public virtual string FromNothing => "";
+
+    /// <summary>False when the tables of Kalvato have the prefix kalvato_ instead of a schema.</summary>
+    protected virtual bool HasSchemas => false;
+
+    /// <summary>False when creating a table ends the transaction.</summary>
+    public virtual bool KeepsTablesInTransaction => true;
+
+    /// <summary>Returns something when the tables of Kalvato exist.</summary>
+    public abstract string StoreExists { get; }
+
+    /// <summary>Makes other servers wait while this one creates the tables. Null when the transaction does that already.</summary>
+    public virtual string? StoreLock => null;
+
+    /// <summary>Lets other servers go on. Null when the end of the transaction does that already.</summary>
+    public virtual string? StoreUnlock => null;
+
+    /// <summary>The type of a column in the tables of Kalvato.</summary>
+    /// <param name="kind">uuid, string, text, bool, time, int, long or serial.</param>
+    /// <param name="length">For string, how long the text can be.</param>
+    /// <param name="key">What follows a primary key, or nothing.</param>
+    public abstract string? StoreType(string kind, string length, string key);
+
+    /// <summary>Changes a statement on the tables of Kalvato to the way this database writes it.</summary>
+    public virtual string Store(string sql) => HasSchemas ? sql : sql.Replace("create schema kalvato;", "", StringComparison.Ordinal)
+        .Replace("kalvato.", "kalvato_", StringComparison.Ordinal).Replace("index ix_", "index ix_kalvato_", StringComparison.Ordinal);
+
+    public virtual string StoreInsert(string table, string columns, string values) => $"insert into {table} ({columns}) values ({values}) returning id";
+
+    protected virtual object? StoreValue(object? value) => value;
+
+    public DbCommand StoreCommand(DbConnection connection, DbTransaction? transaction, string sql, IReadOnlyList<object?> values) =>
+        Command(connection, transaction, Store(sql), [.. values.Select(StoreValue)]);
+
+    protected static string Limit(string order, string? take, string? skip, string all) =>
+        order + (take is not null ? $" limit {take}" : skip is not null ? all : "") + (skip is not null ? $" offset {skip}" : "");
+
+    private static string Columns(IEnumerable<PropertyModel> properties, Dialect dialect) => string.Join(", ", properties.Select(property => dialect.Quote(property.Column!)));
+
+    private static IEnumerable<PropertyModel> Keys(EntityModel entity) => entity.Key.Select(name => entity.FindProperty(name)!);
+
     private sealed class PostgreSqlDialect : Dialect
     {
+        private static readonly HashSet<string> Plain =
+            ["text", "character varying", "integer", "bigint", "smallint", "boolean", "uuid", "numeric", "double precision", "real", "date", "timestamp with time zone", "timestamp without time zone", "time without time zone", "interval", "bytea"];
+
+        public override DatabaseKind Kind => DatabaseKind.PostgreSql;
+
+        public override string True => "true";
+
+        protected override bool HasSchemas => true;
+
+        public override string StoreExists => "select to_regclass('kalvato.version')::text";
+
+        public override string StoreLock => "select pg_advisory_xact_lock(7215309441)";
+
+        public override string? StoreType(string kind, string length, string key) => kind switch
+        {
+            "uuid" or "text" or "int" => kind,
+            "string" => $"varchar({length})",
+            "bool" => "boolean",
+            "time" => "timestamptz",
+            "long" => "bigint",
+            "serial" => "bigserial",
+            _ => null,
+        } is { } type ? type + key : null;
+
         public override string EstimateSql => "select c.reltuples::bigint from pg_class c where c.oid = to_regclass(@p0)";
 
         public override string Quote(string name) => $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
         public override string LockSql(string table, string where) => $"select 1 from {table} where {where} for update";
+
+        public override string Page(string order, string? take, string? skip) => Limit(order, take, skip, "");
+
+        public override string Highest(string total) => $" order by {total} desc nulls last";
+
+        public override string Like(string column, PropertyModel? property, string pattern) =>
+            $"{column}{(property?.ColumnType is "text" or "character varying" ? "" : "::text")} ilike {pattern} escape '|'";
+
+        public override string AsText(string column) => $"{column}::text";
+
+        public override string Unit(string column, DateUnit unit, bool isUtc) =>
+            $"date_trunc('{unit.ToString().ToLowerInvariant()}', {column}{(isUtc ? " at time zone 'UTC'" : "")})::date";
+
+        public override string AverageOfWhole(string column) => $"avg(cast({column} as double precision))";
+
+        // PostgreSQL does not compare text with enums, json and similar types unless it is told what the text means.
+        public override string Parameter(string name, PropertyModel? property) =>
+            property is { ColumnType: { } type } && (property.EnumValues is not null || !Plain.Contains(type)) ? $"cast({name} as {type})" : name;
+
+        public override string Insert(string table, EntityModel entity, IReadOnlyList<PropertyModel> properties, IReadOnlyList<string> parameters, bool keepKey) =>
+            $"insert into {table} {(properties.Count == 0 ? "default values" : $"({Columns(properties, this)}) {(keepKey ? "overriding system value " : "")}values ({string.Join(", ", parameters)})")} returning {Columns(Keys(entity), this)}";
+
+        public override string Unlink(string table, string source, string keys, IReadOnlyList<(string Column, string Value)> pairs) =>
+            $"delete from {table} j using {source} where {keys} and {string.Join(" and ", pairs.Select(pair => $"j.{pair.Column} = {pair.Value}"))}";
     }
 
     private sealed class SqlServerDialect : Dialect
     {
+        public override DatabaseKind Kind => DatabaseKind.SqlServer;
+
+        protected override bool HasSchemas => true;
+
+        public override string StoreExists => "select object_id('kalvato.version')";
+
+        public override string StoreLock => "exec sp_getapplock @Resource = 'kalvato', @LockMode = 'Exclusive', @LockTimeout = 30000";
+
+        public override string? StoreType(string kind, string length, string key) => kind switch
+        {
+            "uuid" => "uniqueidentifier",
+            "string" => $"nvarchar({length})",
+            "text" => "nvarchar(max)",
+            "bool" => "bit",
+            "time" => "datetime2(3)",
+            "int" => "int",
+            "long" => "bigint",
+            "serial" => "bigint identity(1,1)",
+            _ => null,
+        } is { } type ? type + key : null;
+
+        // SQL Server wants a new schema to be alone in its batch.
+        public override string Store(string sql) => sql.Replace("create schema kalvato;", "exec('create schema kalvato');", StringComparison.Ordinal);
+
+        public override string StoreInsert(string table, string columns, string values) => $"insert into {table} ({columns}) output inserted.id values ({values})";
+
         public override string EstimateSql => "select sum(rows) from sys.partitions where object_id = object_id(@p0) and index_id in (0, 1)";
 
         public override string Quote(string name) => $"[{name.Replace("]", "]]", StringComparison.Ordinal)}]";
 
         public override string LockSql(string table, string where) => $"select 1 from {table} with (updlock, holdlock) where {where}";
+
+        public override string Page(string order, string? take, string? skip) =>
+            $"{(order.Length == 0 ? " order by (select null)" : order)} offset {skip ?? "0"} rows{(take is null ? "" : $" fetch next {take} rows only")}";
+
+        public override string Highest(string total) => $" order by {total} desc";
+
+        public override string EscapeLike(string text) => base.EscapeLike(text).Replace("[", "|[", StringComparison.Ordinal);
+
+        public override string AsText(string column) => $"convert(nvarchar(max), {column})";
+
+        public override string Unit(string column, DateUnit unit, bool isUtc) => unit switch
+        {
+            DateUnit.Day => $"cast({column} as date)",
+            DateUnit.Month => $"datefromparts(year({column}), month({column}), 1)",
+            _ => $"datefromparts(year({column}), 1, 1)",
+        };
+
+        public override string AverageOfWhole(string column) => $"avg(cast({column} as float))";
+
+        // A parameter is wide text. Without the cast, SQL Server would not use the index of a narrow column.
+        public override string Parameter(string name, PropertyModel? property) =>
+            property?.ColumnType is { } type && (type.StartsWith("varchar", StringComparison.Ordinal) || type.StartsWith("char", StringComparison.Ordinal)) ? $"cast({name} as {type})" : name;
+
+        // OUTPUT without INTO fails on tables with triggers, so the key goes through a table variable.
+        public override string Insert(string table, EntityModel entity, IReadOnlyList<PropertyModel> properties, IReadOnlyList<string> parameters, bool keepKey)
+        {
+            var types = string.Join(", ", Keys(entity).Select((key, index) => $"k{index} {key.ColumnType}{(key.ColumnType is "decimal" or "numeric" ? $"(38, {key.Scale ?? 0})" : "")}"));
+            var into = $"output {string.Join(", ", Keys(entity).Select(key => $"inserted.{Quote(key.Column!)}"))} into @keys";
+            var insert = properties.Count == 0
+                ? $"insert into {table} {into} default values"
+                : $"insert into {table} ({Columns(properties, this)}) {into} values ({string.Join(", ", parameters)})";
+            return $"declare @keys table ({types}); {insert}; select * from @keys;";
+        }
+
+        public override string Unlink(string table, string source, string keys, IReadOnlyList<(string Column, string Value)> pairs) =>
+            $"delete j from {table} j join ({source}) on {string.Join(" and ", pairs.Select(pair => $"j.{pair.Column} = {pair.Value}"))} where {keys}";
+    }
+
+    /// <summary>MySQL, MariaDB and databases that speak the same language, such as TiDB.</summary>
+    private sealed class MySqlDialect : Dialect
+    {
+        public override DatabaseKind Kind => DatabaseKind.MySql;
+
+        public override string FromNothing => " from dual";
+
+        public override bool KeepsTablesInTransaction => false;
+
+        public override string StoreExists => "select 1 from information_schema.tables where table_schema = database() and table_name = 'kalvato_version'";
+
+        public override string StoreLock => "select get_lock('kalvato', 30)";
+
+        public override string StoreUnlock => "select release_lock('kalvato')";
+
+        public override string? StoreType(string kind, string length, string key) => kind switch
+        {
+            "uuid" => "char(36)",
+            "string" => $"varchar({length})",
+            "text" => "longtext",
+            "bool" => "boolean",
+            "time" => "datetime(6)",
+            "int" => "int",
+            "long" => "bigint",
+            "serial" => "bigint auto_increment",
+            _ => null,
+        } is { } type ? type + key : null;
+
+        // Names and keys must differ when only their case differs, whatever the database usually does.
+        public override string Store(string sql) => base.Store(sql).Replace("\n);", "\n) default charset = utf8mb4 collate = utf8mb4_bin;", StringComparison.Ordinal);
+
+        public override string StoreInsert(string table, string columns, string values) => $"insert into {table} ({columns}) values ({values}); select last_insert_id()";
+
+        // A connection string can ask for binary GUIDs, so the text is written here.
+        protected override object? StoreValue(object? value) => value is Guid id ? id.ToString() : value;
+
+        public override string EstimateSql => "select table_rows from information_schema.tables where table_schema = database() and table_name = @p0";
+
+        protected override string EstimateName(string? schema, string table) => table;
+
+        public override string Quote(string name) => $"`{name.Replace("`", "``", StringComparison.Ordinal)}`";
+
+        public override string LockSql(string table, string where) => $"select 1 from {table} where {where} for update";
+
+        // There is no way to skip rows without a limit, so the limit is the largest number there is.
+        public override string Page(string order, string? take, string? skip) => Limit(order, take, skip, " limit 18446744073709551615");
+
+        public override string Highest(string total) => $" order by {total} desc";
+
+        public override string AsText(string column) => $"cast({column} as char)";
+
+        public override string Unit(string column, DateUnit unit, bool isUtc) => unit switch
+        {
+            DateUnit.Day => $"cast({column} as date)",
+            DateUnit.Month => $"cast(date_format({column}, '%Y-%m-01') as date)",
+            _ => $"cast(date_format({column}, '%Y-01-01') as date)",
+        };
+
+        public override string SumOfWhole(string column) => $"cast(sum({column}) as signed)";
+
+        public override string AverageOfWhole(string column) => $"avg({column}) + 0e0";
+
+        public override bool NeedsGuidKeys => true;
+
+        public override string Insert(string table, EntityModel entity, IReadOnlyList<PropertyModel> properties, IReadOnlyList<string> parameters, bool keepKey)
+        {
+            var keys = Keys(entity).Select(key => properties.ToList().FindIndex(property => property.Name == key.Name) is var index and >= 0 ? parameters[index] : "last_insert_id()");
+            return $"insert into {table} ({Columns(properties, this)}) values ({string.Join(", ", parameters)}); select {string.Join(", ", keys)}";
+        }
+    }
+
+    private sealed class SqliteDialect : Dialect
+    {
+        public override DatabaseKind Kind => DatabaseKind.Sqlite;
+
+        public override string StoreExists => "select name from sqlite_master where type = 'table' and name = 'kalvato_version'";
+
+        public override string? StoreType(string kind, string length, string key) => kind switch
+        {
+            "serial" => $"integer{key} autoincrement",
+            "bool" or "int" or "long" => "integer" + key,
+            "uuid" or "string" or "text" or "time" => "text" + key,
+            _ => null,
+        };
+
+        public override string? EstimateSql => null;
+
+        public override string Quote(string name) => $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+
+        // A transaction that writes already has the whole file for itself.
+        public override string LockSql(string table, string where) => $"select 1 from {table} where {where}";
+
+        public override string Page(string order, string? take, string? skip) => Limit(order, take, skip, " limit -1");
+
+        public override string Highest(string total) => $" order by {total} desc";
+
+        // EF Core keeps decimals as text, and as text 9 comes after 10.
+        public override string Comparable(string column, PropertyModel property) =>
+            property.Type == typeof(decimal) && property.ColumnType is { } type && (type.Contains("text", StringComparison.Ordinal) || type.Contains("char", StringComparison.Ordinal))
+                ? $"cast({column} as real)" : column;
+
+        public override string AsText(string column) => $"cast({column} as text)";
+
+        public override string Unit(string column, DateUnit unit, bool isUtc) => unit switch
+        {
+            DateUnit.Day => $"strftime('%Y-%m-%d', {column})",
+            DateUnit.Month => $"strftime('%Y-%m-01', {column})",
+            _ => $"strftime('%Y-01-01', {column})",
+        };
+
+        public override string SumOfWhole(string column) => $"sum({column})";
+
+        public override string AverageOfWhole(string column) => $"avg({column})";
+
+        public override string Insert(string table, EntityModel entity, IReadOnlyList<PropertyModel> properties, IReadOnlyList<string> parameters, bool keepKey) =>
+            $"insert into {table} {(properties.Count == 0 ? "default values" : $"({Columns(properties, this)}) values ({string.Join(", ", parameters)})")} returning {Columns(Keys(entity), this)}";
     }
 }

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using Kalvato.Data;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kalvato.Cli.Tests;
@@ -11,11 +12,11 @@ public sealed class ServeTests(Databases databases)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Theory, InlineData(true), InlineData(false)]
-    public async Task Opens_an_unknown_database_quickly_and_read_only(bool isPostgres)
+    [Theory, MemberData(nameof(Databases.Kinds), MemberType = typeof(Databases))]
+    public async Task Opens_an_unknown_database_quickly_and_read_only(DatabaseKind kind)
     {
         var watch = Stopwatch.StartNew();
-        await using var app = await Running.StartAsync(new Database(databases.Connection(isPostgres), null, []), canWrite: false);
+        await using var app = await Running.StartAsync(new Database(databases.Connection(kind), null, []), canWrite: false);
         var panel = await app.Client.GetFromJsonAsync<JsonElement>("admin/api/meta", Token);
         var response = await app.PostAsync("resources/customers/list", new { });
         var list = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
@@ -28,23 +29,23 @@ public sealed class ServeTests(Databases databases)
 
         var refused = await app.PostAsync("resources/tags/records", new { values = new { Name = "New" } });
         Assert.False(refused.IsSuccessStatusCode);
-        Assert.Equal(1L, Convert.ToInt64(await databases.ReadAsync(isPostgres, "select count(*) from tags"), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(1L, Convert.ToInt64(await databases.ReadAsync(kind, "select count(*) from tags"), System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    [Theory, InlineData(true), InlineData(false)]
-    public async Task Saves_when_writing_is_allowed(bool isPostgres)
+    [Theory, MemberData(nameof(Databases.Kinds), MemberType = typeof(Databases))]
+    public async Task Saves_when_writing_is_allowed(DatabaseKind kind)
     {
-        await using var app = await Running.StartAsync(new Database(databases.Connection(isPostgres), null, []), canWrite: true);
+        await using var app = await Running.StartAsync(new Database(databases.Connection(kind), null, []), canWrite: true);
         var saved = await app.PostAsync("resources/employees/records", new { values = new { FullName = "Cleo" } });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Token));
-        Assert.Equal("Cleo", await databases.ReadAsync(isPostgres, "select max(full_name) from employees"));
+        Assert.Equal("Cleo", await databases.ReadAsync(kind, "select max(full_name) from employees"));
     }
 
     [Fact]
     public async Task Exported_files_are_gone_when_the_tool_stops()
     {
         string folder;
-        await using (var app = await Running.StartAsync(new Database(databases.Connection(true), null, []), canWrite: false))
+        await using (var app = await Running.StartAsync(new Database(databases.Connection(), null, []), canWrite: false))
         {
             var response = await app.PostAsync("resources/customers/export", new { format = "csv" });
             var job = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
@@ -67,7 +68,7 @@ public sealed class ServeTests(Databases databases)
     [Fact]
     public async Task Refuses_a_name_that_only_points_to_this_computer()
     {
-        await using var app = await Running.StartAsync(new Database(databases.Connection(true), null, []), canWrite: false);
+        await using var app = await Running.StartAsync(new Database(databases.Connection(), null, []), canWrite: false);
         using var request = new HttpRequestMessage(HttpMethod.Get, "admin/api/meta");
         request.Headers.Host = "evil.example";
         Assert.Equal(HttpStatusCode.BadRequest, (await app.Client.SendAsync(request, Token)).StatusCode);

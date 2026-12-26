@@ -39,7 +39,8 @@ internal sealed class SqlDataProvider(Func<IServiceProvider, DbConnection> conne
     {
         await using var connection = connect(services);
         await connection.OpenAsync(cancellationToken);
-        var isPostgres = Dialect.For(connection) == Dialect.PostgreSql;
+        var kind = Dialect.For(connection).Kind;
+        var isPostgres = kind == DatabaseKind.PostgreSql;
         await using var command = Dialect.Command(connection, null, $"select * from ({query.Trim().TrimEnd(';')}) q where 1 = 0", []);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var properties = new List<PropertyModel>();
@@ -49,22 +50,8 @@ internal sealed class SqlDataProvider(Func<IServiceProvider, DbConnection> conne
             type = type[(type.LastIndexOf('.') + 1)..];
             var column = reader.GetName(index);
             var property = Resources.Names.Pascal(column);
-            var shortType = type.Split('(')[0] switch
-            {
-                "integer" => "int4",
-                "bigint" when isPostgres => "int8",
-                "smallint" when isPostgres => "int2",
-                "double precision" => "float8",
-                "real" when isPostgres => "float4",
-                "boolean" => "bool",
-                "character varying" => "varchar",
-                "character" => "bpchar",
-                "timestamp with time zone" => "timestamptz",
-                "timestamp without time zone" => "timestamp",
-                "time without time zone" => "time",
-                var other => other,
-            };
-            var (mapped, asText) = Catalog.MapType(shortType, isPostgres);
+            var shortType = isPostgres ? PostgresName(type.Split('(')[0]) : kind == DatabaseKind.SqlServer ? type.Split('(')[0] : type;
+            var (mapped, asText) = Catalog.MapType(shortType, kind);
             properties.Add(new PropertyModel
             {
                 Name = property,
@@ -89,6 +76,23 @@ internal sealed class SqlDataProvider(Func<IServiceProvider, DbConnection> conne
                 : throw new KalvatoConfigurationException($"The query of {name} has no column called '{key}'. Override SourceKey with the name of a unique column."),
         };
     }
+
+    /// <summary>The driver gives the long names of types, and the catalog has the short ones.</summary>
+    private static string PostgresName(string type) => type switch
+    {
+        "integer" => "int4",
+        "bigint" => "int8",
+        "smallint" => "int2",
+        "double precision" => "float8",
+        "real" => "float4",
+        "boolean" => "bool",
+        "character varying" => "varchar",
+        "character" => "bpchar",
+        "timestamp with time zone" => "timestamptz",
+        "timestamp without time zone" => "timestamp",
+        "time without time zone" => "time",
+        _ => type,
+    };
 
     public async Task<T> RunAsync<T>(IServiceProvider services, bool transaction, Func<IDataSession, Task<T>> work, CancellationToken cancellationToken)
     {
@@ -161,7 +165,7 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
             {
                 AggregateFunction.Count => typeof(int),
                 AggregateFunction.Min or AggregateFunction.Max => DataPath.Resolve(query.Entity, aggregate.Path!).Type,
-                _ => typeof(object),
+                _ => DataPath.Resolve(query.Entity, aggregate.Path!).Type == typeof(decimal) ? typeof(decimal) : typeof(object),
             }));
         return QueryAsync(writer.Aggregate(query, groups, aggregates), writer.Values, [.. types], cancellationToken);
     }
@@ -169,6 +173,11 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
     public async Task<IReadOnlyList<object>> InsertAsync(
         EntityModel entity, IReadOnlyDictionary<string, object?> values, bool keepKey, CancellationToken cancellationToken)
     {
+        if (_dialect.NeedsGuidKeys && entity.Key.Where(name => entity.FindProperty(name)!.Type == typeof(Guid) && values.GetValueOrDefault(name) is null).ToList() is { Count: > 0 } missing)
+        {
+            values = new Dictionary<string, object?>([.. values.Where(pair => !missing.Contains(pair.Key)), .. missing.Select(name => KeyValuePair.Create(name, (object?)Guid.NewGuid()))]);
+        }
+
         var writer = new SqlWriter(_dialect);
         var sql = writer.Insert(entity, values, keepKey);
         var identity = keepKey && _dialect == Dialect.SqlServer && await HasIdentityAsync(entity, cancellationToken);
@@ -245,7 +254,7 @@ internal sealed class SqlSession(DbConnection connection, DbTransaction? transac
             var row = new object?[types.Length];
             for (var index = 0; index < row.Length; index++)
             {
-                row[index] = SqlValues.FromDatabase(reader.GetValue(index), types[index]);
+                row[index] = DatabaseValue.Read(reader.GetValue(index), types[index]);
             }
 
             yield return row;

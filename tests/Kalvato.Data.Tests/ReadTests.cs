@@ -8,7 +8,7 @@ namespace Kalvato.Data.Tests;
 
 public class ReadTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private Task<Session> OpenAsync(Source source, params string[] roles) =>
         Session.OpenAsync(databases, source, panel => panel.AddResource<Orders>().AddResource<Customers>().AddResource<Products>().AddResource<Categories>().AddResource<ClosedTags>(), roles);
@@ -152,8 +152,8 @@ public class ReadTests(Databases databases)
 
         var list = await session.ListAsync("orders", new() { PageSize = 5, Filters = Filters("""{"Status":"Delivered"}""") });
 
-        Assert.Equal(await orders.SumAsync(o => o.Total, TestContext.Current.CancellationToken), decimal.Parse((string)list.Totals["Total"]["sum"]!, System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(await orders.MaxAsync(o => o.Total, TestContext.Current.CancellationToken), decimal.Parse((string)list.Totals["Total"]["max"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal((await orders.Select(o => o.Total).ToListAsync(TestContext.Current.CancellationToken)).Sum(), decimal.Parse((string)list.Totals["Total"]["sum"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal((await orders.Select(o => o.Total).ToListAsync(TestContext.Current.CancellationToken)).Max(), decimal.Parse((string)list.Totals["Total"]["max"]!, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Theory, MemberData(nameof(Sources))]

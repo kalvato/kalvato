@@ -19,7 +19,7 @@ public sealed class UserPagesTests(Databases databases)
 {
     private const string Owner = "Owner";
 
-    public static readonly TheoryData<Source> Sources = [Source.PostgresEf, Source.SqlServerEf];
+    public static readonly TheoryData<Source> Sources = Server.Sources(onlyEf: true);
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -186,13 +186,17 @@ public sealed class UserPagesTests(Databases databases)
         public static async Task<Host> StartAsync(Databases databases, Source source)
         {
             // A database of its own, because the shop has no accounts.
-            var connection = new DbConnectionStringBuilder { ConnectionString = databases.ConnectionString(source) };
-            connection["Database"] = $"kalvato_test_accounts_net{Environment.Version.Major}";
+            using (databases.Scope(source))
+            {
+                // Skips the test when there is no server.
+            }
+
+            var connection = Server.Of(source).Database($"kalvato_test_accounts_net{Environment.Version.Major}")!;
             var outbox = new Outbox();
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
             builder.Logging.ClearProviders();
             builder.WebHost.UseTestServer();
-            builder.Services.AddDbContext<Accounts>(options => _ = source == Source.PostgresEf ? options.UseNpgsql(connection.ConnectionString) : options.UseSqlServer(connection.ConnectionString));
+            builder.Services.AddDbContext<Accounts>(options => Server.Of(source).Use(options, connection));
             builder.Services.AddIdentity<IdentityUser, IdentityRole>(options => options.User.RequireUniqueEmail = true).AddEntityFrameworkStores<Accounts>().AddDefaultTokenProviders();
             builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
             builder.Services.AddAuthorizationBuilder().AddPolicy("ManageUsers", policy => policy.RequireRole(Owner));

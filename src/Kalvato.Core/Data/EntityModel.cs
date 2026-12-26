@@ -108,6 +108,12 @@ public sealed class PropertyModel
     /// <summary>True when the database converts the value to text, because the driver has no matching type.</summary>
     internal bool ReadAsText { get; init; }
 
+    /// <summary>
+    /// True when the column says little about its values, because the database has few types: SQLite keeps dates and GUIDs as text.
+    /// A class that names a better type is then right.
+    /// </summary>
+    internal bool IsLoose { get; init; }
+
     /// <summary>The database column.</summary>
     public string? Column { get; init; }
 

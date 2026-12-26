@@ -1,0 +1,91 @@
+name: Databases
+
+# Runs the tests on every database that Kalvato says it supports. The CI workflow covers the most common ones on each push.
+on:
+  push:
+    branches: [databases]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MySQL 8.4
+            run: -p 3306:3306 -e MYSQL_ALLOW_EMPTY_PASSWORD=1 mysql:8.4
+            ready: mysqladmin ping -h 127.0.0.1
+            mysql: Server=127.0.0.1;User=root
+            old: true
+          - name: MySQL 9
+            run: -p 3306:3306 -e MYSQL_ALLOW_EMPTY_PASSWORD=1 mysql:9
+            ready: mysqladmin ping -h 127.0.0.1
+            mysql: Server=127.0.0.1;User=root
+          - name: MariaDB 11
+            run: -p 3306:3306 -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 mariadb:11.8
+            ready: healthcheck.sh --connect --innodb_initialized
+            mysql: Server=127.0.0.1;User=root
+            old: true
+          - name: MariaDB 10.11
+            run: -p 3306:3306 -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 mariadb:10.11
+            ready: healthcheck.sh --connect --innodb_initialized
+            mysql: Server=127.0.0.1;User=root
+          - name: TiDB
+            run: -p 4000:4000 pingcap/tidb:v8.5.4
+            mysql: Server=127.0.0.1;Port=4000;User=root
+          - name: Supabase
+            run: -p 5432:5432 -e POSTGRES_PASSWORD=kalvato-ci supabase/postgres:17.12.0.013
+            ready: pg_isready -h 127.0.0.1 -U postgres
+            postgres: Host=127.0.0.1;Username=supabase_admin;Password=kalvato-ci
+          - name: CockroachDB
+            run: -p 26257:26257 cockroachdb/cockroach:v26.3.8 start-single-node --insecure
+            postgres: Host=127.0.0.1;Port=26257;Username=root
+          - name: YugabyteDB
+            run: -p 5433:5433 yugabytedb/yugabyte:2025.2.9.1-b3 bin/yugabyted start --background=false
+            postgres: Host=127.0.0.1;Port=5433;Username=yugabyte
+    env:
+      KALVATO_TEST_MYSQL: ${{ matrix.mysql }}
+      KALVATO_TEST_POSTGRES: ${{ matrix.postgres }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+      - name: Start the database
+        run: docker run -d --name database ${{ matrix.run }}
+      - name: Build the UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - run: dotnet build tests/Kalvato.Data.Tests -c Release
+      - run: dotnet build tests/Kalvato.Cli.Tests -c Release
+      - name: Wait for the database
+        run: |
+          for i in $(seq 60); do docker exec database ${{ matrix.ready || 'true' }} && break; sleep 2; done
+          sleep 5
+          docker logs --tail 5 database
+      - run: dotnet test tests/Kalvato.Data.Tests -c Release --no-build -f net10.0
+      - run: dotnet test tests/Kalvato.Cli.Tests -c Release --no-build -f net10.0
+        if: always()
+      - run: dotnet test tests/Kalvato.Data.Tests -c Release --no-build -f net8.0
+        if: always() && matrix.old
+      - run: dotnet test tests/Kalvato.Cli.Tests -c Release --no-build -f net8.0
+        if: always() && matrix.old

@@ -240,12 +240,12 @@ public sealed class ResourceDefinition
     internal static string DefaultTitle(EntityModel entity)
     {
         string[] names = ["Name", "Title", "FullName", "DisplayName", "Label", "Number", "Code", "Subject", "Email", "UserName", "Reference", "Sku", "Slug"];
-        var texts = entity.Properties.Where(p => p.Type == typeof(string) && p.EnumValues is null).ToList();
+        var texts = entity.Properties.Where(p => p.Type == typeof(string) && p.EnumValues is null && !p.ReadAsText).ToList();
         return names.Select(name => texts.Find(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(p => p is not null)?.Name
             ?? texts.Find(p => names.Any(name => p.Name.EndsWith(name, StringComparison.OrdinalIgnoreCase)))?.Name
             ?? texts.Find(p => p.MaxLength is null or <= 200)?.Name
             ?? entity.Key.FirstOrDefault()
-            ?? entity.Properties[0].Name;
+            ?? (entity.Properties.FirstOrDefault(p => !p.ReadAsText) ?? entity.Properties[0]).Name;
     }
 }
 

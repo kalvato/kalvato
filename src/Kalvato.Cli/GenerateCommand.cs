@@ -26,7 +26,7 @@ internal static class GenerateCommand
 
         var database = Database.From(arguments);
         await database.CheckAsync(cancellationToken);
-        var generator = await ReadAsync(database, new(space, forEf ? context : null, database.IsPostgres), cancellationToken);
+        var generator = await ReadAsync(database, new(space, forEf ? context : null, database.Kind), cancellationToken);
         var result = await GeneratedFiles.WriteAsync(folder, generator.Files(), cancellationToken);
 
         await output.WriteLineAsync($"{result.Written.Count} files written to {folder}, {result.Same} already up to date.");

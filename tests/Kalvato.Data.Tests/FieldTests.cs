@@ -9,7 +9,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Every kind of field that has rules of its own, on both databases and with both providers.</summary>
 public sealed class FieldTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     [Theory, MemberData(nameof(Sources))]
     public async Task Values_are_stored_and_come_back(Source source)

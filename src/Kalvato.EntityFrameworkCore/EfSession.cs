@@ -11,8 +11,7 @@ namespace Kalvato.EntityFrameworkCore;
 /// <summary>One unit of work on a DbContext.</summary>
 internal sealed class EfSession(DbContext context) : IDataSession
 {
-    // SQL Server compares text without case by default. PostgreSQL does not.
-    private readonly bool _ignoreCase = context.Database.ProviderName?.Contains("SqlServer", StringComparison.Ordinal) != true;
+    private readonly EfRules _rules = EfRules.Of(context);
 
     public DbConnection Connection => context.Database.GetDbConnection();
 
@@ -28,7 +27,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         var ordered = false;
         foreach (var sort in query.Sort)
         {
-            var key = EfExpressions.Lambda(query.Entity, row => EfExpressions.Path(row, DataPath.Resolve(query.Entity, sort.Path)));
+            var key = EfExpressions.Lambda(query.Entity, row => EfExpressions.Sortable(EfExpressions.Path(row, DataPath.Resolve(query.Entity, sort.Path)), _rules));
             var method = (ordered ? "ThenBy" : "OrderBy") + (sort.Descending ? "Descending" : "");
             source = Call(source, method, [query.Entity.ClrType!, key.ReturnType], Expression.Quote(key));
             ordered = true;
@@ -102,12 +101,12 @@ internal sealed class EfSession(DbContext context) : IDataSession
         var values = new List<Expression>();
         string[] names = ["First", "Second"];
         values.AddRange(names.Take(groups.Count).Select(name => EfExpressions.Box(Expression.Property(Expression.Property(group, "Key"), name))));
-        values.AddRange(aggregates.Select(aggregate => EfExpressions.Box(Total(group, query.Entity, aggregate))));
+        values.AddRange(aggregates.Select(aggregate => EfExpressions.Box(Total(group, query.Entity, aggregate, _rules))));
         var select = Expression.Lambda(Expression.NewArrayInit(typeof(object), values), group);
         if (query.Take is { } most)
         {
             // PostgreSQL would put groups without a value first.
-            var total = Total(group, query.Entity, aggregates[0]);
+            var total = Total(group, query.Entity, aggregates[0], _rules);
             var order = Expression.Lambda(total, group);
             var isEmpty = Expression.Lambda(total.Type.IsValueType && Nullable.GetUnderlyingType(total.Type) is null ? Expression.Constant(false) : Expression.Equal(total, Expression.Constant(null, total.Type)), group);
             if (isEmpty.Body is not ConstantExpression)
@@ -132,6 +131,15 @@ internal sealed class EfSession(DbContext context) : IDataSession
                     _ => row[index],
                 };
             }
+
+            // Some totals had to be made of another type.
+            for (var index = 0; _rules.IsSqlite && index < aggregates.Count; index++)
+            {
+                if (aggregates[index].Path is { } text && DataPath.Resolve(query.Entity, text).Type is var wanted && (wanted == typeof(decimal) || wanted == typeof(DateTimeOffset)))
+                {
+                    row[groups.Count + index] = DatabaseValue.Read(row[groups.Count + index], wanted);
+                }
+            }
         }
 
         return rows.Count > 0 || groups.Count > 0
@@ -147,7 +155,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         Set(entry, values);
         entry.State = EntityState.Added;
 
-        var identity = keepKey && !_ignoreCase && entity.Key.Any(name =>
+        var identity = keepKey && !_rules.IgnoreCase && entity.Key.Any(name =>
             entry.Metadata.FindProperty(name)!.FindAnnotation("SqlServer:ValueGenerationStrategy")?.Value?.ToString() == "IdentityColumn"
             || (entity.FindProperty(name)!.IsGenerated && entity.FindProperty(name)!.Type != typeof(Guid)));
         var table = Dialect.SqlServer.Table(entity.Schema, entity.Table!);
@@ -240,7 +248,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
 
         // Loads only the link in question, because the whole collection could be large.
         var filter = EfExpressions.Lambda(from.Navigation.Target, row => EfExpressions.Filter(
-            row, from.Navigation.Target, Engine.PanelEngine.KeyFilter(from.Navigation.Target, target), _ignoreCase));
+            row, from.Navigation.Target, Engine.PanelEngine.KeyFilter(from.Navigation.Target, target), _rules));
         var query = Call(collection.Query(), nameof(Queryable.Where), [from.Navigation.Target.ClrType!], Expression.Quote(filter));
         await InvokeTask(nameof(EntityFrameworkQueryableExtensions.LoadAsync), from.Navigation.Target.ClrType!, query, cancellationToken);
         return (collection, parent);
@@ -322,7 +330,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
         if (query.Via is { } via)
         {
             var parent = (IQueryable)SetMethod.MakeGenericMethod(via.Parent.ClrType!).Invoke(context, null)!;
-            var where = EfExpressions.Lambda(via.Parent, row => EfExpressions.Filter(row, via.Parent, Engine.PanelEngine.KeyFilter(via.Parent, via.Key), _ignoreCase));
+            var where = EfExpressions.Lambda(via.Parent, row => EfExpressions.Filter(row, via.Parent, Engine.PanelEngine.KeyFilter(via.Parent, via.Key), _rules));
             var row = Expression.Parameter(via.Parent.ClrType!, "p");
             var many = Expression.Lambda(
                 typeof(Func<,>).MakeGenericType(via.Parent.ClrType!, typeof(IEnumerable<>).MakeGenericType(type)), EfExpressions.Collection(row, via.Navigation), row);
@@ -343,7 +351,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
 
         return query.Filter is null ? source : Call(
             source, nameof(Queryable.Where), [type],
-            Expression.Quote(EfExpressions.Lambda(query.Entity, row => EfExpressions.Filter(row, query.Entity, query.Filter, _ignoreCase))));
+            Expression.Quote(EfExpressions.Lambda(query.Entity, row => EfExpressions.Filter(row, query.Entity, query.Filter, _rules))));
     }
 
     private static Expression GroupValue(Expression value, DateUnit? unit)
@@ -372,7 +380,7 @@ internal sealed class EfSession(DbContext context) : IDataSession
             Expression.Equal(value, Expression.Constant(null, value.Type)), Expression.Constant(null, result), Expression.Convert(part, result));
     }
 
-    private static Expression Total(ParameterExpression group, EntityModel entity, Aggregate aggregate)
+    private static Expression Total(ParameterExpression group, EntityModel entity, Aggregate aggregate, EfRules rules)
     {
         var type = entity.ClrType!;
         if (aggregate.Function == AggregateFunction.Count)
@@ -387,7 +395,8 @@ internal sealed class EfSession(DbContext context) : IDataSession
             target = path.Type == typeof(decimal) ? typeof(decimal?) : path.Type == typeof(double) || path.Type == typeof(float) ? typeof(double?) : typeof(long?);
         }
 
-        var selector = EfExpressions.Lambda(entity, row => Expression.Convert(EfExpressions.Path(row, path), target));
+        var selector = EfExpressions.Lambda(entity, row => EfExpressions.Sortable(Expression.Convert(EfExpressions.Path(row, path), target), rules));
+        target = selector.ReturnType;
         return aggregate.Function is AggregateFunction.Sum or AggregateFunction.Average
             ? Expression.Call(typeof(Enumerable), aggregate.Function.ToString(), [type], group, selector)
             : Expression.Call(typeof(Enumerable), aggregate.Function.ToString(), [type, target], group, selector);

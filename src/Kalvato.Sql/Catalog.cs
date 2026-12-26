@@ -6,20 +6,24 @@ using Kalvato.Resources;
 namespace Kalvato.Sql;
 
 /// <summary>Reads tables, keys and links from the database.</summary>
-internal static class Catalog
+internal static partial class Catalog
 {
     public static async Task<DataModel> ReadAsync(DbConnection connection, SqlOptions options, CancellationToken cancellationToken)
     {
-        var isPostgres = Dialect.For(connection) == Dialect.PostgreSql;
-        var columns = (await connection.QueryAsync<ColumnRow>(new CommandDefinition(isPostgres ? PostgresColumns : SqlServerColumns, cancellationToken: cancellationToken)))
-            .Where(row => options.Schemas.Count == 0 || options.Schemas.Contains(row.Schema)).ToList();
-        var indexes = (await connection.QueryAsync<IndexRow>(new CommandDefinition(isPostgres ? PostgresIndexes : SqlServerIndexes, cancellationToken: cancellationToken)))
-            .GroupBy(row => (row.Schema, row.Table, row.Name)).ToList();
-        var links = (await connection.QueryAsync<LinkRow>(new CommandDefinition(isPostgres ? PostgresLinks : SqlServerLinks, cancellationToken: cancellationToken)))
-            .GroupBy(row => (row.Schema, row.Table, row.Name)).ToList();
-        var enums = isPostgres
-            ? (await connection.QueryAsync<(string Type, string Label)>(new CommandDefinition(PostgresEnums, cancellationToken: cancellationToken)))
-                .GroupBy(row => row.Type).ToDictionary(group => group.Key, group => group.Select(row => row.Label).ToList())
+        var kind = Dialect.For(connection).Kind;
+        var (columnSql, indexSql, linkSql) = kind switch
+        {
+            DatabaseKind.PostgreSql => (PostgresColumns, PostgresIndexes, PostgresLinks),
+            DatabaseKind.SqlServer => (SqlServerColumns, SqlServerIndexes, SqlServerLinks),
+            DatabaseKind.MySql => (MySqlColumns, MySqlIndexes, MySqlLinks),
+            _ => (SqliteColumns, SqliteIndexes, SqliteLinks),
+        };
+        async Task<IEnumerable<T>> ReadAsync<T>(string sql) => await connection.QueryAsync<T>(new CommandDefinition(sql, cancellationToken: cancellationToken));
+        var columns = (await ReadAsync<ColumnRow>(columnSql)).Where(row => options.Schemas.Count == 0 || row.Schema.Length == 0 || options.Schemas.Contains(row.Schema)).ToList();
+        var indexes = (await ReadAsync<IndexRow>(indexSql)).GroupBy(row => (row.Schema, row.Table, row.Name)).ToList();
+        var links = (await ReadAsync<LinkRow>(linkSql)).GroupBy(row => (row.Schema, row.Table, row.Name)).ToList();
+        var enums = kind == DatabaseKind.PostgreSql
+            ? (await ReadAsync<(string Type, string Label)>(PostgresEnums)).GroupBy(row => row.Type).ToDictionary(group => group.Key, group => group.Select(row => row.Label).ToList())
             : [];
 
         var entities = new Dictionary<(string Schema, string Table), EntityModel>();
@@ -28,7 +32,7 @@ internal static class Catalog
         {
             var own = indexes.Where(index => index.Key.Schema == table.Key.Schema && index.Key.Table == table.Key.Table).ToList();
             var primary = own.Find(index => index.First().IsPrimary)?.OrderBy(row => row.Position).Select(row => row.Column).ToList() ?? [];
-            var properties = Properties(table, own, primary, enums, isPostgres);
+            var properties = Properties(table, own, primary, enums, kind);
             var name = Names.Pascal(Names.Singular(table.Key.Table));
             if (!names.Add(name))
             {
@@ -39,7 +43,7 @@ internal static class Catalog
             entities[table.Key] = new EntityModel
             {
                 Name = name,
-                Schema = table.Key.Schema,
+                Schema = Schema(table.Key.Schema),
                 Table = table.Key.Table,
                 Comment = first.TableComment,
                 IsReadOnly = options.ReadOnly || first.IsView || primary.Count == 0 || !primary.TrueForAll(key => properties.Exists(p => p.Column == key)),
@@ -63,7 +67,15 @@ internal static class Catalog
     }
 
     /// <summary>Finds the .NET type for a database type.</summary>
-    public static (Type Type, bool AsText) MapType(string type, bool isPostgres) => (isPostgres ? type switch
+    public static (Type Type, bool AsText) MapType(string type, DatabaseKind kind) => (kind switch
+    {
+        DatabaseKind.PostgreSql => PostgresType(type),
+        DatabaseKind.SqlServer => SqlServerType(type),
+        DatabaseKind.MySql => MySqlType(type),
+        _ => SqliteType(type),
+    }) is { } known ? (known, false) : (typeof(string), true);
+
+    private static Type? PostgresType(string type) => type switch
     {
         "int2" => typeof(short),
         "int4" => typeof(int),
@@ -80,7 +92,9 @@ internal static class Catalog
         "interval" => typeof(TimeSpan),
         "bytea" => typeof(byte[]),
         _ => null,
-    } : type switch
+    };
+
+    private static Type? SqlServerType(string type) => type switch
     {
         "tinyint" => typeof(byte),
         "smallint" => typeof(short),
@@ -98,30 +112,30 @@ internal static class Catalog
         "time" => typeof(TimeOnly),
         "binary" or "varbinary" or "image" or "timestamp" or "rowversion" => typeof(byte[]),
         _ => null,
-    }) is { } known ? (known, false) : (typeof(string), true);
+    };
 
     private static List<PropertyModel> Properties(
         IEnumerable<ColumnRow> rows, List<IGrouping<(string, string, string), IndexRow>> indexes, List<string> primary,
-        Dictionary<string, List<string>> enums, bool isPostgres)
+        Dictionary<string, List<string>> enums, DatabaseKind kind)
     {
         var properties = new List<PropertyModel>();
         foreach (var row in rows.OrderBy(row => row.Position))
         {
             // These SQL Server types need client libraries or cannot be turned into text.
-            if (!isPostgres && row.Type is "geography" or "geometry" or "hierarchyid" or "sql_variant")
+            if (kind == DatabaseKind.SqlServer && row.Type is "geography" or "geometry" or "hierarchyid" or "sql_variant")
             {
                 continue;
             }
 
-            var values = enums.GetValueOrDefault(row.FullType);
-            var (type, asText) = MapType(row.Type, isPostgres);
+            var values = kind == DatabaseKind.MySql && row.Type == "enum" ? DatabaseValue.EnumValues(row.FullType) : enums.GetValueOrDefault(row.FullType);
+            var (type, asText) = MapType(row.Type, kind);
             var name = Names.Pascal(row.Column);
             while (properties.Exists(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             {
                 name += "2";
             }
 
-            var isToken = row.Type is "timestamp" or "rowversion" && !isPostgres;
+            var isToken = kind == DatabaseKind.SqlServer && row.Type is "timestamp" or "rowversion";
             properties.Add(new PropertyModel
             {
                 Name = name,
@@ -129,6 +143,7 @@ internal static class Catalog
                 ColumnType = row.FullType,
                 Type = type,
                 ReadAsText = asText && values is null,
+                IsLoose = kind == DatabaseKind.Sqlite,
                 EnumValues = values,
                 IsNullable = row.IsNullable,
                 IsKey = primary.Contains(row.Column),
@@ -229,9 +244,12 @@ internal static class Catalog
             Target = to,
             LocalKey = [.. local.Select(row => from.Properties.First(p => p.Column == row.TargetColumn).Name)],
             TargetKey = [.. target.Select(row => to.Properties.First(p => p.Column == row.TargetColumn).Name)],
-            Join = new JoinTable(table.Schema, table.Table, [.. local.Select(row => row.Column)], [.. target.Select(row => row.Column)]),
+            Join = new JoinTable(Schema(table.Schema), table.Table, [.. local.Select(row => row.Column)], [.. target.Select(row => row.Column)]),
         });
     }
+
+    /// <summary>Databases without schemas give an empty name.</summary>
+    private static string? Schema(string name) => name.Length == 0 ? null : name;
 
     private static string WithoutId(string name, string targetKey) =>
         name.Length > targetKey.Length && name.EndsWith(targetKey, StringComparison.OrdinalIgnoreCase) ? name[..^targetKey.Length]

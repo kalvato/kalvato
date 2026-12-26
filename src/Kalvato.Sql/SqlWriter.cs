@@ -10,7 +10,6 @@ namespace Kalvato.Sql;
 /// </summary>
 internal sealed class SqlWriter(Dialect dialect)
 {
-    private readonly bool _isPostgres = dialect == Dialect.PostgreSql;
     private readonly Dictionary<string, string> _joins = new(StringComparer.Ordinal);
     private readonly StringBuilder _joinSql = new();
     private int _aliases;
@@ -24,22 +23,15 @@ internal sealed class SqlWriter(Dialect dialect)
         var where = Where(root, query);
         var order = string.Join(", ", query.Sort.Select(sort =>
             Path(root, query.Entity, DataPath.Resolve(query.Entity, sort.Path)) + (sort.Descending ? " desc" : "")));
-        var sql = new StringBuilder($"select {(select.Length == 0 ? "1 as x" : select)} from {Source(query.Entity)} {root}{_joinSql}{where}");
-        if (query.Take is null && query.Skip == 0)
+        var sql = $"select {(select.Length == 0 ? "1 as x" : select)} from {Source(query.Entity)} {root}{_joinSql}{where}";
+        if (order.Length > 0)
         {
-            return sql.Append(order.Length == 0 ? "" : $" order by {order}").ToString();
+            order = " order by " + order;
         }
 
-        if (_isPostgres)
-        {
-            sql.Append(order.Length == 0 ? "" : $" order by {order}");
-            sql.Append(query.Take is { } limit ? $" limit {Number(limit)}" : "").Append(query.Skip > 0 ? $" offset {Number(query.Skip)}" : "");
-            return sql.ToString();
-        }
-
-        sql.Append(order.Length == 0 ? " order by (select null)" : $" order by {order}");
-        return sql.Append(CultureInfo.InvariantCulture, $" offset {query.Skip} rows")
-            .Append(query.Take is { } take ? $" fetch next {Number(take)} rows only" : "").ToString();
+        return query.Take is null && query.Skip == 0
+            ? sql + order
+            : sql + dialect.Page(order, query.Take is { } take ? Number(take) : null, query.Skip > 0 ? Number(query.Skip) : null);
     }
 
     public string Count(EntityQuery query, int limit) =>
@@ -52,28 +44,14 @@ internal sealed class SqlWriter(Dialect dialect)
         var totals = aggregates.Select(aggregate => Total(root, query.Entity, aggregate)).ToList();
         var where = Where(root, query);
         var by = keys.Count == 0 ? "" : $" group by {string.Join(", ", keys)}";
-        var limit = query.Take is not { } most ? "" : $" order by {totals[0]} desc" + (_isPostgres ? $" nulls last limit {Number(most)}" : $" offset 0 rows fetch next {Number(most)} rows only");
+        var limit = query.Take is not { } most ? "" : dialect.Page(dialect.Highest(totals[0]), Number(most), null);
         return $"select {string.Join(", ", keys.Concat(totals))} from {Source(query.Entity)} {root}{_joinSql}{where}{by}{limit}";
     }
 
     public string Insert(EntityModel entity, IReadOnlyDictionary<string, object?> values, bool keepKey)
     {
         var properties = values.Keys.Select(name => entity.FindProperty(name)!).ToList();
-        var columns = string.Join(", ", properties.Select(p => dialect.Quote(p.Column!)));
-        var parameters = string.Join(", ", properties.Select(p => Parameter(values[p.Name], p)));
-        var table = dialect.Table(entity.Schema, entity.Table!);
-        var keys = entity.Key.Select(name => dialect.Quote(entity.FindProperty(name)!.Column!)).ToList();
-        if (_isPostgres)
-        {
-            var body = properties.Count == 0 ? "default values" : $"({columns}) {(keepKey ? "overriding system value " : "")}values ({parameters})";
-            return $"insert into {table} {body} returning {string.Join(", ", keys)}";
-        }
-
-        // OUTPUT without INTO fails on tables with triggers, so the key goes through a table variable.
-        var types = string.Join(", ", entity.Key.Select((name, index) => $"k{index} {entity.FindProperty(name)!.ColumnType}{Precision(entity.FindProperty(name)!)}"));
-        var into = $"output {string.Join(", ", keys.Select(key => $"inserted.{key}"))} into @keys";
-        var insert = properties.Count == 0 ? $"insert into {table} {into} default values" : $"insert into {table} ({columns}) {into} values ({parameters})";
-        return $"declare @keys table ({types}); {insert}; select * from @keys;";
+        return dialect.Insert(dialect.Table(entity.Schema, entity.Table!), entity, properties, [.. properties.Select(property => Parameter(values[property.Name], property))], keepKey);
     }
 
     public string Update(EntityModel entity, IReadOnlyList<object> key, IReadOnlyDictionary<string, object?> values)
@@ -100,9 +78,7 @@ internal sealed class SqlWriter(Dialect dialect)
         var match = string.Join(" and ", pairs.Select(pair => $"j.{dialect.Quote(pair.First)} = {pair.Second}"));
         return add
             ? $"insert into {table} ({string.Join(", ", pairs.Select(pair => dialect.Quote(pair.First)))}) select {string.Join(", ", pairs.Select(pair => pair.Second))} from {source} where {keys} and not exists (select 1 from {table} j where {match})"
-            : _isPostgres
-                ? $"delete from {table} j using {source} where {keys} and {match}"
-                : $"delete j from {table} j join ({source}) on {match} where {keys}";
+            : dialect.Unlink(table, source, keys, [.. pairs.Select(pair => (dialect.Quote(pair.First), pair.Second))]);
     }
 
     private string Key(EntityModel entity, IReadOnlyList<object> key, string prefix = "") => string.Join(" and ", entity.Key.Zip(key, (name, value) =>
@@ -184,11 +160,8 @@ internal sealed class SqlWriter(Dialect dialect)
                 var items = ((System.Collections.IEnumerable)condition.Value!).Cast<object?>().Select(value => Parameter(value, property)).ToList();
                 return items.Count == 0 ? "1 = 0" : $"{column} in ({string.Join(", ", items)})";
             case FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith:
-                var text = ((string)condition.Value!).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
-                    .Replace("_", "\\_", StringComparison.Ordinal).Replace("[", _isPostgres ? "[" : "\\[", StringComparison.Ordinal);
-                Values.Add((condition.Operator == FilterOperator.StartsWith ? "" : "%") + text + (condition.Operator == FilterOperator.EndsWith ? "" : "%"));
-                var isPlain = property?.ColumnType is "text" or "character varying" || !_isPostgres;
-                return $"{column}{(isPlain ? "" : "::text")} {(_isPostgres ? "ilike" : "like")} @p{Values.Count - 1} escape '\\'";
+                Values.Add((condition.Operator == FilterOperator.StartsWith ? "" : "%") + dialect.EscapeLike((string)condition.Value!) + (condition.Operator == FilterOperator.EndsWith ? "" : "%"));
+                return dialect.Like(column, property, $"@p{Values.Count - 1}");
             case FilterOperator.Equal:
                 return $"{column} = {Parameter(condition.Value, property)}";
             case FilterOperator.NotEqual:
@@ -212,11 +185,11 @@ internal sealed class SqlWriter(Dialect dialect)
 
     private string Read(string root, EntityModel entity, DataPath path)
     {
-        var column = Path(root, entity, path);
-        return path.Property?.ReadAsText != true ? column : _isPostgres ? $"{column}::text" : $"convert(nvarchar(max), {column})";
+        var column = Path(root, entity, path, isRaw: true);
+        return path.Property?.ReadAsText != true ? column : dialect.AsText(column);
     }
 
-    private string Path(string root, EntityModel entity, DataPath path)
+    private string Path(string root, EntityModel entity, DataPath path, bool isRaw = false)
     {
         var (alias, current, key) = (root, entity, root);
         foreach (var navigation in path.Navigations)
@@ -233,7 +206,8 @@ internal sealed class SqlWriter(Dialect dialect)
 
         if (path.Counted is not { } counted)
         {
-            return $"{alias}.{dialect.Quote(path.Property!.Column!)}";
+            var column = $"{alias}.{dialect.Quote(path.Property!.Column!)}";
+            return isRaw ? column : dialect.Comparable(column, path.Property);
         }
 
         var child = Alias();
@@ -252,47 +226,20 @@ internal sealed class SqlWriter(Dialect dialect)
         var isWhole = Resources.Defaults.IsWholeNumber(path.Type);
         return aggregate.Function switch
         {
-            AggregateFunction.Sum => isWhole ? $"cast(sum(cast({column} as bigint)) as bigint)" : $"sum({column})",
-            AggregateFunction.Average => isWhole ? $"avg(cast({column} as {(_isPostgres ? "double precision" : "float")}))" : $"avg({column})",
+            AggregateFunction.Sum => isWhole ? dialect.SumOfWhole(column) : $"sum({column})",
+            AggregateFunction.Average => isWhole ? dialect.AverageOfWhole(column) : $"avg({column})",
             AggregateFunction.Min => $"min({column})",
             _ => $"max({column})",
         };
     }
 
-    private string Unit(string column, DataPath path, DateUnit? unit)
-    {
-        if (unit is null)
-        {
-            return column;
-        }
-
-        var name = unit.ToString()!.ToLowerInvariant();
-        return _isPostgres
-            ? $"date_trunc('{name}', {column}{(path.Property!.IsUtc ? " at time zone 'UTC'" : "")})::date"
-            : unit switch
-            {
-                DateUnit.Day => $"cast({column} as date)",
-                DateUnit.Month => $"datefromparts(year({column}), month({column}), 1)",
-                _ => $"datefromparts(year({column}), 1, 1)",
-            };
-    }
+    private string Unit(string column, DataPath path, DateUnit? unit) => unit is { } size ? dialect.Unit(column, size, path.Property!.IsUtc) : column;
 
     private string Parameter(object? value, PropertyModel? property)
     {
         Values.Add(SqlValues.ToDatabase(value, property));
-        var name = "@p" + (Values.Count - 1).ToString(CultureInfo.InvariantCulture);
-
-        // PostgreSQL does not compare text with enums, json and similar types unless it is told what the text means.
-        return _isPostgres && property is { ColumnType: { } type } && (property.EnumValues is not null || !Plain.Contains(type)) ? $"cast({name} as {type})"
-            : !_isPostgres && property?.ColumnType is { } ansi && (ansi.StartsWith("varchar", StringComparison.Ordinal) || ansi.StartsWith("char", StringComparison.Ordinal))
-                ? $"cast({name} as {ansi})" : name;
+        return dialect.Parameter("@p" + (Values.Count - 1).ToString(CultureInfo.InvariantCulture), property);
     }
-
-    private static readonly HashSet<string> Plain =
-        ["text", "character varying", "integer", "bigint", "smallint", "boolean", "uuid", "numeric", "double precision", "real", "date", "timestamp with time zone", "timestamp without time zone", "time without time zone", "interval", "bytea"];
-
-    private static string Precision(PropertyModel property) =>
-        property.ColumnType is "decimal" or "numeric" ? $"(38, {property.Scale ?? 0})" : "";
 
     private string Pairs(string left, IReadOnlyList<string> leftColumns, string right, IReadOnlyList<string> rightColumns) =>
         string.Join(" and ", leftColumns.Zip(rightColumns, (l, r) => $"{left}.{dialect.Quote(l)} = {right}.{dialect.Quote(r)}"));
@@ -318,22 +265,4 @@ internal static class SqlValues
         TimeOnly time => time.ToTimeSpan(),
         _ => value,
     };
-
-    public static object? FromDatabase(object? value, Type type)
-    {
-        if (value is null or DBNull)
-        {
-            return null;
-        }
-
-        return type.IsInstanceOfType(value) ? value : value switch
-        {
-            string text when type.IsEnum => Enum.TryParse(type, text.Replace("_", "", StringComparison.Ordinal), ignoreCase: true, out var choice) ? choice : null,
-            _ when type.IsEnum => Enum.ToObject(type, value),
-            DateTime date when type == typeof(DateOnly) => DateOnly.FromDateTime(date),
-            TimeSpan time when type == typeof(TimeOnly) => TimeOnly.FromTimeSpan(time),
-            IConvertible when typeof(IConvertible).IsAssignableFrom(type) => Convert.ChangeType(value, type, CultureInfo.InvariantCulture),
-            _ => value,
-        };
-    }
 }

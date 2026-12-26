@@ -81,8 +81,8 @@ public sealed partial class PanelEngine
                 ) messages order by created_at desc, id
                 """ + session.Page(InboxSize),
                 row => new NotificationResult(
-                    (Guid)row["id"]!, row.Text("title"), row["body"] as string, Enum.TryParse<Tone>(row.Text("tone"), out var tone) ? tone : Tone.Info,
-                    row["link"] as string, row["icon"] as string, row.Time("created_at")!.Value, (int)row["state"]! == 1),
+                    row.Id("id"), row.Text("title"), row["body"] as string, Enum.TryParse<Tone>(row.Text("tone"), out var tone) ? tone : Tone.Info,
+                    row["link"] as string, row["icon"] as string, row.Time("created_at")!.Value, row.Number("state") == 1),
                 values);
             return new InboxResult(unread, items);
         }, context.CancellationToken);
@@ -164,8 +164,8 @@ public sealed partial class PanelEngine
     {
         ArgumentNullException.ThrowIfNull(resource);
         return !KeepsData(context) ? [] : await Store.RunAsync(context.Services, false, session => session.ListAsync(
-            $"select * from kalvato.saved_view where panel = @p0 and resource = @p1 and (user_id = @p2 or is_shared = {(session.IsSqlServer ? "1" : "true")}) and coalesce(tenant, '') = @p3 order by name",
-            row => new SavedView((Guid)row["id"]!, row.Text("name"), row.Text("state"), (bool)row["is_shared"]!, row.Text("user_id") == context.UserId),
+            $"select * from kalvato.saved_view where panel = @p0 and resource = @p1 and (user_id = @p2 or is_shared = {session.True}) and coalesce(tenant, '') = @p3 order by name",
+            row => new SavedView(row.Id("id"), row.Text("name"), row.Text("state"), row.Flag("is_shared"), row.Text("user_id") == context.UserId),
             Panel.Name, resource.Name, context.UserId, context.TenantKey ?? ""), context.CancellationToken);
     }
 

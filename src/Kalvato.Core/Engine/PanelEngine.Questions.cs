@@ -438,9 +438,9 @@ public sealed partial class PanelEngine
     /// <summary>Returns the questions that the user kept, and those that others share.</summary>
     internal async Task<IReadOnlyList<SavedQuestion>> SavedQuestionsAsync(KalvatoContext context, string? dashboard = null) =>
         !KeepsData(context) ? [] : [.. (await Store.RunAsync(context.Services, false, session => session.ListAsync(
-            $"select * from kalvato.question where panel = @p0 and (user_id = @p1 or is_shared = {(session.IsSqlServer ? "1" : "true")}) and coalesce(tenant, '') = @p2 order by name",
+            $"select * from kalvato.question where panel = @p0 and (user_id = @p1 or is_shared = {session.True}) and coalesce(tenant, '') = @p2 order by name",
             row => new SavedQuestion(
-                (Guid)row["id"]!, row.Text("name"), JsonSerializer.Deserialize<QuestionRequest>(row.Text("question"), QuestionJson)!, row["dashboard"] as string, (bool)row["is_shared"]!, row.Text("user_id") == context.UserId),
+                row.Id("id"), row.Text("name"), JsonSerializer.Deserialize<QuestionRequest>(row.Text("question"), QuestionJson)!, row["dashboard"] as string, row.Flag("is_shared"), row.Text("user_id") == context.UserId),
             Panel.Name, context.UserId, context.TenantKey ?? ""), context.CancellationToken)).Where(item => dashboard is null || item.Dashboard == dashboard)];
 
     /// <summary>Keeps a question. It has to work for the user who keeps it. Whoever opens it later gets an answer with their own rights.</summary>

@@ -19,7 +19,7 @@ dotnet build
 dotnet test
 ```
 
-The database tests need PostgreSQL and SQL Server. Put the connection strings in `KALVATO_TEST_POSTGRES` and `KALVATO_TEST_SQLSERVER`. Tests for a database without a connection string are skipped. The tests create and delete their own databases, with names that start with `kalvato_test_`.
+The database tests need PostgreSQL, SQL Server and MySQL. Put the connection strings in `KALVATO_TEST_POSTGRES`, `KALVATO_TEST_SQLSERVER` and `KALVATO_TEST_MYSQL`. SQLite needs nothing. Tests for a database without a connection string are skipped. The tests create and delete their own databases, with names that start with `kalvato_test_`.
 
 The browser tests need a running sample. `KALVATO_BROWSER` names an installed browser, such as `msedge` or `chrome`:
 

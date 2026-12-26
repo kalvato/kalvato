@@ -7,7 +7,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Comments on records.</summary>
 public sealed class CommentTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     [Theory, MemberData(nameof(Sources))]
     public async Task People_write_about_a_record_and_change_only_their_own(Source source)

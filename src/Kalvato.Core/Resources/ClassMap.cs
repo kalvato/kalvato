@@ -27,6 +27,10 @@ internal static class ClassMap
                     property.StoreType = property.Type;
                     property.Type = memberType;
                 }
+                else if (property.IsLoose && property.Type != memberType && IsScalar(memberType))
+                {
+                    property.Type = memberType;
+                }
 
                 continue;
             }
@@ -50,6 +54,9 @@ internal static class ClassMap
             Apply(model, targetEntity, target, done);
         }
     }
+
+    private static bool IsScalar(Type type) => type.IsPrimitive || type == typeof(string) || type == typeof(decimal) || type == typeof(Guid) || type == typeof(byte[])
+        || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(TimeSpan);
 
     public static EntityModel? FindTable(DataModel model, Type type) => model.Find(type.Name) ?? model.Find(Names.Singular(type.Name));
 }

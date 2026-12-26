@@ -6,6 +6,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kalvato.EntityFrameworkCore;
 
+/// <summary>What the EF Core provider of a database does in its own way.</summary>
+/// <param name="IgnoreCase">True when text has to be made lower case before it is compared. SQL Server compares without case by itself.</param>
+/// <param name="IsSqlite">True for SQLite, where EF Core cannot compare or sort every type.</param>
+internal readonly record struct EfRules(bool IgnoreCase, bool IsSqlite)
+{
+    public static EfRules Of(DbContext context) => new(
+        context.Database.ProviderName?.Contains("SqlServer", StringComparison.Ordinal) != true,
+        context.Database.ProviderName?.Contains("Sqlite", StringComparison.Ordinal) == true);
+}
+
 /// <summary>Turns paths and filters into LINQ expressions that EF Core can translate.</summary>
 internal static class EfExpressions
 {
@@ -31,13 +41,13 @@ internal static class EfExpressions
         value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? Expression.Convert(value, typeof(Nullable<>).MakeGenericType(value.Type)) : value,
         typeof(object));
 
-    public static Expression Filter(Expression row, EntityModel entity, Filter filter, bool ignoreCase) => filter switch
+    public static Expression Filter(Expression row, EntityModel entity, Filter filter, EfRules rules) => filter switch
     {
         FilterGroup { Items.Count: 0 } group => Expression.Constant(!group.IsAny),
-        FilterGroup group => group.Items.Select(item => Filter(row, entity, item, ignoreCase)).Aggregate(group.IsAny ? Expression.OrElse : Expression.AndAlso),
-        FilterNot not => Expression.Not(Filter(row, entity, not.Inner, ignoreCase)),
-        FilterLinked linked => Linked(row, entity, linked, ignoreCase),
-        FilterCondition condition => Condition(row, DataPath.Resolve(entity, condition.Path), condition, ignoreCase),
+        FilterGroup group => group.Items.Select(item => Filter(row, entity, item, rules)).Aggregate(group.IsAny ? Expression.OrElse : Expression.AndAlso),
+        FilterNot not => Expression.Not(Filter(row, entity, not.Inner, rules)),
+        FilterLinked linked => Linked(row, entity, linked, rules),
+        FilterCondition condition => Condition(row, DataPath.Resolve(entity, condition.Path), condition, rules),
         _ => throw new NotSupportedException(filter.GetType().Name),
     };
 
@@ -54,17 +64,17 @@ internal static class EfExpressions
         return Expression.Property(Expression.Constant(Activator.CreateInstance(holder, value), holder), "Value");
     }
 
-    private static Expression Linked(Expression row, EntityModel entity, FilterLinked linked, bool ignoreCase)
+    private static Expression Linked(Expression row, EntityModel entity, FilterLinked linked, EfRules rules)
     {
         var navigation = entity.FindNavigation(linked.Navigation) ?? throw new KalvatoConfigurationException($"'{linked.Navigation}' is not a link on {entity.Name}.");
         var target = navigation.Target.ClrType!;
         var source = Collection(row, navigation);
         return linked.Inner is null
             ? Expression.Call(typeof(Enumerable), nameof(Enumerable.Any), [target], source)
-            : Expression.Call(typeof(Enumerable), nameof(Enumerable.Any), [target], source, Lambda(navigation.Target, item => Filter(item, navigation.Target, linked.Inner, ignoreCase)));
+            : Expression.Call(typeof(Enumerable), nameof(Enumerable.Any), [target], source, Lambda(navigation.Target, item => Filter(item, navigation.Target, linked.Inner, rules)));
     }
 
-    private static Expression Condition(Expression row, DataPath path, FilterCondition condition, bool ignoreCase)
+    private static Expression Condition(Expression row, DataPath path, FilterCondition condition, EfRules rules)
     {
         var value = Path(row, path);
         var nullable = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
@@ -85,7 +95,7 @@ internal static class EfExpressions
             case FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith:
                 var text = (string)condition.Value!;
                 var method = typeof(string).GetMethod(condition.Operator.ToString(), [typeof(string)])!;
-                return ignoreCase
+                return rules.IgnoreCase
                     ? Expression.Call(Expression.Call(value, nameof(string.ToLower), []), method, Parameter(text.ToLowerInvariant(), typeof(string)))
                     : Expression.Call(value, method, Parameter(text, typeof(string)));
         }
@@ -105,7 +115,13 @@ internal static class EfExpressions
         }
 
         var left = value;
-        if (type == typeof(string))
+        if (rules.IsSqlite && type == typeof(DateTimeOffset) && wanted is DateTimeOffset moment)
+        {
+            left = Expression.Call(typeof(string).GetMethod(nameof(string.Compare), [typeof(string), typeof(string)])!, AsText(value), Parameter(
+                moment.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.FFFFFFFzzz", System.Globalization.CultureInfo.InvariantCulture), typeof(string)));
+            right = Expression.Constant(0);
+        }
+        else if (type == typeof(string))
         {
             left = Expression.Call(typeof(string).GetMethod(nameof(string.Compare), [typeof(string), typeof(string)])!, value, right);
             right = Expression.Constant(0);
@@ -123,6 +139,24 @@ internal static class EfExpressions
             _ => Expression.GreaterThanOrEqual(left, right),
         };
     }
+
+    /// <summary>
+    /// The value to sort by. EF Core keeps a time with an offset as text in SQLite and refuses to sort it.
+    /// As text it sorts well when all times have the same offset, and Kalvato and ASP.NET Core Identity write UTC.
+    /// </summary>
+    public static Expression Sortable(Expression value, EfRules rules)
+    {
+        var type = Nullable.GetUnderlyingType(value.Type) ?? value.Type;
+        return !rules.IsSqlite ? value
+            : type == typeof(DateTimeOffset) ? AsText(value)
+            : type == typeof(decimal) && HasFewDecimalFunctions ? Expression.Convert(value, value.Type == type ? typeof(double) : typeof(double?))
+            : value;
+    }
+
+    /// <summary>Before EF Core 10, decimals in SQLite cannot be sorted or added up.</summary>
+    public static readonly bool HasFewDecimalFunctions = typeof(DbContext).Assembly.GetName().Version!.Major < 10;
+
+    private static UnaryExpression AsText(Expression value) => Expression.Convert(Expression.Convert(value, typeof(object)), typeof(string));
 
     private static Expression Member(Expression row, string name, Type type)
     {

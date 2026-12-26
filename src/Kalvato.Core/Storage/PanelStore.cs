@@ -15,7 +15,7 @@ public sealed class StorageOptions
 
     /// <summary>
     /// True to create the tables when they are first needed. Turn this off when the app may not change the database,
-    /// and run the script from <see cref="GetScript"/> yourself.
+    /// and run the script from <see cref="GetScript(DatabaseKind)"/> yourself.
     /// </summary>
     public bool CreateTables { get; set; } = true;
 
@@ -41,8 +41,16 @@ public sealed class StorageOptions
 
     /// <summary>Returns the statements that create the tables.</summary>
     /// <param name="sqlServer">True for SQL Server, false for PostgreSQL.</param>
-    public static string GetScript(bool sqlServer) =>
-        string.Join("\n", StoreTables.Steps.Select((step, index) => $"{StoreTables.Write(step, sqlServer)}\ninsert into kalvato.version (number) values ({index + 1});")) + "\n";
+    public static string GetScript(bool sqlServer) => GetScript(sqlServer ? DatabaseKind.SqlServer : DatabaseKind.PostgreSql);
+
+    /// <summary>Returns the statements that create the tables.</summary>
+    /// <param name="database">The database that the script is for.</param>
+    public static string GetScript(DatabaseKind database)
+    {
+        var dialect = Dialect.For(database);
+        return string.Join("\n", StoreTables.Steps.Select((step, index) =>
+            $"{StoreTables.Write(step, dialect)}\n{dialect.Store($"insert into kalvato.version (number) values ({index + 1});")}")) + "\n";
+    }
 }
 
 /// <summary>The tables of Kalvato. A step never changes after a release: a new version adds a step.</summary>
@@ -213,30 +221,9 @@ internal static class StoreTables
         """,
     ];
 
-    public static string Write(string step, bool sqlServer)
-    {
-        var text = System.Text.RegularExpressions.Regex.Replace(step, @"\{(\w+)(?::(\d+))?\}", match => (match.Groups[1].Value, sqlServer) switch
-        {
-            ("uuid", false) => "uuid",
-            ("uuid", true) => "uniqueidentifier",
-            ("string", false) => $"varchar({match.Groups[2].Value})",
-            ("string", true) => $"nvarchar({match.Groups[2].Value})",
-            ("text", false) => "text",
-            ("text", true) => "nvarchar(max)",
-            ("bool", false) => "boolean",
-            ("bool", true) => "bit",
-            ("time", false) => "timestamptz",
-            ("time", true) => "datetime2(3)",
-            ("int", _) => "int",
-            ("long", _) => "bigint",
-            ("serial", false) => "bigserial",
-            ("serial", true) => "bigint identity(1,1)",
-            _ => throw new InvalidOperationException(match.Value),
-        });
-
-        // SQL Server wants a new schema to be alone in its batch.
-        return sqlServer ? text.Replace("create schema kalvato;", "exec('create schema kalvato');", StringComparison.Ordinal) : text;
-    }
+    public static string Write(string step, Dialect dialect) => dialect.Store(System.Text.RegularExpressions.Regex.Replace(
+        step, @"\{(\w+)(?::(\d+))?\}(?<key> not null primary key)?", match =>
+            dialect.StoreType(match.Groups[1].Value, match.Groups[2].Value, match.Groups["key"].Value) ?? throw new InvalidOperationException(match.Value)));
 }
 
 /// <summary>Runs statements on the tables of Kalvato, and creates the tables when they are missing.</summary>
@@ -314,43 +301,88 @@ internal sealed class PanelStore(PanelBuilder options)
         }
 
         // Two servers can start at the same time.
-        await session.ExecuteAsync(session.IsSqlServer
-            ? "exec sp_getapplock @Resource = 'kalvato', @LockMode = 'Exclusive', @LockTimeout = 30000"
-            : "select pg_advisory_xact_lock(7215309441)");
+        if (session.Dialect.StoreLock is { } wait)
+        {
+            await session.ExecuteAsync(wait);
+        }
+
         for (var step = await VersionAsync(session); step < StoreTables.Steps.Count; step++)
         {
-            await session.ExecuteAsync(StoreTables.Write(StoreTables.Steps[step], session.IsSqlServer));
-            await session.ExecuteAsync("insert into kalvato.version (number) values (@p0)", step + 1);
+            var script = StoreTables.Write(StoreTables.Steps[step], session.Dialect);
+            if (session.Dialect.KeepsTablesInTransaction)
+            {
+                await session.ExecuteAsync(script);
+                await session.ExecuteAsync("insert into kalvato.version (number) values (@p0)", step + 1);
+                continue;
+            }
+
+            // Here every statement is final at once. After an interruption, the next start goes on where this one ended.
+            foreach (var statement in script.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                await session.TryAsync(statement);
+            }
+
+            await session.TryAsync("insert into kalvato.version (number) values (@p0)", step + 1);
+        }
+
+        if (session.Dialect.StoreUnlock is { } done)
+        {
+            await session.ExecuteAsync(done);
         }
     }
 
     private static async Task<int> VersionAsync(StoreSession session)
     {
-        var exists = await session.ScalarAsync(session.IsSqlServer ? "select object_id('kalvato.version')" : "select to_regclass('kalvato.version')::text");
+        var exists = await session.ScalarAsync(session.Dialect.StoreExists);
         return exists is null ? 0 : Convert.ToInt32(await session.ScalarAsync("select coalesce(max(number), 0) from kalvato.version"), CultureInfo.InvariantCulture);
     }
 }
 
-/// <summary>A connection for the tables of Kalvato. Names are the same on both databases.</summary>
+/// <summary>
+/// A connection for the tables of Kalvato. Statements name them kalvato.history and so on.
+/// Databases without schemas get kalvato_history instead.
+/// </summary>
 internal sealed class StoreSession(DbConnection connection, DbTransaction? transaction, CancellationToken cancellationToken)
 {
-    public bool IsSqlServer { get; } = Dialect.For(connection) == Dialect.SqlServer;
+    public Dialect Dialect { get; } = Dialect.For(connection);
+
+    /// <summary>The value true, as a statement writes it.</summary>
+    public string True => Dialect.True;
 
     public async Task<int> ExecuteAsync(string sql, params object?[] values)
     {
-        await using var command = Dialect.Command(connection, transaction, sql, values);
+        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
         return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Runs a statement that does no harm when it already ran.</summary>
+    public async Task TryAsync(string sql, params object?[] values)
+    {
+        try
+        {
+            await ExecuteAsync(sql, values);
+        }
+        catch (DbException error) when (Dialect.Reason(error) is Dialect.Problem.Exists or Dialect.Problem.Duplicate)
+        {
+        }
     }
 
     public async Task<object?> ScalarAsync(string sql, params object?[] values)
     {
-        await using var command = Dialect.Command(connection, transaction, sql, values);
+        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
         return await command.ExecuteScalarAsync(cancellationToken) is { } value and not DBNull ? value : null;
     }
 
+    /// <summary>Adds a row to a table that counts its own ids, and returns the id.</summary>
+    /// <param name="table">The table.</param>
+    /// <param name="columns">The columns, with commas.</param>
+    /// <param name="values">One value for each column.</param>
+    public async Task<long> InsertAsync(string table, string columns, params object?[] values) => Convert.ToInt64(await ScalarAsync(
+        Dialect.StoreInsert(table, columns, string.Join(", ", Enumerable.Range(0, values.Length).Select(index => "@p" + index.ToString(CultureInfo.InvariantCulture)))), values), CultureInfo.InvariantCulture);
+
     public async Task<List<T>> ListAsync<T>(string sql, Func<StoreRow, T> read, params object?[] values)
     {
-        await using var command = Dialect.Command(connection, transaction, sql, values);
+        await using var command = Dialect.StoreCommand(connection, transaction, sql, values);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<T>();
         while (await reader.ReadAsync(cancellationToken))
@@ -362,7 +394,7 @@ internal sealed class StoreSession(DbConnection connection, DbTransaction? trans
     }
 
     /// <summary>Limits a statement to some rows.</summary>
-    public string Page(int take, int skip = 0) => string.Create(CultureInfo.InvariantCulture, $" offset {skip} rows fetch next {take} rows only");
+    public string Page(int take) => Dialect.Page(" ", take.ToString(CultureInfo.InvariantCulture), null);
 }
 
 /// <summary>Reads one row by column name.</summary>
@@ -370,7 +402,13 @@ internal readonly struct StoreRow(DbDataReader reader)
 {
     public object? this[string name] => reader[name] is var value and not DBNull ? value : null;
 
-    public string Text(string name) => (string)reader[name];
+    public string Text(string name) => this[name] as string ?? "";
 
-    public DateTime? Time(string name) => this[name] is DateTime time ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : null;
+    public Guid Id(string name) => (Guid)DatabaseValue.Read(this[name], typeof(Guid))!;
+
+    public bool Flag(string name) => (bool)DatabaseValue.Read(this[name], typeof(bool))!;
+
+    public int? Number(string name) => (int?)DatabaseValue.Read(this[name], typeof(int));
+
+    public DateTime? Time(string name) => DatabaseValue.Read(this[name], typeof(DateTime)) is DateTime time ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : null;
 }

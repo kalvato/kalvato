@@ -1,6 +1,8 @@
 using System.Data.Common;
-using System.Text;
+using Kalvato.Data;
 using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
+using MySqlConnector;
 using Npgsql;
 
 [assembly: AssemblyFixture(typeof(Kalvato.Cli.Tests.Databases))]
@@ -9,44 +11,59 @@ using Npgsql;
 namespace Kalvato.Cli.Tests;
 
 /// <summary>
-/// Creates a database of 50 tables on both servers, with the kinds of names and types that real databases have.
+/// Creates a database of 50 tables on every server, with the kinds of names and types that real databases have.
 /// See the data tests for the connection variables.
 /// </summary>
 public sealed class Databases : IAsyncLifetime
 {
     private static readonly string Name = "kalvato_test_cli_net" + Environment.Version.Major;
-    private readonly Dictionary<bool, string> _connections = [];
+    private readonly Dictionary<DatabaseKind, string> _connections = [];
+
+    public static TheoryData<DatabaseKind> Kinds => [.. Enum.GetValues<DatabaseKind>()];
 
     public async ValueTask InitializeAsync()
     {
-        foreach (var isPostgres in new[] { true, false })
+        foreach (var kind in Enum.GetValues<DatabaseKind>())
         {
-            if (Environment.GetEnvironmentVariable(isPostgres ? "KALVATO_TEST_POSTGRES" : "KALVATO_TEST_SQLSERVER") is not { Length: > 0 } server)
+            var server = kind == DatabaseKind.Sqlite ? "" : Environment.GetEnvironmentVariable($"KALVATO_TEST_{(kind == DatabaseKind.PostgreSql ? "POSTGRES" : kind.ToString().ToUpperInvariant())}");
+            if (server is null or "" && kind != DatabaseKind.Sqlite)
             {
                 continue;
             }
 
-            await DropAsync(server, isPostgres);
-            await RunAsync(server, isPostgres, null, $"create database {Name}");
-            _connections[isPostgres] = new DbConnectionStringBuilder { ConnectionString = server, ["Database"] = Name }.ConnectionString;
-            foreach (var part in Script(isPostgres).Split("\ngo\n"))
+            await DropAsync(server!, kind);
+            if (kind == DatabaseKind.Sqlite)
             {
-                await RunAsync(server, isPostgres, Name, part);
+                _connections[kind] = "Data Source=" + SqliteFile;
+            }
+            else
+            {
+                await RunAsync(server!, kind, null, $"create database {Name}");
+                _connections[kind] = new DbConnectionStringBuilder { ConnectionString = server!, ["Database"] = Name }.ConnectionString;
+            }
+
+            await using var connection = Open(_connections[kind], kind, Name);
+            await connection.OpenAsync();
+            foreach (var statement in Script(kind))
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = statement;
+                await command.ExecuteNonQueryAsync();
             }
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var isPostgres in _connections.Keys)
+        foreach (var (kind, connection) in _connections)
         {
-            await DropAsync(_connections[isPostgres], isPostgres);
+            await DropAsync(connection, kind);
         }
     }
 
-    public string Connection(bool isPostgres)
+    public string Connection(DatabaseKind kind)
     {
-        if (!_connections.TryGetValue(isPostgres, out var text))
+        if (!_connections.TryGetValue(kind, out var text))
         {
             Assert.SkipWhen(Environment.GetEnvironmentVariable("KALVATO_TEST_REQUIRE_ALL") is null, "No connection string for this database.");
             Assert.Fail("No connection string for this database.");
@@ -55,73 +72,134 @@ public sealed class Databases : IAsyncLifetime
         return text!;
     }
 
-    public async Task<object?> ReadAsync(bool isPostgres, string sql) => await RunAsync(Connection(isPostgres), isPostgres, Name, sql);
+    /// <summary>A database for a test that is the same everywhere.</summary>
+    public string Connection() => Connection(DatabaseKind.Sqlite);
 
-    private static Task DropAsync(string server, bool isPostgres) => RunAsync(server, isPostgres, null, isPostgres
-        ? $"drop database if exists {Name} with (force)"
-        : $"if db_id('{Name}') is not null begin alter database {Name} set single_user with rollback immediate; drop database {Name}; end");
+    public async Task<object?> ReadAsync(DatabaseKind kind, string sql) => await RunAsync(Connection(kind), kind, Name, sql);
 
-    private static async Task<object?> RunAsync(string server, bool isPostgres, string? database, string sql)
+    private static string SqliteFile => Path.Combine(Path.GetTempPath(), Name + ".db");
+
+    private static async Task DropAsync(string server, DatabaseKind kind)
     {
-        var text = new DbConnectionStringBuilder { ConnectionString = server, ["Database"] = database ?? (isPostgres ? "postgres" : "master"), ["Pooling"] = "false" }.ConnectionString;
-        await using DbConnection connection = isPostgres ? new NpgsqlConnection(text) : new SqlConnection(text);
+        if (kind == DatabaseKind.Sqlite)
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(SqliteFile);
+            return;
+        }
+
+        await RunAsync(server, kind, null, kind switch
+        {
+            DatabaseKind.PostgreSql => $"drop database if exists {Name} with (force)",
+            DatabaseKind.SqlServer => $"if db_id('{Name}') is not null begin alter database {Name} set single_user with rollback immediate; drop database {Name}; end",
+            _ => $"drop database if exists {Name}",
+        });
+    }
+
+    private static DbConnection Open(string server, DatabaseKind kind, string? database)
+    {
+        if (kind == DatabaseKind.Sqlite)
+        {
+            return new SqliteConnection(server);
+        }
+
+        var main = kind switch { DatabaseKind.PostgreSql => "postgres", DatabaseKind.SqlServer => "master", _ => "" };
+        var text = new DbConnectionStringBuilder { ConnectionString = server, ["Database"] = database ?? main, ["Pooling"] = "false" }.ConnectionString;
+        return kind switch
+        {
+            DatabaseKind.PostgreSql => new NpgsqlConnection(text),
+            DatabaseKind.SqlServer => new SqlConnection(text),
+            _ => new MySqlConnection(text),
+        };
+    }
+
+    private static async Task<object?> RunAsync(string server, DatabaseKind kind, string? database, string sql)
+    {
+        await using var connection = Open(server, kind, database);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         return await command.ExecuteScalarAsync();
     }
 
-    private static string Script(bool isPostgres)
+    private static IEnumerable<string> Script(DatabaseKind kind)
     {
-        var id = isPostgres ? "int generated always as identity primary key" : "int identity primary key";
-        var (text, time, guid, money, bit, bytes) = isPostgres
-            ? ("text", "timestamptz", "uuid default gen_random_uuid()", "numeric(12,2)", "boolean", "bytea")
-            : ("nvarchar(max)", "datetime2", "uniqueidentifier default newid()", "decimal(12,2)", "bit", "varbinary(max)");
-        var yes = isPostgres ? "true" : "1";
-        var now = isPostgres ? "now()" : "sysutcdatetime()";
-        var script = new StringBuilder(isPostgres
-            ? """
-              create schema sales;
-              create type sales."order status" as enum ('new', 'in-progress', 'Shipped');
-              create type mood as enum ('happy', 'sad');
-              """
-            : "create schema sales");
-        script.Append("\ngo\n");
-        script.Append($"""
-            create table customers (id {id}, name varchar(120) not null, email varchar(200) not null unique, credit_limit {money}, is_active {bit} not null default {yes},
-                password_hash {text} not null default '', created_at {time} not null default {now}, deleted_at {time} null);
-            create table status (code varchar(10) primary key, status varchar(50) not null);
-            create table sales.orders (id {guid} not null primary key, number varchar(20) not null, customer_id int not null references customers(id), billed_to_id int null references customers(id),
-                status_code varchar(10) null references status(code), {(isPostgres ? "state sales.\"order status\" not null default 'new', mood mood null, address inet null, data jsonb null," : "state varchar(20) not null default 'new', version rowversion,")}
-                total {money} not null default 0, due date null, starts time null, notes {text} null, created_at {time} not null default {now});
-            create table sales.order_lines (order_id {(isPostgres ? "uuid" : "uniqueidentifier")} not null references sales.orders(id) on delete cascade, line_no int not null, quantity int not null default 1, price {money} not null,
-                amount {(isPostgres ? "numeric(14,2) generated always as (quantity * price) stored" : "as (quantity * price)")}, primary key (order_id, line_no));
-            create table tags (id {id}, name varchar(50) not null);
-            create table customer_tags (customer_id int not null references customers(id) on delete cascade, tag_id int not null references tags(id) on delete cascade, primary key (customer_id, tag_id));
-            create table profiles (customer_id int primary key references customers(id) on delete cascade, bio {text} null, photo {bytes} null);
-            create table employees (id {id}, full_name varchar(100) not null, manager_id int null references employees(id));
-            create table tasks (id {id}, title varchar(100) not null, owner_id int not null references employees(id), {(isPostgres ? "\"class\"" : "[class]")} varchar(20) null, {(isPostgres ? "\"2nd line\"" : "[2nd line]")} varchar(20) null);
-            create table log_entries (message {text} not null, at {time} not null);
-            """);
-        script.Append("\ngo\n");
-        for (var number = 1; number <= 40; number++)
+        var isPostgres = kind == DatabaseKind.PostgreSql;
+        var (id, text, time, guid, money, bit, bytes, yes, now) = kind switch
         {
-            script.Append($"create table area_{number}_items (id {id}, name varchar(100) not null, amount {money} null, customer_id int null references customers(id));\n");
+            DatabaseKind.PostgreSql => ("int generated always as identity primary key", "text", "timestamptz", "uuid", "numeric(12,2)", "boolean", "bytea", "true", "now()"),
+            DatabaseKind.SqlServer => ("int identity primary key", "nvarchar(max)", "datetime2", "uniqueidentifier", "decimal(12,2)", "bit", "varbinary(max)", "1", "sysutcdatetime()"),
+            DatabaseKind.MySql => ("int auto_increment primary key", "text", "datetime", "char(36)", "decimal(12,2)", "boolean", "blob", "true", "current_timestamp"),
+            _ => ("integer primary key", "text", "datetime", "text", "decimal(12,2)", "boolean", "blob", "1", "current_timestamp"),
+        };
+        var newGuid = kind switch { DatabaseKind.PostgreSql => "gen_random_uuid()", DatabaseKind.SqlServer => "newid()", DatabaseKind.MySql => "(uuid())", _ => "(lower(hex(randomblob(16))))" };
+        var number = kind == DatabaseKind.Sqlite ? "integer" : "int";
+        var (open, close) = kind switch { DatabaseKind.SqlServer => ('[', ']'), DatabaseKind.MySql => ('`', '`'), _ => ('"', '"') };
+
+        // MySQL and SQLite have no schemas.
+        var sales = kind is DatabaseKind.PostgreSql or DatabaseKind.SqlServer ? "sales." : "";
+        var state = kind switch
+        {
+            DatabaseKind.PostgreSql => "sales.\"order status\"",
+            DatabaseKind.MySql => "enum('new', 'in-progress', 'Shipped')",
+            _ => "varchar(20)",
+        };
+        var more = kind switch { DatabaseKind.PostgreSql => "mood mood null, address inet null, data jsonb null,", DatabaseKind.SqlServer => "version rowversion,", _ => "" };
+        var amount = kind == DatabaseKind.SqlServer ? "as (quantity * price)" : $"{(isPostgres ? "numeric" : "decimal")}(14,2) generated always as (quantity * price) stored";
+        if (sales.Length > 0)
+        {
+            yield return "create schema sales";
         }
 
-        script.Append("\ngo\ncreate view sales.customer_totals as select customer_id, sum(total) as total from sales.orders group by customer_id\ngo\n");
-        script.Append($"""
-            insert into customers (name, email, credit_limit) values ('Ada Moyo', 'ada@example.com', 500), ('Ben Okafor', 'ben@example.com', null);
-            insert into status values ('O', 'Open');
-            insert into sales.orders (number, customer_id, status_code, total) values ('A-1', 1, 'O', 40);
-            insert into tags (name) values ('VIP');
-            insert into customer_tags values (1, 1);
-            """);
         if (isPostgres)
         {
-            script.Append("\ncomment on table customers is 'People & companies <who> buy';\ncomment on column customers.credit_limit is 'In \"USD\"';");
+            yield return "create type sales.\"order status\" as enum ('new', 'in-progress', 'Shipped')";
+            yield return "create type mood as enum ('happy', 'sad')";
         }
 
-        return script.ToString();
+        // MySQL reads a link beside a column and forgets it, so every link has a line of its own.
+        yield return $"""
+            create table customers (id {id}, name varchar(120) not null, email varchar(200) not null unique, credit_limit {money}, is_active {bit} default {yes} not null,
+                password_hash varchar(200) default '' not null, created_at {time} default {now} not null, deleted_at {time} null)
+            """;
+        yield return "create table status (code varchar(10) not null primary key, status varchar(50) not null)";
+        yield return $"""
+            create table {sales}orders (id {guid} default {newGuid} not null primary key, number varchar(20) not null, customer_id {number} not null, billed_to_id {number} null, status_code varchar(10) null,
+                state {state} default 'new' not null, {more} total {money} default 0 not null, due date null, starts time null, notes {text} null, created_at {time} default {now} not null,
+                foreign key (customer_id) references customers(id), foreign key (billed_to_id) references customers(id), foreign key (status_code) references status(code))
+            """;
+        yield return $"""
+            create table {sales}order_lines (order_id {guid} not null, line_no {number} not null, quantity {number} default 1 not null, price {money} not null, amount {amount},
+                primary key (order_id, line_no), foreign key (order_id) references {sales}orders(id) on delete cascade)
+            """;
+        yield return $"create table tags (id {id}, name varchar(50) not null)";
+        yield return $"""
+            create table customer_tags (customer_id {number} not null, tag_id {number} not null, primary key (customer_id, tag_id),
+                foreign key (customer_id) references customers(id) on delete cascade, foreign key (tag_id) references tags(id) on delete cascade)
+            """;
+        yield return $"create table profiles (customer_id {number} not null primary key, bio {text} null, photo {bytes} null, foreign key (customer_id) references customers(id) on delete cascade)";
+        yield return $"create table employees (id {id}, full_name varchar(100) not null, manager_id {number} null, foreign key (manager_id) references employees(id))";
+        yield return $"""
+            create table tasks (id {id}, title varchar(100) not null, owner_id {number} not null, {open}class{close} varchar(20) null, {open}2nd line{close} varchar(20) null,
+                foreign key (owner_id) references employees(id))
+            """;
+        yield return $"create table log_entries (message {text} not null, at {time} not null)";
+        for (var area = 1; area <= 40; area++)
+        {
+            yield return $"create table area_{area}_items (id {id}, name varchar(100) not null, amount {money} null, customer_id {number} null, foreign key (customer_id) references customers(id))";
+        }
+
+        yield return $"create view {sales}customer_totals as select customer_id, sum(total) as total from {sales}orders group by customer_id";
+        yield return "insert into customers (name, email, credit_limit) values ('Ada Moyo', 'ada@example.com', 500)";
+        yield return "insert into customers (name, email, credit_limit) values ('Ben Okafor', 'ben@example.com', null)";
+        yield return "insert into status values ('O', 'Open')";
+        yield return $"insert into {sales}orders (number, customer_id, status_code, total) values ('A-1', 1, 'O', 40)";
+        yield return "insert into tags (name) values ('VIP')";
+        yield return "insert into customer_tags values (1, 1)";
+        if (isPostgres)
+        {
+            yield return "comment on table customers is 'People & companies <who> buy'";
+            yield return "comment on column customers.credit_limit is 'In \"USD\"'";
+        }
     }
 }

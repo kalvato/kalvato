@@ -183,7 +183,7 @@ internal sealed class LiveFeed(Panel panel, PanelStore store)
         }, stop);
 
         /// <summary>A change that is still being saved must not hold up the reader. It is found later.</summary>
-        private static string Hint(StoreSession session) => session.IsSqlServer ? " with (readpast)" : "";
+        private static string Hint(StoreSession session) => session.Dialect == Dialect.SqlServer ? " with (readpast)" : "";
 
         private static long Number(object? value) => Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
     }

@@ -22,7 +22,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Uses a panel through the Model Context Protocol, with the official client.</summary>
 public sealed class AgentTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [Source.PostgresEf, Source.PostgresSql, Source.SqlServerEf, Source.SqlServerSql];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -319,13 +319,12 @@ public sealed class AgentTests(Databases databases)
         public static async Task<Host> StartAsync(Databases databases, Source source)
         {
             var connection = databases.ConnectionString(source);
-            var isPostgres = source is Source.PostgresEf or Source.PostgresSql;
             var (users, clock) = (new OneUser(), new Clock());
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
             builder.Logging.ClearProviders();
             builder.WebHost.UseTestServer();
-            builder.Services.AddDbContext<ShopDb>(options => _ = isPostgres ? options.UseNpgsql(connection) : options.UseSqlServer(connection, sql => sql.UseCompatibilityLevel(130)));
-            builder.Services.AddScoped<System.Data.Common.DbConnection>(_ => isPostgres ? new Npgsql.NpgsqlConnection(connection) : new Microsoft.Data.SqlClient.SqlConnection(connection));
+            builder.Services.AddDbContext<ShopDb>(options => Server.Of(source).Use(options, connection));
+            builder.Services.AddScoped(_ => Server.Of(source).Connect(connection));
             builder.Services.AddSingleton<TimeProvider>(clock).AddSingleton<IKalvatoUserSource>(users);
             builder.Services.AddAuthentication();
             builder.Services.AddAuthorizationBuilder().AddPolicy("Staff", policy => policy.RequireRole("Staff")).AddPolicy("Finance", policy => policy.RequireRole("Finance"))

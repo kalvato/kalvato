@@ -7,8 +7,8 @@ namespace Kalvato.Cli;
 
 /// <param name="Namespace">The namespace of every file.</param>
 /// <param name="Context">The name of the DbContext, or null to use SQL without EF Core.</param>
-/// <param name="IsPostgres">Which database the code is for.</param>
-internal sealed record GeneratorOptions(string Namespace, string? Context, bool IsPostgres);
+/// <param name="Kind">Which database the code is for.</param>
+internal sealed record GeneratorOptions(string Namespace, string? Context, DatabaseKind Kind);
 
 /// <summary>Writes classes and resources that show the same panel as the serve command.</summary>
 internal sealed partial class Generator
@@ -56,7 +56,7 @@ internal sealed partial class Generator
 
         foreach (var property in panel.Resources.SelectMany(resource => resource.Entity.Properties))
         {
-            if (property is { EnumValues: { } values, ColumnType: { } type } && !_enums.ContainsKey(type))
+            if (options.Kind == DatabaseKind.PostgreSql && property is { EnumValues: { } values, ColumnType: { } type } && !_enums.ContainsKey(type))
             {
                 _enums[type] = (Free(Names.Pascal(EnumName(type).Name), "Value"), values);
             }
@@ -102,11 +102,15 @@ internal sealed partial class Generator
     /// <summary>Shows what to add to Program.cs.</summary>
     public string Program()
     {
-        var connection = _options.IsPostgres ? "NpgsqlConnection" : "SqlConnection";
+        var (connection, use) = _options.Kind switch
+        {
+            DatabaseKind.PostgreSql => ("NpgsqlConnection", "UseNpgsql(connection"),
+            DatabaseKind.SqlServer => ("SqlConnection", "UseSqlServer(connection"),
+            DatabaseKind.MySql => ("MySqlConnection", "UseMySql(connection, ServerVersion.AutoDetect(connection)"),
+            _ => ("SqliteConnection", "UseSqlite(connection"),
+        };
         var enums = string.Concat(_enums.Select(pair => $"\n        .MapEnum<{pair.Value.Name}>({Text(EnumName(pair.Key).Name)}{(EnumName(pair.Key).Schema is { } schema ? ", " + Text(schema) : "")})"));
-        var setup = !UsesEf ? "" : _options.IsPostgres
-            ? $"  builder.Services.AddDbContext<{_options.Context}>(options => options.UseNpgsql(connection{(enums.Length > 0 ? ", database => database" + enums : "")}));\n\n"
-            : $"  builder.Services.AddDbContext<{_options.Context}>(options => options.UseSqlServer(connection));\n\n";
+        var setup = UsesEf ? $"  builder.Services.AddDbContext<{_options.Context}>(options => options.{use}{(enums.Length > 0 ? ", database => database" + enums : "")}));\n\n" : "";
         var note = _enums.Count > 0 ? "\nWith EF Core 8, call MapEnum on NpgsqlDataSourceBuilder instead." : "";
         return $$"""
 
@@ -177,7 +181,7 @@ internal sealed partial class Generator
         code.Append(CultureInfo.InvariantCulture, $"public sealed class {ResourceName(resource)} : Resource<{name}>\n{{\n");
         if (!UsesEf)
         {
-            code.Append(CultureInfo.InvariantCulture, $"    public override string? SourceTable => {Text($"{entity.Schema}.{entity.Table}")};\n\n");
+            code.Append(CultureInfo.InvariantCulture, $"    public override string? SourceTable => {Text(entity.Schema is { } schema ? $"{schema}.{entity.Table}" : entity.Table!)};\n\n");
         }
 
         if (Names.Slug(Names.Plural(UsesEf ? name : entity.Name)) != resource.Name)
@@ -196,7 +200,11 @@ internal sealed partial class Generator
             code.Append(CultureInfo.InvariantCulture, $"        r.Menu({Text(group)});\n");
         }
 
-        code.Append(CultureInfo.InvariantCulture, $"        r.Title({letter} => {letter}.{resource.TitlePath});\n");
+        if (entity.FindProperty(resource.TitlePath) is not { } title || IsMapped(title))
+        {
+            code.Append(CultureInfo.InvariantCulture, $"        r.Title({letter} => {letter}.{resource.TitlePath});\n");
+        }
+
         if (resource.SoftDelete is { } deleted && !entity.IsReadOnly)
         {
             code.Append(CultureInfo.InvariantCulture, $"        r.SoftDelete({letter} => {letter}.{deleted.Name});\n");
@@ -242,7 +250,7 @@ internal sealed partial class Generator
 
     private bool IsMapped(NavigationModel navigation) => _classes.ContainsKey(navigation.Target);
 
-    private bool IsEnum(PropertyModel property) => UsesEf && property.EnumValues is not null;
+    private bool IsEnum(PropertyModel property) => UsesEf && _options.Kind == DatabaseKind.PostgreSql && property.EnumValues is not null;
 
     private static string Member(DataPath path) =>
         string.Concat(path.Navigations.Select(navigation => navigation.Name + (navigation.IsRequired ? "." : "!."))) + path.Text[(path.Text.LastIndexOf('.') + 1)..];

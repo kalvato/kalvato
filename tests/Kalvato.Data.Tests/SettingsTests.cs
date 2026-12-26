@@ -8,7 +8,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Settings pages and the message at the top.</summary>
 public sealed class SettingsTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     // The databases are shared, so each run has a page of its own.
     private static Task<Session> OpenAsync(Databases databases, Source source, string title, params string[] roles) => Session.OpenAsync(

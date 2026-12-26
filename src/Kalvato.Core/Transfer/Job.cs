@@ -152,12 +152,12 @@ internal sealed class JobStore(PanelStore store, string panel)
 
     private static Job Read(StoreRow row) => new()
     {
-        Id = (Guid)row["id"]!,
+        Id = row.Id("id"),
         UserId = row.Text("user_id"),
         Title = row.Text("title"),
         State = Enum.Parse<JobState>(row.Text("state")),
         Done = Convert.ToInt32(row["done"], CultureInfo.InvariantCulture),
-        Total = row["total"] as int?,
+        Total = row.Number("total"),
         Failed = Convert.ToInt32(row["failed"], CultureInfo.InvariantCulture),
         Message = row["message"] as string,
         FileName = row["file_name"] as string,

@@ -11,7 +11,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Adding, changing and deleting, on both databases and with both providers.</summary>
 public sealed class WriteTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     [Theory, MemberData(nameof(Sources))]
     public async Task Record_can_be_added_changed_and_deleted(Source source)

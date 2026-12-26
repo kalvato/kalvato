@@ -18,7 +18,7 @@ namespace Kalvato.Data.Tests;
 /// <summary>Asks the sample shop questions. No test here needs a language model, except the last one, which is skipped without one.</summary>
 public sealed class QuestionTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [Source.PostgresEf, Source.PostgresSql, Source.SqlServerEf, Source.SqlServerSql];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 

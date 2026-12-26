@@ -4,8 +4,10 @@ using Kalvato.Data;
 using Kalvato.Engine;
 using Kalvato.Sample.Shop.Data;
 using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MySqlConnector;
 using Npgsql;
 
 [assembly: AssemblyFixture(typeof(Kalvato.Data.Tests.Databases))]
@@ -20,11 +22,57 @@ public enum Source
     PostgresSql,
     SqlServerEf,
     SqlServerSql,
+    MySqlEf,
+    MySqlSql,
+    SqliteEf,
+    SqliteSql,
+}
+
+/// <summary>What the tests need to know about one database.</summary>
+/// <param name="Variable">The environment variable with the connection string of the server. Null when there is no server.</param>
+/// <param name="Connect">Creates a closed connection.</param>
+/// <param name="Use">Points EF Core at the database.</param>
+public sealed record Server(string? Variable, Func<string, DbConnection> Connect, Action<DbContextOptionsBuilder, string> Use)
+{
+    private static readonly string Name = "kalvato_test_net" + Environment.Version.Major;
+
+    private static readonly Lazy<ServerVersion> MySqlVersion = new(() => ServerVersion.AutoDetect(Environment.GetEnvironmentVariable("KALVATO_TEST_MYSQL")));
+
+    public static readonly Server Postgres = new("KALVATO_TEST_POSTGRES", text => new NpgsqlConnection(text), (options, text) => options.UseNpgsql(text));
+
+    public static readonly Server SqlServer = new("KALVATO_TEST_SQLSERVER", text => new SqlConnection(text), (options, text) => options.UseSqlServer(text, sql => sql.UseCompatibilityLevel(130)));
+
+    /// <summary>MySQL, MariaDB or TiDB: the version of the server tells EF Core which one it is.</summary>
+    public static readonly Server MySql = new("KALVATO_TEST_MYSQL", text => new MySqlConnection(text), (options, text) => options.UseMySql(text, MySqlVersion.Value));
+
+    public static readonly Server Sqlite = new(null, text => new SqliteConnection(text), (options, text) => options.UseSqlite(text));
+
+    public static Server Of(Source source) => source switch
+    {
+        Source.PostgresEf or Source.PostgresSql => Postgres,
+        Source.SqlServerEf or Source.SqlServerSql => SqlServer,
+        Source.MySqlEf or Source.MySqlSql => MySql,
+        _ => Sqlite,
+    };
+
+    /// <summary>The sources to test, those with EF Core only or all of them.</summary>
+    public static TheoryData<Source> Sources(bool onlyEf = false) => [.. Enum.GetValues<Source>().Where(source => !onlyEf || IsEf(source))];
+
+    public static bool IsEf(Source source) => source.ToString().EndsWith("Ef", StringComparison.Ordinal);
+
+    /// <summary>The connection string of a database on the server, or null when there is no server.</summary>
+    public string? Database(string? name = null)
+    {
+        name ??= Name;
+        return Variable is null ? $"Data Source={Path.Combine(Path.GetTempPath(), name + ".db")}"
+            : Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } text ? new DbConnectionStringBuilder { ConnectionString = text, ["Database"] = name }.ConnectionString
+            : null;
+    }
 }
 
 /// <summary>
-/// Creates the sample shop on both databases, once for each target framework.
-/// KALVATO_TEST_POSTGRES and KALVATO_TEST_SQLSERVER hold connection strings. A test is skipped when its database is not configured,
+/// Creates the sample shop on every database, once for each target framework.
+/// KALVATO_TEST_POSTGRES, KALVATO_TEST_SQLSERVER and KALVATO_TEST_MYSQL hold connection strings. A test is skipped when its database is not configured,
 /// unless KALVATO_TEST_REQUIRE_ALL is set.
 /// </summary>
 public sealed class Databases : IAsyncLifetime
@@ -32,35 +80,29 @@ public sealed class Databases : IAsyncLifetime
     /// <summary>The day the data ends. It never changes, so the tests give the same numbers on every day.</summary>
     public static readonly DateTime LastDay = new(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc);
 
-    private static readonly string Name = "kalvato_test_net" + Environment.Version.Major;
-    private readonly Dictionary<bool, ServiceProvider> _services = [];
+    private readonly Dictionary<Server, ServiceProvider> _services = [];
 
     public async ValueTask InitializeAsync()
     {
-        foreach (var isPostgres in new[] { true, false })
+        foreach (var server in Enum.GetValues<Source>().Select(Server.Of).Distinct())
         {
-            var text = Environment.GetEnvironmentVariable(isPostgres ? "KALVATO_TEST_POSTGRES" : "KALVATO_TEST_SQLSERVER");
-            if (string.IsNullOrEmpty(text))
+            if (server.Database() is not { } connection)
             {
                 continue;
             }
 
-            var connection = new DbConnectionStringBuilder { ConnectionString = text };
-            connection["Database"] = Name;
             var services = new ServiceCollection();
-            services.AddDbContext<ShopDb>(options => _ = isPostgres
-                ? options.UseNpgsql(connection.ConnectionString)
-                : options.UseSqlServer(connection.ConnectionString, sql => sql.UseCompatibilityLevel(130)));
-            services.AddScoped<DbConnection>(_ => isPostgres ? new NpgsqlConnection(connection.ConnectionString) : new SqlConnection(connection.ConnectionString));
+            services.AddDbContext<ShopDb>(options => server.Use(options, connection));
+            services.AddScoped(_ => server.Connect(connection));
             services.AddSingleton<IPolicyEvaluator, RolePolicies>();
             services.AddSingleton<InScope>(provider => async work =>
             {
                 await using var inner = provider.CreateAsyncScope();
                 await work(inner.ServiceProvider);
             });
-            _services[isPostgres] = services.BuildServiceProvider();
+            _services[server] = services.BuildServiceProvider();
 
-            await using var scope = _services[isPostgres].CreateAsyncScope();
+            await using var scope = _services[server].CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ShopDb>();
             await db.Database.EnsureDeletedAsync();
             await db.Database.EnsureCreatedAsync();
@@ -83,8 +125,7 @@ public sealed class Databases : IAsyncLifetime
 
     public AsyncServiceScope Scope(Source source)
     {
-        var isPostgres = source is Source.PostgresEf or Source.PostgresSql;
-        if (!_services.TryGetValue(isPostgres, out var services))
+        if (!_services.TryGetValue(Server.Of(source), out var services))
         {
             Assert.SkipWhen(Environment.GetEnvironmentVariable("KALVATO_TEST_REQUIRE_ALL") is null, $"No connection string for {source}.");
             Assert.Fail($"No connection string for {source}.");
@@ -99,11 +140,9 @@ public sealed class Databases : IAsyncLifetime
         return scope.ServiceProvider.GetRequiredService<DbConnection>().ConnectionString;
     }
 
-    public static PanelBuilder Connect(PanelBuilder panel, Source source) => source is Source.PostgresEf or Source.SqlServerEf
+    public static PanelBuilder Connect(PanelBuilder panel, Source source) => Server.IsEf(source)
         ? panel.AddEntityFramework<ShopDb>()
-        : panel.AddSql(services => services.GetRequiredService<DbConnection>() is NpgsqlConnection postgres
-            ? new NpgsqlConnection(postgres.ConnectionString)
-            : new SqlConnection(services.GetRequiredService<DbConnection>().ConnectionString));
+        : panel.AddSql(services => Server.Of(source).Connect(services.GetRequiredService<DbConnection>().ConnectionString));
 
     /// <summary>A policy passes when the user has a role with the same name.</summary>
     private sealed class RolePolicies : IPolicyEvaluator

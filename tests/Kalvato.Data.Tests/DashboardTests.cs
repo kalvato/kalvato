@@ -47,7 +47,7 @@ public class DashboardTests(Databases databases)
         public override void Configure(DashboardBuilder d) => d.Chart<Order>("Wrong", w => w.By(o => o.Status).Heatmap());
     }
 
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private static readonly DateOnly To = DateOnly.FromDateTime(Databases.LastDay);
 
@@ -64,8 +64,8 @@ public class DashboardTests(Databases databases)
         await using var session = await OpenAsync(source);
         var (from, end) = (Databases.LastDay.Date.AddDays(-29), Databases.LastDay.Date.AddDays(1));
         var orders = session.Services.GetRequiredService<ShopDb>().Orders;
-        var expected = await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from && o.PlacedAt < end).SumAsync(o => o.Total, TestContext.Current.CancellationToken);
-        var before = await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from.AddDays(-30) && o.PlacedAt < from).SumAsync(o => o.Total, TestContext.Current.CancellationToken);
+        var expected = (await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from && o.PlacedAt < end).Select(o => o.Total).ToListAsync(TestContext.Current.CancellationToken)).Sum();
+        var before = (await orders.Where(o => o.Status != OrderStatus.Cancelled && o.PlacedAt >= from.AddDays(-30) && o.PlacedAt < from).Select(o => o.Total).ToListAsync(TestContext.Current.CancellationToken)).Sum();
 
         var number = await LoadAsync<NumberResult>(session, "revenue");
 

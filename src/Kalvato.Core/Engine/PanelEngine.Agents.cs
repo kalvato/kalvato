@@ -51,7 +51,7 @@ public sealed partial class PanelEngine
         RequirePerson(context);
         return await Store.RunAsync(context.Services, false, session => session.ListAsync(
             "select * from kalvato.token where user_id = @p0 and panel = @p1 and coalesce(tenant, '') = @p2 order by created_at desc",
-            row => new TokenResult((Guid)row["id"]!, row.Text("name"), row.Text("hint"), (bool)row["can_write"]!, row.Time("created_at")!.Value, row.Time("expires_at")!.Value, row.Time("used_at")),
+            row => new TokenResult(row.Id("id"), row.Text("name"), row.Text("hint"), row.Flag("can_write"), row.Time("created_at")!.Value, row.Time("expires_at")!.Value, row.Time("used_at")),
             context.UserId, Panel.Name, context.TenantKey ?? ""), context.CancellationToken);
     }
 
@@ -138,7 +138,7 @@ public sealed partial class PanelEngine
             // The secret is random and long, so a plain hash is safe and finding it needs no comparison in code.
             var found = await session.ListAsync(
                 "select * from kalvato.token where hash = @p0 and panel = @p1 and coalesce(tenant, '') = @p2 and expires_at > @p3",
-                row => (Id: (Guid)row["id"]!, Used: row.Time("used_at"), Token: new UsedToken(row.Text("user_id"), row.Text("name"), (bool)row["can_write"]!)),
+                row => (Id: row.Id("id"), Used: row.Time("used_at"), Token: new UsedToken(row.Text("user_id"), row.Text("name"), row.Flag("can_write"))),
                 Hash(secret), Panel.Name, tenant ?? "", now);
             if (found.Count == 0)
             {
@@ -156,10 +156,9 @@ public sealed partial class PanelEngine
 
     /// <summary>Records a call before it runs, so that no call goes without an entry.</summary>
     internal Task<long> StartCallAsync(KalvatoContext context, string tool, string? resource, string? key, string? details, string? token) =>
-        Store.RunAsync(context.Services, false, async session => Convert.ToInt64(await session.ScalarAsync(
-            "insert into kalvato.agent_call (panel, tenant, user_id, user_name, token_name, tool, resource, record_key, details, state, created_at) "
-                + (session.IsSqlServer ? "output inserted.id " : "") + "values (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, 'started', @p9)" + (session.IsSqlServer ? "" : " returning id"),
-            Panel.Name, context.TenantKey, context.UserId, Short(context.RecordedName, 300), token, tool, Short(resource, 200), Short(key, 450), Short(details, 2000), UtcNow(context.Services)), CultureInfo.InvariantCulture), context.CancellationToken);
+        Store.RunAsync(context.Services, false, session => session.InsertAsync(
+            "kalvato.agent_call", "panel, tenant, user_id, user_name, token_name, tool, resource, record_key, details, state, created_at",
+            Panel.Name, context.TenantKey, context.UserId, Short(context.RecordedName, 300), token, tool, Short(resource, 200), Short(key, 450), Short(details, 2000), "started", UtcNow(context.Services)), context.CancellationToken);
 
     /// <summary>Adds how a call ended.</summary>
     internal Task EndCallAsync(KalvatoContext context, long id, string? key, string? problem) =>

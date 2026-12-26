@@ -24,7 +24,7 @@ public sealed class ClosedTags : Resource<Tag>
 
 public class TransferTests(Databases databases)
 {
-    public static readonly TheoryData<Source> Sources = [.. Enum.GetValues<Source>()];
+    public static readonly TheoryData<Source> Sources = Server.Sources();
 
     private Task<Session> OpenAsync(Source source, params string[] roles) => Session.OpenAsync(databases, source, panel => panel.AddResource<Orders>().AddResource<Customers>().AddResource<Products>().AddResource<Categories>(), roles);
 

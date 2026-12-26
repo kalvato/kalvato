@@ -1,17 +1,34 @@
+using Kalvato.Data;
+
 namespace Kalvato.Cli.Tests;
 
 public sealed class CommandTests
 {
     [Theory]
-    [InlineData("Host=db;Database=shop;Username=me;Password=x", true, "shop", "db")]
-    [InlineData("Server=db;Database=shop;Integrated Security=true", false, "shop", "db")]
-    [InlineData("Data Source=db;Initial Catalog=shop;User ID=me;Password=x", false, "shop", "db")]
-    [InlineData("postgres://me:p%40ss@db:6543/shop?sslmode=require", true, "shop", "db")]
-    [InlineData("postgresql://me@db/my%20shop", true, "my shop", "db")]
-    public void Recognizes_the_database(string text, bool isPostgres, string name, string server)
+    [InlineData("Host=db;Database=shop;Username=me;Password=x", DatabaseKind.PostgreSql, "shop", "db")]
+    [InlineData("Server=db;Database=shop;Integrated Security=true", DatabaseKind.SqlServer, "shop", "db")]
+    [InlineData("Data Source=db;Initial Catalog=shop;User ID=me;Password=x", DatabaseKind.SqlServer, "shop", "db")]
+    [InlineData("postgres://me:p%40ss@db:6543/shop?sslmode=require", DatabaseKind.PostgreSql, "shop", "db")]
+    [InlineData("postgresql://me@db/my%20shop", DatabaseKind.PostgreSql, "my shop", "db")]
+    [InlineData("Server=db;Port=3306;Database=shop;User=me;Password=x", DatabaseKind.MySql, "shop", "db")]
+    [InlineData("Server=db;Database=shop;Uid=me;Pwd=x;AllowPublicKeyRetrieval=true", DatabaseKind.MySql, "shop", "db")]
+    [InlineData("mysql://me:p%40ss@db/shop?ssl-mode=REQUIRED", DatabaseKind.MySql, "shop", "db")]
+    public void Recognizes_the_database(string text, DatabaseKind kind, string name, string server)
     {
         var database = new Database(text, null, []);
-        Assert.Equal((isPostgres, name, server), (database.IsPostgres, database.Name, database.Server));
+        Assert.Equal((kind, name, server), (database.Kind, database.Name, database.Server));
+    }
+
+    [Theory]
+    [InlineData("Data Source=data/shop.db")]
+    [InlineData("Filename=data/shop.db")]
+    [InlineData("Data Source=data/shop.db;Mode=ReadOnly")]
+    public async Task Opens_a_file_and_never_makes_one(string text)
+    {
+        var database = new Database(text, null, []);
+        Assert.Equal((DatabaseKind.Sqlite, "shop.db"), (database.Kind, database.Name));
+        await Assert.ThrowsAsync<CommandException>(() => database.CheckAsync(TestContext.Current.CancellationToken));
+        Assert.False(File.Exists("data/shop.db"));
     }
 
     [Fact]
@@ -27,6 +44,8 @@ public sealed class CommandTests
     [InlineData("Host=db;Port=hunter2")]
     [InlineData("postgres://me:hunter2@db:port/shop")]
     [InlineData("hunter2")]
+    [InlineData("mysql://me:hunter2@db:port/shop")]
+    [InlineData("mysql://me:hunter2@db")]
     [InlineData("Server=db;Password=hunter2")]
     public async Task Never_repeats_the_password(string text)
     {
