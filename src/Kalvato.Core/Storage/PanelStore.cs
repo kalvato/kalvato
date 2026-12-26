@@ -396,12 +396,22 @@ internal class StoreSession
     /// <summary>Runs a statement that does no harm when it already ran.</summary>
     public async Task TryAsync(string sql, params object?[] values)
     {
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            await ExecuteAsync(sql, values);
-        }
-        catch (DbException error) when (Dialect.Reason(error) is Dialect.Problem.Exists or Dialect.Problem.Duplicate)
-        {
+            try
+            {
+                await ExecuteAsync(sql, values);
+                return;
+            }
+            catch (DbException error) when (Dialect.Reason(error) is Dialect.Problem.Exists or Dialect.Problem.Duplicate)
+            {
+                return;
+            }
+            catch (DbException error) when (attempt < 10 && Dialect.Reason(error) is Dialect.Problem.Busy)
+            {
+                // Another server is working on the same table.
+                await Task.Delay(100 * attempt, _cancellationToken);
+            }
         }
     }
 

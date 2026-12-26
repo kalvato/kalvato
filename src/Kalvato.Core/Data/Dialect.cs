@@ -205,7 +205,7 @@ internal abstract partial class Dialect
                 12899 => Problem.TooLong,
                 1438 or 1426 => Problem.TooLarge,
                 54 or 60 or 8177 => Problem.Busy,
-                955 or 1408 => Problem.Exists,
+                955 or 1408 or 1430 => Problem.Exists,
                 _ => Problem.Unknown,
             },
             "SqlException" => Code("Number") switch
@@ -221,6 +221,7 @@ internal abstract partial class Dialect
             _ => error.SqlState switch
             {
                 "23505" => Problem.Duplicate,
+                "42P06" or "42P07" or "42701" or "42710" => Problem.Exists,
                 "23503" => Problem.Linked,
                 "23502" => Problem.Missing,
                 "23514" => Problem.Refused,
