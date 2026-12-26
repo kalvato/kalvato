@@ -14,6 +14,8 @@
 
 Describe your records in C#, and Kalvato gives you the lists, forms, dashboards and rules around them. It works with EF Core or plain SQL, on PostgreSQL and SQL Server, inside the app that you already have. There is no JavaScript to write and no code to copy.
 
+**[Try the live demo](https://demo.kalvato.com)** (no sign-up, you get your own shop to play with) or read more on **[kalvato.com](https://kalvato.com)**.
+
 - **Lists**: search, filter, sort and group records, and show them as a table, cards, a board, a calendar or a tree.
 - **Forms**: more than twenty kinds of fields, with sections, tabs, steps, repeating rows and rules that depend on each other.
 - **Dashboards**: numbers with goals, charts, heat maps and tables, each with the rights of the person who looks.
