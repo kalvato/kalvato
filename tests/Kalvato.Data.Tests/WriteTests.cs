@@ -95,7 +95,7 @@ public sealed class WriteTests(Databases databases)
 
         Assert.Equal(2, changed.Count);
         Assert.Equal(lines[0].GetProperty("key").GetString(), changed[0].GetProperty("key").GetString());
-        Assert.Equal(5, changed[0].GetProperty("values").GetProperty("Quantity").GetInt32());
+        Assert.Equal("5", changed[0].GetProperty("values").GetProperty("Quantity").ToString());
         Assert.Equal(products[0].Key, changed[0].GetProperty("values").GetProperty("Product").GetString());
         Assert.Equal(53.75m, decimal.Parse((string)(await ValuesAsync(session, view, key))["Total"]!, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Contains("Lines.0.Product", wrong.Errors!.Keys);

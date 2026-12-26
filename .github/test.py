@@ -17,6 +17,7 @@ for name, body in re.findall(r"^\s+(\S.*?) \[FAIL\]\n((?:(?!.*\[(?:FAIL|SKIP)\])
     lines = [line.strip()[:400] for line in body.splitlines() if line.strip()]
     message = [line for line in lines if not re.search(r"\(\d+,0\): at|^at |Stack Trace|End of stack", line)][:5]
     message += [line[:160] for line in lines if re.search(r"\(\d+,0\): at", line)][:2]
+    message += [line[:160] for line in lines if re.search(r"/tests/.*\(\d+,0\): at", line)][-1:]
     groups.setdefault("\n    ".join(message), []).append(name.split(".")[-1])
 
 last = run.stdout.strip().splitlines()[-1].strip() if run.stdout.strip() else "The tests did not start."

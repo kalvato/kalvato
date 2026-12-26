@@ -142,13 +142,13 @@ internal abstract partial class Dialect
 
             return Reason(database) switch
             {
-                Problem.Duplicate => new(FailureReason.Conflict, "Another record already has this value."),
-                Problem.Linked => new(FailureReason.Conflict, "Other records depend on this one, or a linked record no longer exists."),
-                Problem.Missing => new(FailureReason.Invalid, "A required value is missing."),
-                Problem.Refused => new(FailureReason.Invalid, "The database refused a value."),
-                Problem.TooLong => new(FailureReason.Invalid, "A value is too long."),
-                Problem.TooLarge => new(FailureReason.Invalid, "A number is too large."),
-                Problem.Busy => new(FailureReason.Conflict, "Someone else is changing the same data. Try again."),
+                Problem.Duplicate => new(FailureReason.Conflict, "Another record already has this value.", database),
+                Problem.Linked => new(FailureReason.Conflict, "Other records depend on this one, or a linked record no longer exists.", database),
+                Problem.Missing => new(FailureReason.Invalid, "A required value is missing.", database),
+                Problem.Refused => new(FailureReason.Invalid, "The database refused a value.", database),
+                Problem.TooLong => new(FailureReason.Invalid, "A value is too long.", database),
+                Problem.TooLarge => new(FailureReason.Invalid, "A number is too large.", database),
+                Problem.Busy => new(FailureReason.Conflict, "Someone else is changing the same data. Try again.", database),
                 _ => null,
             };
         }

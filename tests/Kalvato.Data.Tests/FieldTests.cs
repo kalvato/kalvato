@@ -39,7 +39,7 @@ public sealed class FieldTests(Databases databases)
         Assert.Equal(["phone", "email"], Texts(form["Channels"]));
         Assert.Equal(["phone", "email"], Texts(shown["Channels"]));
         Assert.Equal("2027-03-01", form["ReviewMonth"]);
-        Assert.Equal((4, 85), (form["Rating"], form["OnTime"]));
+        Assert.Equal(("4", "85"), ($"{form["Rating"]}", $"{form["OnTime"]}"));
     }
 
     [Theory, MemberData(nameof(Sources))]

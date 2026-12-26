@@ -116,7 +116,7 @@ public sealed class FormState<T> : FormState where T : class
     /// <summary>True when the value is different from the stored one.</summary>
     public bool HasChanged<TValue>(Expression<Func<T, TValue>> path) => HasChanged(DataPath.FromExpression(path));
 
-    private static TValue? Cast<TValue>(object? value) => value is TValue found ? found : default;
+    private static TValue? Cast<TValue>(object? value) => DatabaseValue.As<TValue>(value);
 }
 
 /// <summary>One record in a repeater.</summary>

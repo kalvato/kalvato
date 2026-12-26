@@ -7,6 +7,10 @@ internal static class DatabaseValue
 {
     private const DateTimeStyles Style = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.RoundtripKind;
 
+    /// <summary>Returns a value as the type that the code asks for. A class can say int where the column is a bigint, as CockroachDB makes them.</summary>
+    public static T? As<T>(object? value) =>
+        value is T found ? found : Read(value, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T)) is T read ? read : default;
+
     /// <summary>Returns null for a value that does not fit, because a column of SQLite can hold anything and one odd row must not close the list.</summary>
     public static object? Read(object? value, Type type)
     {

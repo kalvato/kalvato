@@ -35,6 +35,10 @@ public sealed class KalvatoException : Exception
         Errors = errors;
     }
 
+    /// <summary>Keeps the error of the database, for the log and for tests. The browser only gets the message.</summary>
+    internal KalvatoException(FailureReason reason, string message, Exception cause)
+        : base(message, cause) => Reason = reason;
+
     /// <summary>The kind of failure.</summary>
     public FailureReason Reason { get; }
 

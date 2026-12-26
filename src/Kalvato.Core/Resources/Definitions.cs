@@ -533,5 +533,5 @@ public sealed class RecordData(IReadOnlyDictionary<string, object?> values)
 
     /// <summary>Returns the value at a path as a type.</summary>
     /// <typeparam name="T">The type of the value.</typeparam>
-    public T? Get<T>(string path) => this[path] is T value ? value : default;
+    public T? Get<T>(string path) => DatabaseValue.As<T>(this[path]);
 }
