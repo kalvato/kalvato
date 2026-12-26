@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <IsPackable>true</IsPackable>
-    <Description>Dapper and raw SQL provider for Kalvato.</Description>
+    <Description>Admin panels with Dapper and raw SQL, on PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite.</Description>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Dapper" />
