@@ -954,7 +954,7 @@ public sealed partial class PanelEngine
             {
                 var isLink = entity.Navigations.Any(navigation => navigation.HoldsForeignKey && navigation.LocalKey.Contains(property.Name));
                 if (!changes.ContainsKey(property.Name) && !isLink
-                    && (sample?.GetType().GetProperty(property.Name)?.GetValue(sample) ?? (Defaults.IsNumber(property.Type) || property.Type == typeof(bool) ? Activator.CreateInstance(property.Type) : null)) is { } value
+                    && (DatabaseValue.Read(sample?.GetType().GetProperty(property.Name)?.GetValue(sample), property.Type) ?? (Defaults.IsNumber(property.Type) || property.Type == typeof(bool) ? Activator.CreateInstance(property.Type) : null)) is { } value
                     && property.Type.IsInstanceOfType(value) && !Defaults.IsDate(property.Type))
                 {
                     changes[property.Name] = value;
