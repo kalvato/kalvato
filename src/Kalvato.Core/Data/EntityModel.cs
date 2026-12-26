@@ -75,6 +75,8 @@ public sealed class EntityModel
         _navigations[name] = navigation with { Name = name };
     }
 
+    internal void RemoveProperty(string name) => _properties.Remove(name);
+
     internal void RemoveNavigations(EntityModel target)
     {
         foreach (var name in _navigations.Values.Where(navigation => navigation.Target == target).Select(navigation => navigation.Name).ToList())

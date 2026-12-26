@@ -247,7 +247,7 @@ public sealed class Databases : IAsyncLifetime
     }
 
     public static PanelBuilder Connect(PanelBuilder panel, Source source) => source == Source.Mongo
-        ? panel.AddMongoDB(_ => MongoShop.Database, options => options.Link("order_lines", "order_id", "orders", deletesTogether: true).Link("supplier_contacts", "supplier_id", "suppliers", deletesTogether: true))
+        ? panel.AddMongoDB(_ => MongoShop.Database, options => options.NumberIds("categories", "customers", "orders", "order_lines", "products", "suppliers", "supplier_contacts", "tags").Link("order_lines", "order_id", "orders", deletesTogether: true).Link("supplier_contacts", "supplier_id", "suppliers", deletesTogether: true))
         : Server.IsEf(source)
         ? panel.AddEntityFramework<ShopDb>()
         : panel.AddSql(services => Server.Of(source).Connect(services.GetRequiredService<DbConnection>().ConnectionString));

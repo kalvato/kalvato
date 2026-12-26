@@ -390,6 +390,7 @@ public sealed class Panel
         var models = new List<(IDataProvider Provider, DataModel Model)>();
         foreach (var provider in options.Providers)
         {
+            (provider as IPlainSource)?.Expect([.. options.Resources.Where(resource => resource.SourceQuery is null && resource.EntityType != typeof(Row)).Select(resource => (resource.EntityType, resource.SourceTable))]);
             models.Add((provider, await provider.GetModelAsync(services, cancellationToken)));
         }
 
@@ -508,7 +509,7 @@ public sealed class Panel
 
         throw new KalvatoConfigurationException(
             $"No table was found for {resource.GetType().Name}. " +
-            (models.Count == 0 ? "The panel has no database. Call AddEntityFramework, AddSql or AddMongoDB." : $"Check that {resource.EntityType.Name} is in your DbContext, or override SourceTable."));
+            (models.Count == 0 ? "The panel has no database. Call AddEntityFramework, AddSql or AddMongoDB." : $"Check that {resource.EntityType.Name} is in your DbContext, or override SourceTable. For MongoDB, name the collection with Collection<{resource.EntityType.Name}>(...) in AddMongoDB."));
     }
 
     /// <summary>Finds the table of a class.</summary>

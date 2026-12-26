@@ -128,7 +128,8 @@ public sealed class MongoTests : IAsyncLifetime
         Assert.Equal(["second"], await TitlesAsync("posts", new() { Search = "SECOND" }));
         Assert.Empty(await TitlesAsync("posts", new() { Search = ".*" }));
         Assert.Equal(["second", "First (1+1)"], await TitlesAsync("posts", new() { Sort = [new("Author.Name", true)] }));
-        Assert.Equal(["Ana", "Bo"], await TitlesAsync("authors", new() { Sort = [new("Address.City")] }));
+        Assert.Equal(["Bo", "Ana"], await TitlesAsync("authors", new() { Sort = [new("Address.City", true)] }));
+        Assert.Equal(["Bo"], await TitlesAsync("authors", new() { Search = "oslo" }));
     }
 
     [Fact]
@@ -137,10 +138,54 @@ public sealed class MongoTests : IAsyncLifetime
         await using var session = await OpenAsync();
         var tags = await session.ViewAsync("tags");
         var twice = await Assert.ThrowsAsync<KalvatoException>(() => SaveAsync(session, tags, null, new { Name = "News" }));
-        Assert.Equal(FailureReason.Conflict, twice.Reason);
+        Assert.Contains("Name", twice.Errors!.Keys);
         var refused = await Assert.ThrowsAsync<KalvatoException>(async () => await SaveAsync(session, await session.ViewAsync("rateds"), null, new { Stars = 9, Level = "low" }));
         Assert.Equal(FailureReason.Invalid, refused.Reason);
         Assert.Equal(0, await Database.GetCollection<BsonDocument>("rated").CountDocumentsAsync(new BsonDocument(), cancellationToken: Stop));
+    }
+
+    [Fact]
+    public async Task A_class_brings_fields_that_no_document_has()
+    {
+        await using var session = await OpenAsync();
+        var authors = await session.ViewAsync("authors");
+        Assert.Equal((typeof(DateTime), "retiredAt"), (authors.Resource.Entity.FindProperty("RetiredAt")!.Type, authors.Resource.Entity.FindProperty("RetiredAt")!.Column));
+        var key = await SaveAsync(session, authors, null, new { Name = "Cy", RetiredAt = "2026-05-01T00:00:00Z", Address = new { City = "Rome" } });
+        var stored = await FindAsync("authors", key);
+        Assert.Equal((new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), "Rome"), (stored["retiredAt"].ToUniversalTime(), stored["address"]["city"].AsString));
+    }
+
+    [Fact]
+    public async Task Ids_can_be_numbers_that_Kalvato_counts()
+    {
+        Assert.SkipWhen(_client is null, "No connection string for MongoDB.");
+        await Database.GetCollection<BsonDocument>("seats").InsertOneAsync(new() { ["_id"] = 41, ["name"] = "A" }, cancellationToken: Stop);
+        await using var session = await Session.OpenPlainAsync(panel => panel.AddMongoDB(_ => Database, options => options.NumberIds("seats")).AddAllTables());
+        var seats = await session.ViewAsync("seats");
+        Assert.Equal(["42", "43"], [await SaveAsync(session, seats, null, new { Name = "B" }), await SaveAsync(session, seats, null, new { Name = "C" })]);
+    }
+
+    private sealed class Author
+    {
+        public ObjectId Id { get; set; }
+
+        public string Name { get; set; } = "";
+
+        public Address? Address { get; set; }
+
+        public int? Score { get; set; }
+
+        public DateTime? RetiredAt { get; set; }
+    }
+
+    private sealed class Address
+    {
+        public string? City { get; set; }
+    }
+
+    private sealed class Authors : Resource<Author>
+    {
+        public override void Configure(ResourceBuilder<Author> r) => r.Table(t => t.Column(a => a.Name).Searchable().Column(a => a.Address!.City).Searchable().Sortable());
     }
 
     private async Task<DataModel> ModelAsync()
@@ -153,7 +198,7 @@ public sealed class MongoTests : IAsyncLifetime
     private async Task<Session> OpenAsync()
     {
         Assert.SkipWhen(_client is null, "No connection string for MongoDB.");
-        return await Session.OpenPlainAsync(panel => panel.AddMongoDB(_ => Database).AddAllTables());
+        return await Session.OpenPlainAsync(panel => panel.AddMongoDB(_ => Database).AddResource<Authors>().AddAllTables());
     }
 
     private async Task<BsonDocument> FindAsync(string collection, string key) =>

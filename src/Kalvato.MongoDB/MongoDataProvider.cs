@@ -14,7 +14,16 @@ internal sealed class MongoDataProvider(Func<IServiceProvider, IMongoDatabase> c
 {
     private readonly SemaphoreSlim _reading = new(1, 1);
     private DataModel? _model;
+    private IReadOnlyList<(Type Type, string? Table)> _classes = [];
     private bool? _hasTransactions;
+
+    public void Expect(IReadOnlyList<(Type Type, string? Table)> classes)
+    {
+        if (!classes.SequenceEqual(_classes))
+        {
+            (_classes, _model) = (classes, null);
+        }
+    }
 
     public async Task<DataModel> GetModelAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
@@ -26,7 +35,7 @@ internal sealed class MongoDataProvider(Func<IServiceProvider, IMongoDatabase> c
         await _reading.WaitAsync(cancellationToken);
         try
         {
-            return _model ??= await MongoCatalog.ReadAsync(connect(services), options, cancellationToken);
+            return _model ??= await MongoCatalog.ReadAsync(connect(services), options, _classes, cancellationToken);
         }
         catch (Exception error) when (MongoProblem.Explain(error) is { } known)
         {
@@ -167,6 +176,7 @@ internal sealed class MongoSession(IMongoDatabase database, IClientSessionHandle
         {
             "objectId" => ObjectId.GenerateNewId(),
             "uuid" or "legacy uuid" => MongoValues.ToBson(Guid.NewGuid(), key, true),
+            _ when key.IsGenerated => MongoValues.ToBson(await NextIdAsync(entity, cancellationToken), key, true),
             _ => throw new KalvatoException(FailureReason.Invalid, "A required value is missing."),
         };
         var document = new BsonDocument("_id", id);
@@ -185,6 +195,18 @@ internal sealed class MongoSession(IMongoDatabase database, IClientSessionHandle
 
         await (session is null ? Collection(entity).InsertOneAsync(document, cancellationToken: cancellationToken) : Collection(entity).InsertOneAsync(session, document, cancellationToken: cancellationToken));
         return [MongoValues.Read(id, key.Type)!];
+    }
+
+    /// <summary>The next number for a collection. It is never lower than the numbers that are already there.</summary>
+    private async Task<long> NextIdAsync(EntityModel entity, CancellationToken cancellationToken)
+    {
+        var last = await Collection(entity).Find(FilterDefinition<BsonDocument>.Empty).Sort(new BsonDocument("_id", -1)).Limit(1).Project<BsonDocument>(new BsonDocument("_id", 1)).FirstOrDefaultAsync(cancellationToken);
+        var highest = last?["_id"] is { IsNumeric: true } number ? number.ToInt64() : 0;
+        var next = new BsonDocument("$set", new BsonDocument("last", new BsonDocument("$add", new BsonArray { new BsonDocument("$max", new BsonArray { "$last", highest }), 1L })));
+        var counter = await database.GetCollection<BsonDocument>(MongoStore.Prefix + "counter").FindOneAndUpdateAsync<BsonDocument>(
+            new BsonDocument("_id", "collection:" + entity.Table), PipelineDefinition<BsonDocument, BsonDocument>.Create(next),
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After }, cancellationToken);
+        return counter["last"].ToInt64();
     }
 
     public async Task<bool> UpdateAsync(EntityModel entity, IReadOnlyList<object> key, IReadOnlyDictionary<string, object?> values, CancellationToken cancellationToken)

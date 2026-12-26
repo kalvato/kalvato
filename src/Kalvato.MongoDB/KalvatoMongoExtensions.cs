@@ -37,6 +37,8 @@ public sealed class MongoOptions
     /// <summary>How many documents of each collection are read at the start to learn which fields there are.</summary>
     public int SampleSize { get; set; } = 200;
 
+    internal HashSet<string> Numbered { get; } = new(StringComparer.Ordinal);
+
     internal Dictionary<string, Type> Classes { get; } = new(StringComparer.Ordinal);
 
     internal List<(string Collection, string Field, string Target, bool DeletesTogether)> Links { get; } = [];
@@ -49,6 +51,18 @@ public sealed class MongoOptions
     public MongoOptions Collection<T>(string collection)
     {
         Classes[collection] = typeof(T);
+        return this;
+    }
+
+    /// <summary>
+    /// Lets Kalvato give new documents the next whole number as their _id. Use it only when nothing else in your app counts these numbers.
+    /// Without it, the form asks for an _id that is a number or a text. An ObjectId or a UUID is always made for you.
+    /// </summary>
+    /// <param name="collections">The names of the collections.</param>
+    public MongoOptions NumberIds(params string[] collections)
+    {
+        ArgumentNullException.ThrowIfNull(collections);
+        Numbered.UnionWith(collections);
         return this;
     }
 

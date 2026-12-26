@@ -179,7 +179,7 @@ public sealed class UserPagesTests(Databases databases)
         }
     }
 
-    private sealed class Host(WebApplication app, Outbox outbox) : IAsyncDisposable
+    private sealed class Host(WebApplication app, Outbox outbox, Server server) : IAsyncDisposable
     {
         public Outbox Outbox => outbox;
 
@@ -230,7 +230,7 @@ public sealed class UserPagesTests(Databases databases)
             }
 
             await app.StartAsync(Stop);
-            return new(app, outbox);
+            return new(app, outbox, Server.Of(source));
         }
 
         public async Task<Person> EnterAsync(string name)
@@ -252,7 +252,7 @@ public sealed class UserPagesTests(Databases databases)
         {
             await using (var scope = app.Services.CreateAsyncScope())
             {
-                await scope.ServiceProvider.GetRequiredService<Accounts>().Database.EnsureDeletedAsync(Stop);
+                await server.DropAsync(scope.ServiceProvider.GetRequiredService<Accounts>());
             }
 
             await app.DisposeAsync();

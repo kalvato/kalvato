@@ -26,6 +26,12 @@ internal static partial class Catalog
             _ => (SqliteColumns, SqliteIndexes, SqliteLinks),
         };
         async Task<IEnumerable<T>> ReadAsync<T>(string sql) => await connection.QueryAsync<T>(new CommandDefinition(sql, cancellationToken: cancellationToken));
+        if (kind == DatabaseKind.PostgreSql && (await ReadAsync<string>("select version()")).Single().Contains("CockroachDB", StringComparison.Ordinal))
+        {
+            // The comments are in an inner table there, which nobody may read.
+            columnSql = columnSql.Replace("pg_description", "(select 0::oid as objoid, 0::oid as classoid, 0 as objsubid, null::text as description where false)", StringComparison.Ordinal);
+        }
+
         var columns = (await ReadAsync<ColumnRow>(columnSql)).Where(row => options.Schemas.Count == 0 || row.Schema.Length == 0 || options.Schemas.Contains(row.Schema)).ToList();
         if (kind == DatabaseKind.PostgreSql && options.Schemas.Count == 0 && columns.Exists(row => SupabaseSchemas.Contains(row.Schema))
             && await connection.ExecuteScalarAsync<int>(new CommandDefinition("select count(*)::int from pg_roles where rolname = 'supabase_admin'", cancellationToken: cancellationToken)) > 0)

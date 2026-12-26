@@ -20,26 +20,27 @@ internal static class MongoCatalog
     /// <summary>Fields that drivers and libraries keep for themselves.</summary>
     private static readonly HashSet<string> Hidden = new(StringComparer.Ordinal) { "__v", "_class", "_t" };
 
-    public static async Task<DataModel> ReadAsync(IMongoDatabase database, MongoOptions options, CancellationToken cancellationToken)
+    public static async Task<DataModel> ReadAsync(IMongoDatabase database, MongoOptions options, IReadOnlyList<(Type Type, string? Table)> classes, CancellationToken cancellationToken)
     {
         var entities = new Dictionary<string, (EntityModel Entity, Field Root)>(StringComparer.Ordinal);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var found = await (await database.ListCollectionsAsync(cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
-        var missing = options.Classes.Keys.Where(name => !found.Exists(info => info["name"] == name)).Select(name => new BsonDocument("name", name));
+        var known = Classes([.. found.Select(info => info["name"].AsString)], options, classes);
+        var missing = known.Keys.Where(name => !found.Exists(info => info["name"] == name)).Select(name => new BsonDocument("name", name));
         foreach (var info in found.Concat(missing).OrderBy(info => info["name"].AsString, StringComparer.Ordinal))
         {
             var collection = info["name"].AsString;
             if (collection.StartsWith("system.", StringComparison.Ordinal) || collection.StartsWith(MongoStore.Prefix, StringComparison.Ordinal)
-                || (options.Collections.Count > 0 && !options.Collections.Contains(collection) && !options.Classes.ContainsKey(collection)))
+                || (options.Collections.Count > 0 && !options.Collections.Contains(collection) && !known.ContainsKey(collection)))
             {
                 continue;
             }
 
             var kind = info.GetValue("type", "collection").AsString;
             var root = await SampleAsync(database.GetCollection<BsonDocument>(collection), kind, options.SampleSize, cancellationToken);
-            if (options.Classes.GetValueOrDefault(collection) is { } type)
+            if (known.GetValueOrDefault(collection) is { } type)
             {
-                AddClass(root, type, 0);
+                AddClass(root, type, 0, null, known.ContainsValue);
             }
 
             var rules = info.GetValue("options", null) is BsonDocument settings && settings.GetValue("validator", null) is BsonDocument validator && validator.GetValue("$jsonSchema", null) is BsonDocument schema ? schema : [];
@@ -62,7 +63,7 @@ internal static class MongoCatalog
                 Comment = rules.GetValue("description", null) as BsonString is { } comment ? comment.Value : null,
                 IsReadOnly = options.ReadOnly || kind != "collection" || !hasKey,
                 Key = id.Kind() is MongoValues.Json or MongoValues.Array ? [] : ["Id"],
-                Properties = Properties(root, "", indexes),
+                Properties = Properties(root, "", indexes, options.Numbered.Contains(collection)),
             };
             AddParts(entity, root, "", indexes);
             entities[collection] = (entity, root);
@@ -86,12 +87,62 @@ internal static class MongoCatalog
         return root;
     }
 
-    private static void AddClass(Field field, Type type, int level)
+    /// <summary>Finds the class of each collection, from the options and from the resources of the panel.</summary>
+    private static Dictionary<string, Type> Classes(List<string> collections, MongoOptions options, IReadOnlyList<(Type Type, string? Table)> classes)
     {
+        var known = new Dictionary<string, Type>(options.Classes, StringComparer.Ordinal);
+        var names = collections.Where(name => !name.StartsWith(MongoStore.Prefix, StringComparison.Ordinal)).GroupBy(name => Names.Pascal(Names.Singular(name)), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var waiting = new Queue<(Type Type, string? Table)>(classes);
+        while (waiting.TryDequeue(out var next))
+        {
+            if ((next.Table ?? names.GetValueOrDefault(next.Type.Name) ?? names.GetValueOrDefault(Names.Singular(next.Type.Name))) is not { } collection || known.ContainsValue(next.Type) || !known.TryAdd(collection, next.Type))
+            {
+                continue;
+            }
+
+            // An order knows its customer, and the customer can have fields that no document has either.
+            foreach (var member in next.Type.GetProperties())
+            {
+                var target = Item(member.PropertyType) ?? member.PropertyType;
+                if (target.IsClass && target != typeof(string))
+                {
+                    waiting.Enqueue((target, null));
+                }
+            }
+        }
+
+        return known;
+    }
+
+    /// <summary>The type of the values in a list, or null when it is not a list.</summary>
+    private static Type? Item(Type type) => type == typeof(string) || !typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ? null
+        : type.IsArray ? type.GetElementType() : type.IsGenericType ? type.GetGenericArguments()[^1] : null;
+
+    /// <summary>Adds the fields of a class.</summary>
+    /// <param name="field">What is known from the documents.</param>
+    /// <param name="type">The class.</param>
+    /// <param name="level">How deep this is inside the document.</param>
+    /// <param name="write">Turns the name of a property into the name of a field, in the way of the other documents.</param>
+    /// <param name="isCollection">True for a class with a collection of its own.</param>
+    private static void AddClass(Field field, Type type, int level, Func<string, string>? write, Func<Type, bool> isCollection)
+    {
+        var others = field.Children.Select(child => child.Name).Where(name => name[0] != '_').ToList();
+        write = others.Exists(name => name.Contains('_', StringComparison.Ordinal)) ? name => string.Join('_', Names.Words(name)).ToLowerInvariant()
+            : others.Count > 0 && others.TrueForAll(name => char.IsLower(name[0])) ? name => char.ToLowerInvariant(name[0]) + name[1..]
+            : write ?? (name => name);
         foreach (var member in BsonClassMap.LookupClassMap(type).AllMemberMaps)
         {
-            var child = field.Child(member.ElementName);
             var memberType = Nullable.GetUnderlyingType(member.MemberType) ?? member.MemberType;
+            if (isCollection(Item(memberType) ?? memberType))
+            {
+                continue;
+            }
+
+            // Names that the app gave to the driver count. Otherwise the documents show how fields are written.
+            var child = field.Child(member.ElementName != member.MemberName || others.Contains(member.ElementName) ? member.ElementName
+                : others.Find(name => Names.Pascal(name).Equals(member.MemberName, StringComparison.OrdinalIgnoreCase)) ?? write(member.MemberName));
+            child.IsInClass = true;
             child.IsRequired |= member.MemberType.IsValueType && memberType == member.MemberType;
             var representation = (member.GetSerializer() as IRepresentationConfigurable)?.Representation;
             var known = representation switch
@@ -113,6 +164,7 @@ internal static class MongoCatalog
                     _ when memberType == typeof(bool) => "bool",
                     _ when memberType == typeof(decimal) => "decimal",
                     _ when memberType == typeof(byte[]) => "binData",
+                    { IsEnum: true } => "int",
                     _ => null,
                 },
             };
@@ -125,13 +177,13 @@ internal static class MongoCatalog
             else if (memberType != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(memberType))
             {
                 child.Kinds.UnionWith(child.Kinds.Count == 0 ? [MongoValues.Array] : []);
-                var item = memberType.IsArray ? memberType.GetElementType() : memberType.IsGenericType ? memberType.GetGenericArguments()[^1] : null;
+                var item = Item(memberType);
                 child.Items.UnionWith(child.Items.Count > 0 ? [] : item == typeof(string) ? ["string"] : item == typeof(ObjectId) ? ["objectId"] : item == typeof(Guid) ? ["uuid"] : item == typeof(int) ? ["int"] : [MongoValues.Json]);
             }
             else if (memberType is { IsClass: true } && memberType != typeof(object) && !typeof(BsonValue).IsAssignableFrom(memberType) && level < MostLevels)
             {
                 child.IsDocument = true;
-                AddClass(child, memberType, level + 1);
+                AddClass(child, memberType, level + 1, write, isCollection);
             }
             else
             {
@@ -188,7 +240,7 @@ internal static class MongoCatalog
         }
     }
 
-    private static List<PropertyModel> Properties(Field parent, string path, List<BsonDocument> indexes)
+    private static List<PropertyModel> Properties(Field parent, string path, List<BsonDocument> indexes, bool isNumbered = false)
     {
         var properties = new List<PropertyModel>();
         foreach (var field in parent.Children.Where(field => !field.IsPart && !Hidden.Contains(field.Name)))
@@ -214,7 +266,7 @@ internal static class MongoCatalog
                 IsReadOnly = kind == MongoValues.Json,
                 IsNullable = !isKey && !field.IsRequired,
                 IsKey = isKey,
-                IsGenerated = isKey && kind is "objectId" or "uuid" or "legacy uuid",
+                IsGenerated = isKey && (kind is "objectId" or "uuid" or "legacy uuid" || (isNumbered && kind is "int" or "long")),
                 IsUnique = isKey || indexes.Exists(index => index.GetValue("unique", false).ToBoolean() && !index.Contains("partialFilterExpression") && index["key"].AsBsonDocument is { ElementCount: 1 } only && only.GetElement(0).Name == column),
                 IsIndexed = isKey || indexes.Exists(index => index["key"].AsBsonDocument is { ElementCount: > 0 } keys && keys.GetElement(0).Name == column),
                 IsUtc = kind == "date",
@@ -288,6 +340,13 @@ internal static class MongoCatalog
                     TargetKey = child.Key,
                     Join = new JoinTable(null, child.Table!, [path], ["_id"]),
                 });
+
+                // The list of ids is shown as links, unless the class of the app has it as a value.
+                if (!field.IsInClass && child.Properties.FirstOrDefault(value => value.Column == path) is { } ids)
+                {
+                    child.RemoveProperty(ids.Name);
+                }
+
                 continue;
             }
 
@@ -386,6 +445,8 @@ internal static class MongoCatalog
         public bool IsRequired { get; set; }
 
         public bool IsDocument { get; set; }
+
+        public bool IsInClass { get; set; }
 
         public IEnumerable<Field> Children => _children.Values;
 

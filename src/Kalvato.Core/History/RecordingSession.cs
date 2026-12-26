@@ -11,7 +11,7 @@ namespace Kalvato.History;
 /// Passes everything on to the database and notes what changes. The notes are written in the same transaction, so a change
 /// and its history are saved together or not at all.
 /// </summary>
-internal sealed class RecordingSession(IDataSession inner, KalvatoContext context, Panel panel) : IDataSession
+internal sealed class RecordingSession(IDataSession inner, KalvatoContext context, Panel panel) : IDataSession, Storage.IStoreSource
 {
     /// <summary>The most linked records that are kept with a removed record.</summary>
     internal const int Most = 5000;
@@ -30,6 +30,8 @@ internal sealed class RecordingSession(IDataSession inner, KalvatoContext contex
     public DbConnection Connection => inner.Connection;
 
     public DbTransaction? Transaction => inner.Transaction;
+
+    public Storage.StoreSession OpenStore(CancellationToken cancellationToken) => Storage.StoreSession.Of(inner, cancellationToken);
 
     public Task<IReadOnlyList<object?[]>> ListAsync(EntityQuery query, CancellationToken cancellationToken) => inner.ListAsync(query, cancellationToken);
 

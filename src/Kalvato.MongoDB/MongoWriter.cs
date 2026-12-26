@@ -217,7 +217,7 @@ internal sealed class MongoWriter
     }
 
     /// <summary>The server reads the pattern in its own way, so only signs that mean something there are marked.</summary>
-    private static string Escape(string text) => Regex.Replace(text, @"[\\^$.|?*+()\[\]{}/#-]", @"\$0");
+    public static string Escape(string text) => Regex.Replace(text, @"[\\^$.|?*+()\[\]{}/#-]", @"\$0");
 
     /// <summary>Returns the name of a field, and adds the stages that follow the links to it.</summary>
     private string Field(EntityModel entity, DataPath path)

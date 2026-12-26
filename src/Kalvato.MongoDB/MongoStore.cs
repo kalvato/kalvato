@@ -400,6 +400,7 @@ internal sealed partial class MongoStore(IMongoDatabase database, IClientSession
                 "<=" => new BsonDocument("$lte", value),
                 ">" => new BsonDocument("$gt", value),
                 ">=" => new BsonDocument("$gte", value),
+                "like" when value.AsString is ['%', .. var middle, '%'] => new BsonDocument("$regex", MongoWriter.Escape(middle)),
                 _ => throw Unexpected(),
             });
         }

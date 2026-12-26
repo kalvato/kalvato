@@ -146,7 +146,11 @@ public enum AggregateFunction
 }
 
 /// <summary>A provider that finds its tables by name, because it knows no classes.</summary>
-internal interface IPlainSource;
+internal interface IPlainSource
+{
+    /// <summary>Tells which classes the panel uses, and the name of their table when the app gave one. They can have fields that no document has yet.</summary>
+    void Expect(IReadOnlyList<(Type Type, string? Table)> classes);
+}
 
 /// <summary>A provider that can read a custom SELECT statement.</summary>
 public interface IQuerySource
