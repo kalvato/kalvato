@@ -126,6 +126,10 @@ internal abstract partial class Dialect
     /// <summary>True when an empty text and no text are the same, as in Oracle.</summary>
     public virtual bool EmptyIsNull => false;
 
+    /// <summary>True when a statement only failed because nobody waits for it any more. Each driver reports that with an error of its own.</summary>
+    public static bool IsCancelled(Exception error, CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested && error is not (OperationCanceledException or KalvatoException or KalvatoConfigurationException);
+
     /// <summary>Turns a database error into a message for the user, or returns null when the user cannot do anything about it.</summary>
     public static KalvatoException? Explain(Exception error)
     {

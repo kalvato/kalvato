@@ -25,6 +25,11 @@ internal static class GenerateCommand
         }
 
         var database = Database.From(arguments);
+        if (database.IsMongo)
+        {
+            throw new CommandException("generate works with SQL databases. For MongoDB, use serve to look at the data, and AddMongoDB in your app: it reads the fields from the documents.");
+        }
+
         await database.CheckAsync(cancellationToken);
         var generator = await ReadAsync(database, new(space, forEf ? context : null, database.Kind), cancellationToken);
         var result = await GeneratedFiles.WriteAsync(folder, generator.Files(), cancellationToken);

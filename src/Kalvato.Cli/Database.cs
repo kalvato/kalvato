@@ -3,6 +3,8 @@ using Kalvato.Data;
 using Kalvato.Sql;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using MySqlConnector;
 using Npgsql;
 using Oracle.ManagedDataAccess.Client;
@@ -24,12 +26,24 @@ internal sealed class Database
 
     private readonly string _text;
     private readonly IReadOnlyList<string> _schemas;
+    private readonly IMongoDatabase? _mongo;
 
     public Database(string text, string? provider, IEnumerable<string> schemas)
     {
         _schemas = [.. schemas];
         try
         {
+            if (text.StartsWith("mongodb://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("mongodb+srv://", StringComparison.OrdinalIgnoreCase))
+            {
+                var address = new MongoUrl(text);
+                (_text, Name, Server) = (text, address.DatabaseName ?? throw new CommandException("The address has no database. Add its name after the server, as in mongodb://localhost/shop."), $"{address.Server.Host}:{address.Server.Port}");
+                var settings = MongoClientSettings.FromUrl(address);
+                settings.ApplicationName = "Kalvato";
+                settings.ServerSelectionTimeout = TimeSpan.FromSeconds(10);
+                _mongo = new MongoClient(settings).GetDatabase(Name);
+                return;
+            }
+
             Kind = text.Split("://")[0].ToLowerInvariant() switch
             {
                 "postgres" or "postgresql" => DatabaseKind.PostgreSql,
@@ -77,14 +91,17 @@ internal sealed class Database
                     break;
             }
         }
-        catch (Exception problem) when (problem is ArgumentException or FormatException or KeyNotFoundException or UriFormatException)
+        catch (Exception problem) when (problem is ArgumentException or FormatException or KeyNotFoundException or UriFormatException or MongoException)
         {
             // The drivers repeat parts of the text in their messages, so those are not shown: they may hold the password.
             throw new CommandException("The connection string is not valid. Check it for typing mistakes, or say which database it is with --provider " + Providers + ".");
         }
     }
 
+    /// <summary>The kind of SQL. It says nothing when <see cref="IsMongo"/> is true.</summary>
     public DatabaseKind Kind { get; }
+
+    public bool IsMongo => _mongo is not null;
 
     public string Name { get; }
 
@@ -102,7 +119,8 @@ internal sealed class Database
                 "  Server=localhost;Database=shop;Integrated Security=true;TrustServerCertificate=true\n" +
                 "  Server=localhost;Port=3306;Database=shop;User=me;Password=...\n" +
                 "  Data Source=localhost:1521/FREEPDB1;User Id=me;Password=...\n" +
-                "  Data Source=shop.db");
+                "  Data Source=shop.db\n" +
+                "  mongodb://localhost:27017/shop");
         }
 
         return new Database(text, arguments.Get("provider"), arguments.All("schema"));
@@ -117,7 +135,7 @@ internal sealed class Database
         _ => new SqliteConnection(_text),
     };
 
-    public PanelBuilder AddTo(PanelBuilder panel, bool readOnly) => panel.AddSql(_ => Connect(), options =>
+    public PanelBuilder AddTo(PanelBuilder panel, bool readOnly) => _mongo is not null ? panel.AddMongoDB(_ => _mongo, options => options.ReadOnly = readOnly) : panel.AddSql(_ => Connect(), options =>
     {
         options.ReadOnly = readOnly;
         options.Schemas.UnionWith(_schemas);
@@ -128,6 +146,12 @@ internal sealed class Database
     {
         try
         {
+            if (_mongo is not null)
+            {
+                await _mongo.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1), cancellationToken: cancellationToken);
+                return;
+            }
+
             await using var connection = Connect();
             await connection.OpenAsync(cancellationToken);
         }
@@ -136,6 +160,11 @@ internal sealed class Database
             var hint = problem.Message.Contains("certificate", StringComparison.OrdinalIgnoreCase)
                 ? "\nFor a server you trust on your own network, add TrustServerCertificate=true to the connection string." : "";
             throw new CommandException($"Could not connect to {Name} on {Server}: {problem.Message}{hint}");
+        }
+        catch (Exception problem) when (problem is MongoException or TimeoutException)
+        {
+            // The whole message lists the state of every server on many lines.
+            throw new CommandException($"Could not connect to {Name} on {Server}: {(problem is TimeoutException ? "the server does not answer." : problem.Message)}");
         }
     }
 

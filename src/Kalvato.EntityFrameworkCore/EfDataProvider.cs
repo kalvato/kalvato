@@ -68,6 +68,10 @@ internal sealed class EfDataProvider<TContext> : IDataProvider, IEfDataProvider 
                 return result;
             });
         }
+        catch (Exception error) when (Dialect.IsCancelled(error, cancellationToken))
+        {
+            throw new OperationCanceledException(error.Message, error, cancellationToken);
+        }
         catch (DbUpdateConcurrencyException)
         {
             throw new KalvatoException(FailureReason.Conflict, "Someone else changed or deleted this record. Load it again and repeat your change.");

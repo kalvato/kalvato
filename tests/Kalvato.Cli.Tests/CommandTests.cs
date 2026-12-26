@@ -20,6 +20,16 @@ public sealed class CommandTests
         Assert.Equal((kind, name, server), (database.Kind, database.Name, database.Server));
     }
 
+    [Fact]
+    public async Task Knows_MongoDB_and_what_it_cannot_do_with_it()
+    {
+        var database = new Database("mongodb://me:x@db:27018/shop", null, []);
+        Assert.Equal((true, "shop", "db:27018"), (database.IsMongo, database.Name, database.Server));
+        var error = new StringWriter();
+        Assert.Equal(1, await CommandLine.RunAsync(["generate", "mongodb://db/shop"], TextWriter.Null, error, TestContext.Current.CancellationToken));
+        Assert.Contains("AddMongoDB", error.ToString(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Data Source=data/shop.db")]
     [InlineData("Filename=data/shop.db")]
@@ -48,6 +58,8 @@ public sealed class CommandTests
     [InlineData("mysql://me:hunter2@db:port/shop")]
     [InlineData("mysql://me:hunter2@db")]
     [InlineData("Server=db;Password=hunter2")]
+    [InlineData("mongodb://me:hunter2@db:port/shop")]
+    [InlineData("mongodb://me:hunter2@db")]
     public async Task Never_repeats_the_password(string text)
     {
         var (output, error) = (new StringWriter(), new StringWriter());

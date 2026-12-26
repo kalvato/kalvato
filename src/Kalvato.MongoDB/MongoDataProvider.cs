@@ -54,6 +54,10 @@ internal sealed class MongoDataProvider(Func<IServiceProvider, IMongoDatabase> c
                 (_, _) => work(new MongoSession(database, session)),
                 new TransactionOptions(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority), cancellationToken);
         }
+        catch (Exception error) when (Dialect.IsCancelled(error, cancellationToken))
+        {
+            throw new OperationCanceledException(error.Message, error, cancellationToken);
+        }
         catch (Exception error) when (MongoProblem.Explain(error) is { } known)
         {
             throw known;

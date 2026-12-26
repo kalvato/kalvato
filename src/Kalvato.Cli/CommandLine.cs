@@ -18,7 +18,7 @@ internal static class CommandLine
           generate   Writes C# resource files for the same database.
 
         Databases:
-          PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite.
+          PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite and MongoDB.
 
         Connection:
           Set KALVATO_CONNECTION, or name another variable with --env. You can also pass the

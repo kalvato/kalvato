@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using Kalvato.Data;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
 
 namespace Kalvato.Cli.Tests;
 
@@ -39,6 +40,30 @@ public sealed class ServeTests(Databases databases)
         var saved = await app.PostAsync("resources/employees/records", new { values = new { FullName = "Cleo" } });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Token));
         Assert.Equal("Cleo", await databases.ReadAsync(kind, "select max(full_name) from employees"));
+    }
+
+    [Fact]
+    public async Task Opens_MongoDB_and_adds_nothing_to_it()
+    {
+        var address = Environment.GetEnvironmentVariable("KALVATO_TEST_MONGO");
+        Assert.SkipWhen(string.IsNullOrEmpty(address), "No connection string for MongoDB.");
+        var url = new MongoUrlBuilder(address) { DatabaseName = "kalvato_cli_net" + Environment.Version.Major };
+        var client = new MongoClient(address);
+        await client.DropDatabaseAsync(url.DatabaseName, Token);
+        var mongo = client.GetDatabase(url.DatabaseName);
+        await mongo.GetCollection<MongoDB.Bson.BsonDocument>("customers").InsertOneAsync(new() { ["name"] = "Ana", ["address"] = new MongoDB.Bson.BsonDocument("city", "Lima") }, cancellationToken: Token);
+        try
+        {
+            await using var app = await Running.StartAsync(new Database(url.ToString(), null, []), canWrite: false);
+            var response = await app.PostAsync("resources/customers/list", new { });
+            Assert.Contains("Ana", await response.Content.ReadAsStringAsync(Token), StringComparison.Ordinal);
+            Assert.False((await app.PostAsync("resources/customers/records", new { values = new { Name = "Bo" } })).IsSuccessStatusCode);
+            Assert.Equal(["customers"], await (await mongo.ListCollectionNamesAsync(cancellationToken: Token)).ToListAsync(Token));
+        }
+        finally
+        {
+            await client.DropDatabaseAsync(url.DatabaseName, Token);
+        }
     }
 
     [Fact]

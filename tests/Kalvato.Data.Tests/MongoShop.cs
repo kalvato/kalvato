@@ -36,7 +36,7 @@ internal static class MongoShop
             foreach (var index in type.GetIndexes())
             {
                 await collection.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(
-                    new BsonDocument(index.Properties.Select(property => new BsonElement(property.GetColumnName(), 1))), new CreateIndexOptions { Unique = index.IsUnique }));
+                    new BsonDocument(index.Properties.Select(property => new BsonElement(((IReadOnlyProperty)property).GetColumnName(), 1))), new CreateIndexOptions { Unique = index.IsUnique }));
             }
         }
     }

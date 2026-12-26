@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -326,6 +327,11 @@ internal static class PanelApi
                 },
                 title: Text.Get(error.Message),
                 extensions: new Dictionary<string, object?> { ["errors"] = error.Errors?.ToDictionary(item => item.Key, item => item.Value.Select(text => Text.Get(text))), ["details"] = error.Details });
+        }
+        catch (Exception error) when (http.RequestAborted.IsCancellationRequested && error is OperationCanceledException or DbException)
+        {
+            // The browser left the page, so nobody reads this answer and nothing is wrong.
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
         catch (Exception error) when (error is JsonException or BadHttpRequestException)
         {

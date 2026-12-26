@@ -16,6 +16,19 @@ public class ReadTests(Databases databases)
     private static Dictionary<string, JsonElement> Filters(string json) => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
     [Theory, MemberData(nameof(Sources))]
+    public async Task A_cancelled_statement_is_not_an_error_of_the_database(Source source)
+    {
+        await using var session = await Session.OpenAsync(databases, source, panel => panel.AddResource<Customers>());
+        var customers = (await session.ViewAsync("customers")).Resource;
+        using var request = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => customers.Provider.RunAsync(session.Services, true, async work =>
+        {
+            await request.CancelAsync();
+            return await work.CountAsync(new EntityQuery(customers.Entity), 10, request.Token);
+        }, request.Token));
+    }
+
+    [Theory, MemberData(nameof(Sources))]
     public async Task List_returns_a_page_in_the_default_order(Source source)
     {
         await using var session = await OpenAsync(source);

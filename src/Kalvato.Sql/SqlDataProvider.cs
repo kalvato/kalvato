@@ -110,6 +110,10 @@ internal sealed class SqlDataProvider(Func<IServiceProvider, DbConnection> conne
             await current.CommitAsync(cancellationToken);
             return result;
         }
+        catch (Exception error) when (Dialect.IsCancelled(error, cancellationToken))
+        {
+            throw new OperationCanceledException(error.Message, error, cancellationToken);
+        }
         catch (DbException error) when (Dialect.Explain(error) is { } known)
         {
             throw known;

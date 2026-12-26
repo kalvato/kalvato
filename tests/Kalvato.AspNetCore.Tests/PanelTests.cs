@@ -197,6 +197,62 @@ public partial class PanelTests
     }
 
     [Fact]
+    public async Task A_browser_that_leaves_causes_no_error()
+    {
+        var provider = new SlowProvider();
+        var ended = new TaskCompletionSource<(int Status, Exception? Error)>();
+        await using var app = await TestApp.StartAsync(
+            app =>
+            {
+                app.Use(async (http, next) =>
+                {
+                    try
+                    {
+                        await next(http);
+                        ended.SetResult((http.Response.StatusCode, null));
+                    }
+                    catch (Exception error)
+                    {
+                        ended.SetResult((0, error));
+                    }
+                });
+                app.MapKalvato();
+            },
+            services: services => services.AddKalvato(panel => panel.Providers.Add(provider)));
+        using var browser = new CancellationTokenSource();
+        var request = app.GetTestClient().GetAsync("/admin/api/meta", browser.Token);
+        await provider.Started.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await browser.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        Assert.Equal((499, null), await ended.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A database that reports a cancelled statement the way SQL Server does.</summary>
+    private sealed class SlowProvider : Kalvato.Data.IDataProvider
+    {
+        private int _calls;
+
+        public TaskCompletionSource Started { get; } = new();
+
+        public async Task<Kalvato.Data.DataModel> GetModelAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            // The app looks at the database once when it starts, and goes on when that fails.
+            if (Interlocked.Increment(ref _calls) > 1)
+            {
+                Started.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => { }, TaskScheduler.Default);
+            }
+
+            throw new StatementException();
+        }
+
+        public Task<T> RunAsync<T>(IServiceProvider services, bool transaction, Func<Kalvato.Data.IDataSession, Task<T>> work, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        private sealed class StatementException() : System.Data.Common.DbException("Operation cancelled by user.");
+    }
+
+    [Fact]
     public async Task Assets_are_cached_for_long_and_the_page_is_not()
     {
         await using var app = await TestApp.StartAsync(app => app.MapKalvato());
