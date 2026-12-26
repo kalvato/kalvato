@@ -461,7 +461,7 @@ function TreeItem({ record, parent, above, index, count, ...shared }: TreeShared
         <Title record={record} opens={opens} className="min-w-0 truncate" />
         {hasChildren && <span className="text-xs text-muted tabular-nums">{formatNumber(record.children!)}</span>}
         <span className="ms-auto hidden min-w-0 items-center gap-6 sm:flex">
-          {rest.map((column) => <span key={column.name} className="min-w-0 truncate "><span className="text-xs text-muted">{column.label} </span><Cell column={column} record={record} /></span>)}
+          {rest.map((column) => <span key={column.name} className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0 text-xs text-muted">{column.label}</span><span className="min-w-0 truncate"><Cell column={column} record={record} /></span></span>)}
         </span>
         <span className="ms-auto shrink-0 sm:ms-0"><ActionMenu label={t('Tools for {name}', { name: record.title })} entries={menu} /></span>
       </div>
