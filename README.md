@@ -29,6 +29,8 @@ Describe your records in C#, and Kalvato gives you the lists, forms, dashboards 
 - **Databases**: PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite and MongoDB, and also Supabase, CockroachDB, YugabyteDB and TiDB. The tests run on real servers of each.
 - **Languages**: sixteen of them, including right-to-left layouts.
 
+<a href="https://kalvato.com/guide/video"><img src="https://kalvato.com/video/step-by-step-play.jpg" alt="Watch the step by step video: from an empty folder to a working panel" width="100%"></a>
+
 [Guide](docs/guide.md) • [NuGet](https://www.nuget.org/packages/Kalvato) • [Sample shop](samples/Kalvato.Sample.Shop) • [Discussions](https://github.com/kalvato/kalvato/discussions)
 
 <picture>
